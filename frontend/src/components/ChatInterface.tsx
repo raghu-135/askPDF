@@ -180,6 +180,26 @@ interface ChatMessage extends Message {
     output_truncated?: boolean;
 }
 
+// Some agent runtimes currently preserve web citations in the answer as
+// [web:https://...] markers but omit the structured web_sources array. Keep
+// the UI source section useful until those runtime results are normalized.
+const inlineWebSources = (content: unknown): WebSource[] => {
+    const matches = String(content ?? '').matchAll(/\[web:(https?:\/\/[^\]\s]+)\]/gi);
+    const urls = new Set<string>();
+    const sources: WebSource[] = [];
+    for (const match of matches) {
+        const url = String(match[1] || '').replace(/[.,;:]+$/, '');
+        if (!url || urls.has(url)) continue;
+        urls.add(url);
+        sources.push({ text: '', url, title: url });
+    }
+    return sources;
+};
+
+const webSourcesForMessage = (message: ChatMessage): WebSource[] => (
+    message.web_sources?.length ? message.web_sources : inlineWebSources(message.content)
+);
+
 type LiveChatExecution = {
     messageId: string;
     runId?: string;
@@ -437,6 +457,7 @@ type ChatMessageItemProps = {
     delegatedChildRuns: ReturnType<typeof delegatedChildRunsFromRunDetails>;
     onOpenCanvas?: (canvas: CanvasRef) => void;
     onOpenDocumentCitation?: (target: DocumentCanvasCitationTarget) => void;
+    activeDocumentSourceKey?: string | null;
     formatAgentWorkflowLabel: (msg: ChatMessage) => string;
 };
 
@@ -463,6 +484,7 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
     delegatedChildRuns,
     onOpenCanvas,
     onOpenDocumentCitation,
+    activeDocumentSourceKey,
     formatAgentWorkflowLabel,
 }: ChatMessageItemProps) {
     const theme = useTheme();
@@ -676,9 +698,10 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
                 )}
                 {msg.role === MessageRole.Assistant && (
                     <>
-                    <SourceList label="Web sources used" sources={msg.web_sources || []} />
+                    <SourceList label="Web sources used" sources={webSourcesForMessage(msg)} />
                     <SourceList
                         label="Document sources used"
+                        activeDocumentSourceKey={activeDocumentSourceKey}
                         sources={(msg.document_sources || []).map((source, sourceIndex) => ({
                             id: `document-source-${sourceIndex}`,
                             kind: 'document',
@@ -799,6 +822,7 @@ export interface ChatInterfaceProps {
     onOpenDelegatedRun?: (childRunId: string, childWorkflowId?: string) => void;
     onOpenCanvas?: (canvas: CanvasRef) => void;
     onOpenDocumentCitation?: (target: DocumentCanvasCitationTarget) => void;
+    activeDocumentSourceKey?: string | null;
     onOpenMemoryReview?: (draftContent?: string) => void;
     testRuntime?: BuilderTestConversationRuntime;
 }
@@ -840,6 +864,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     onOpenDelegatedRun,
     onOpenCanvas,
     onOpenDocumentCitation,
+    activeDocumentSourceKey,
     onOpenMemoryReview,
     testRuntime,
 }) => {
@@ -858,6 +883,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     const [indexingStatus, setIndexingStatus] = useState<ChatComposerIndexingStatusValue>(ChatComposerIndexingStatus.Checking);
     const [useWebSearch, setUseWebSearch] = useState(false);
     const { mode: webSearchMode, setMode: setSharedWebSearchMode } = useWebSearchMode();
+    const webSearchModeRef = useRef(webSearchMode);
     const { mode: browserAccessMode, setMode: setSharedBrowserAccessMode } = useBrowserAccessMode();
     const [contextWindow, setContextWindow] = useState<number>(0);
     const {
@@ -883,11 +909,16 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     const [recollectedIds, setRecollectedIds] = useState<Set<string>>(new Set());
     const [clarificationOptions, setClarificationOptions] = useState<ClarificationChoice[] | null>(null);
     const [clarificationDismissSeed, setClarificationDismissSeed] = useState('');
+    const clarificationSourceMessageIdRef = useRef<string | null>(null);
     const [hitlWebApproval, setHitlWebApproval] = useState(false);
     const [hitlCanvasPublish, setHitlCanvasPublish] = useState(false);
     const [savingWebSearchMode, setSavingWebSearchMode] = useState(false);
     const [savingBrowserAccessMode, setSavingBrowserAccessMode] = useState(false);
     const [defaultHitlWebApproval, setDefaultHitlWebApproval] = useState(false);
+
+    useEffect(() => {
+        webSearchModeRef.current = webSearchMode;
+    }, [webSearchMode]);
     const [defaultHitlCanvasPublish, setDefaultHitlCanvasPublish] = useState(false);
     const [useReranker, setUseReranker] = useState(false);
     const [defaultUseReranker, setDefaultUseReranker] = useState(false);
@@ -1036,18 +1067,26 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     }, []);
 
     const seedClarificationComposer = useCallback((text: string) => {
+        const sourceMessageId = clarificationSourceMessageIdRef.current;
+        if (sourceMessageId) {
+            setMessages((current) => current.filter((message) => message.id !== sourceMessageId));
+            clarificationSourceMessageIdRef.current = null;
+        }
         setClarificationOptions(null);
         setClarificationDismissSeed('');
         setComposerText(text);
         focusComposer();
     }, [focusComposer, setComposerText]);
 
-    const applyThreadSettingsToState = useCallback((settings?: Thread['settings']) => {
+    const applyThreadSettingsToState = useCallback((
+        settings?: Thread['settings'],
+        contextWindowOverride?: number,
+    ) => {
         setReplans(settings?.replans ?? 1);
         setSystemRole(settings?.system_role ?? defaultSystemRole);
         setToolInstructions(settings?.tool_instructions ?? {});
         setCustomInstructions(settings?.custom_instructions ?? defaultCustomInstructions);
-        setHitlWebApproval(webSearchMode === 'ask');
+        setHitlWebApproval(webSearchModeRef.current === 'ask');
         setHitlCanvasPublish(settings?.hitl_canvas_publish ?? defaultHitlCanvasPublish);
         setUseReranker(settings?.use_reranker ?? defaultUseReranker);
         setUseMemory(settings?.memory?.memory_enabled ?? true);
@@ -1058,13 +1097,22 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         if (settings?.auto_limits) {
             setAutoLimits(settings.auto_limits);
         }
-        if (settings?.context_window) {
-            setContextWindow(settings.context_window);
-        }
         const defaults = advancedDefaultsRef.current;
         if (defaults) {
+            // The context dropdown is a browser-session selection. A chat
+            // refresh can replace activeThread with a newer object whose
+            // persisted settings still contain the .env default; never let
+            // that refresh overwrite an explicit local selection.
+            const savedContextWindow = typeof window !== 'undefined'
+                ? Number.parseInt(localStorage.getItem('last_context_window') || '', 10)
+                : NaN;
+            const resolvedContextWindow = contextWindowOverride
+                ?? (Number.isFinite(savedContextWindow) && savedContextWindow > 0 ? savedContextWindow : undefined)
+                ?? settings?.context_window
+                ?? defaults.contextWindow;
+            setContextWindow(resolvedContextWindow);
             setAdvancedSettings({
-                contextWindow: settings?.context_window ?? defaults.contextWindow,
+                contextWindow: resolvedContextWindow,
                 contextBudget: {
                     ...defaults.contextBudget,
                     ...(settings?.context_budget ?? {}),
@@ -1080,7 +1128,6 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         defaultHitlCanvasPublish,
         defaultSystemRole,
         defaultUseReranker,
-        webSearchMode,
     ]);
 
     const loadProjectMemorySettings = useCallback(async () => {
@@ -1240,22 +1287,27 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         loadTools();
     }, [activeThread]);
 
-    const loadThreadSettings = async () => {
+    const loadThreadSettings = async (preserveContextWindow = false) => {
         const threadId = activeThread?.id;
         if (!threadId) return;
+        const contextWindowOverride = preserveContextWindow ? contextWindow : undefined;
         try {
             const settings = await getThreadSettings(threadId);
             if (activeThreadIdRef.current !== threadId) return;
-            applyThreadSettingsToState(settings);
+            applyThreadSettingsToState(settings, contextWindowOverride);
         } catch (error) {
             if (activeThreadIdRef.current !== threadId) return;
             console.error('Failed to load thread settings:', error);
-            applyThreadSettingsToState(undefined);
+            applyThreadSettingsToState(undefined, contextWindowOverride);
         }
     };
 
-    const loadMessages = async () => {
+    const loadMessages = async (force = false) => {
         if (!activeThread) return;
+        // A delegated HITL resume owns the transcript until it reaches its
+        // terminal result. Background refreshes can otherwise race the resume
+        // and briefly reinsert the parent/child approval bubbles.
+        if (!force && humanReviewSubmissionKeyRef.current) return;
         try {
             const response = await getThreadMessages(activeThread.id);
             const persisted = response.messages.map(m => ({
@@ -1263,7 +1315,9 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 content: typeof m.content === 'string' ? m.content : String(m.content ?? ''),
                 isRecollected: false,
                 rewritten_query: m.role === MessageRole.User ? m.context_compact : undefined,
-                web_sources: m.role === MessageRole.Assistant ? (m.web_sources || []) : undefined,
+                web_sources: m.role === MessageRole.Assistant
+                    ? (m.web_sources?.length ? m.web_sources : inlineWebSources(m.content))
+                    : undefined,
                 document_sources: m.role === MessageRole.Assistant ? (m.document_sources || []) : undefined,
                 agent_run_id: m.agent_run_id,
                 agent_run_turn_kind: m.agent_run_turn_kind,
@@ -1284,13 +1338,23 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     };
 
     const recoverPendingHumanReview = async (threadId: string) => {
+        // Do not recover the same approval while its resume request is in
+        // flight. The parent run can remain awaiting_human while the delegated
+        // child finishes, which used to create a second transient bubble.
+        if (humanReviewSubmissionKeyRef.current) return;
         try {
             // Only restore a review for the latest normal-chat run.  Looking
             // exclusively at awaiting_human runs can resurrect an abandoned
             // approval after a newer run has already completed.
             const response = await listThreadAgentRuns(threadId, { limit: 20 });
             if (activeThreadIdRef.current !== threadId) return;
-            const chatRuns = (response.agent_runs || []).filter((run) => !run.task_id);
+            // Delegated child runs share the thread and may retain their own
+            // interrupt snapshot after the parent has completed. They are
+            // trace data, not chat turns, and must never be recovered as a
+            // second approval card.
+            const chatRuns = (response.agent_runs || []).filter(
+                (run) => !run.task_id && !run.parent_run_id,
+            );
             const awaitingReview = chatRuns.find((run) => run.status === 'awaiting_human');
             const latest = awaitingReview ?? chatRuns[0];
             if (latest?.status !== 'awaiting_human') {
@@ -1490,6 +1554,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         }
         if (advancedDefaults) {
             setAdvancedSettings(advancedDefaults);
+            handleContextWindowChange(advancedDefaults.contextWindow);
         }
     };
 
@@ -1497,7 +1562,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         if (!advancedDefaults || !advancedSettings) return;
         if (fieldKey === 'context_window') {
             setAdvancedSettings({ ...advancedSettings, contextWindow: advancedDefaults.contextWindow });
-            setContextWindow(advancedDefaults.contextWindow);
+            handleContextWindowChange(advancedDefaults.contextWindow);
             return;
         }
         if (fieldKey in advancedDefaults.coverageIterations) {
@@ -1560,7 +1625,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     useEffect(() => {
         if (pendingHumanReview) return;
         scrollToBottom();
-    }, [messages.length, autoScroll, pendingHumanReview]);
+    }, [messages.length, autoScroll, pendingHumanReview, clarificationOptions?.length]);
 
     // Fetch available LLM models
     useEffect(() => {
@@ -1620,6 +1685,11 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
     const handleContextWindowChange = (val: number) => {
         setContextWindow(val);
+        setAdvancedSettings((current) => (
+            current
+                ? { ...current, contextWindow: val }
+                : current
+        ));
         if (val > 0 && typeof window !== 'undefined') {
             localStorage.setItem('last_context_window', val.toString());
         }
@@ -1767,7 +1837,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             }
         }
 
-    }, [llmModel]);
+    }, []);
 
     const cancelQuestionEdit = useCallback(() => {
         setEditingMessageId(null);
@@ -2197,7 +2267,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 try {
                     const persisted = await getAgentRun(reviewSnapshot.runId, activeThread.id);
                     if (shouldDismissRecoveredHumanReview(persisted)) {
-                        await loadMessages();
+                        await loadMessages(true);
                         onThreadUpdate?.();
                         setPendingHumanReview(null);
                         setHumanReviewEditText('');
@@ -2205,7 +2275,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                         return true;
                     }
                     if (persisted && isResumeProductTerminalRunStatus(persisted.status)) {
-                        await loadMessages();
+                        await loadMessages(true);
                         onThreadUpdate?.();
                         setPendingHumanReview(null);
                         setHumanReviewEditText('');
@@ -2219,6 +2289,19 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
             const resumedRun = response?.agent_run;
             if (resumedRun?.status === 'awaiting_human' && resumedRun?.pending_interrupt) {
+                // A delegated child may return an interim answer before asking
+                // for its next approval. Keep that answer out of the chat
+                // transcript; it is not the parent workflow's final answer.
+                setMessages((current) => current.map((message) => (
+                    message.id === liveMessageId
+                        ? {
+                            ...message,
+                            content: '',
+                            pending_human_review: true,
+                            agent_run_turn_kind: 'assistant_pending_review',
+                        }
+                        : message
+                )));
                 setPendingHumanReview({
                     ...reviewSnapshot,
                     runId: resumedRun.id || reviewSnapshot.runId,
@@ -2244,7 +2327,14 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             }));
             setPendingHumanReview(null);
             setHumanReviewEditText('');
-            await loadMessages();
+            await loadMessages(true);
+            try {
+                const finalRun = await getAgentRun(reviewSnapshot.runId, activeThread.id);
+                setAgentRunDetails((current) => ({ ...current, [finalRun.id]: finalRun }));
+            } catch {
+                // The answer is still usable if retained trace metadata is
+                // temporarily unavailable; the normal prefetch will retry.
+            }
             onThreadUpdate?.();
             return true;
         } catch (err: any) {
@@ -2343,6 +2433,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         setOpenAgentRunIds((current) => new Set(current).add(tempAssistantMsg.id));
 
         let editDeletionCompleted = false;
+        let shouldRecoverPendingHumanReview = true;
         try {
             if (isEditingQuestion && editMessageId) {
                 const { deleted_ids } = await deleteMessage(editMessageId);
@@ -2404,6 +2495,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                         ) {
                             setClarificationDismissSeed(textToSend);
                             setClarificationOptions(streamClarificationChoices);
+                            clarificationSourceMessageIdRef.current = tempUserMsg.id;
                             setMessages((prev) => prev.filter((message) => message.id !== tempAssistantMsg.id));
                             setLoading(false);
                         }
@@ -2520,7 +2612,10 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                     return next;
                 });
                 resetLiveExecutionEvents();
-                setComposerText(textToSend);
+                setComposerText('');
+                setClarificationOptions(null);
+                setClarificationDismissSeed('');
+                clarificationSourceMessageIdRef.current = null;
                 requestAnimationFrame(() => composerInputRef.current?.focus());
                 if (traceWasOpenForTempMessage) {
                     const cancelledRunId = response.agent_run_id || traceStream.snapshot('run.cancelled').runId;
@@ -2544,6 +2639,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             }
 
             if (response.status === 'awaiting_human' && response.agent_run_id && response.pending_interrupt) {
+                shouldRecoverPendingHumanReview = false;
                 const localUserMessageId = response.user_message_id || ('review-user-' + Date.now());
                 const localAssistantMessageId = response.assistant_message_id || ('review-asst-' + Date.now());
                 const pendingReview: PendingHumanReview = {
@@ -2651,6 +2747,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             if (terminalClarificationChoices.length) {
                 setClarificationDismissSeed(textToSend);
                 setClarificationOptions(terminalClarificationChoices);
+                clarificationSourceMessageIdRef.current = tempUserMsg.id;
                 setMessages((prev) => prev.filter((message) => message.id !== tempAssistantMsg.id));
                 if (isEditingQuestion) {
                     setEditingMessageId(null);
@@ -2686,7 +2783,9 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                             reasoning: response.reasoning || '',
                             reasoning_available: !!response.reasoning_available,
                             reasoning_format: response.reasoning_format || ReasoningFormat.None,
-                            web_sources: response.web_sources || [],
+                            web_sources: response.web_sources?.length
+                                ? response.web_sources
+                                : inlineWebSources(response.answer),
                             document_sources: response.document_sources || [],
                             agent_run_id: response.agent_run_id,
                             agent_run_turn_kind: response.agent_run_turn_kind,
@@ -2747,7 +2846,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         } finally {
             setLiveExecution((current) => current?.messageId === tempAssistantMsg.id ? null : current);
             setLoading(false);
-            if (activeThread?.id && !testRuntime) {
+            if (activeThread?.id && !testRuntime && shouldRecoverPendingHumanReview) {
                 void recoverPendingHumanReview(activeThread.id);
             }
         }
@@ -2764,12 +2863,28 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             ? { ...current, canceling: true, error: undefined }
             : current);
         try {
+            const clearCanceledOptimisticTurn = () => {
+                setMessages((current) => {
+                    const activeIndex = current.findIndex((message) => message.id === execution.messageId);
+                    if (activeIndex < 0) return current;
+                    const removeIds = new Set([execution.messageId]);
+                    const previous = current[activeIndex - 1];
+                    if (previous?.id.startsWith('temp-user-')) removeIds.add(previous.id);
+                    return current.filter((message) => !removeIds.has(message.id));
+                });
+                setComposerText('');
+                setClarificationOptions(null);
+                setClarificationDismissSeed('');
+                clarificationSourceMessageIdRef.current = null;
+            };
             if (testRuntime) {
                 await cancelAgentWorkflowBuilderTest(execution.runId);
+                clearCanceledOptimisticTurn();
                 return;
             }
             const result = await cancelChatAgentRun(execution.runId, activeThread.id);
             await refreshLiveRunCapabilities();
+            clearCanceledOptimisticTurn();
             if (result.status === 'already_terminal') {
                 setLiveExecution((current) => current?.runId === execution.runId
                     ? { ...current, canceling: false }
@@ -2908,10 +3023,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     };
 
     const handleOpenThreadSettings = () => {
-        if (activeThread?.settings) {
-            applyThreadSettingsToState(activeThread.settings);
-        }
-        loadThreadSettings();
+        void loadThreadSettings(true);
         loadProjectMemorySettings();
         setSettingsDialogOpen(true);
     };
@@ -2927,7 +3039,9 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
     const handleCloseThreadSettings = () => {
         setSettingsDialogOpen(false);
-        loadThreadSettings();
+        // Cancel restores persisted prompt settings, but the context dropdown
+        // is a live per-session override and must remain selected.
+        void loadThreadSettings(true);
     };
 
     useEffect(() => {
@@ -2988,13 +3102,13 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             advancedFieldSpecs,
             onAdvancedChange: (value) => {
                 setAdvancedSettings(value);
-                setContextWindow(value.contextWindow);
+                handleContextWindowChange(value.contextWindow);
             },
             onAdvancedResetField: handleAdvancedResetField,
             onAdvancedResetSection: () => {
                 if (advancedDefaults) {
                     setAdvancedSettings(advancedDefaults);
-                    setContextWindow(advancedDefaults.contextWindow);
+                    handleContextWindowChange(advancedDefaults.contextWindow);
                 }
             },
             onSave: () => { void handleSaveThreadSettings(); },
@@ -3112,7 +3226,10 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     }, [activeThread?.id, agentRunDetails, isTestRuntime, messages]);
 
     const handleOpenAgentRun = useCallback(async (msg: ChatMessage) => {
-        const liveForMessage = liveExecution?.messageId === msg.id ? liveExecution : null;
+        const liveForMessage = liveExecution?.messageId === msg.id
+            && (liveExecution.running || msg.pending_human_review || !msg.agent_run_id)
+            ? liveExecution
+            : null;
         const runId = msg.agent_run_id || liveForMessage?.runId;
         const tabId = traceTabIdForRun(runId, msg.id);
         setWorkspaceTraceMessageId(msg.id);
@@ -3177,7 +3294,10 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             return;
         }
         workspaceTraceMessageIdRef.current = workspaceTraceMessageId;
-        const liveForMessage = liveExecution?.messageId === msg.id ? liveExecution : null;
+        const liveForMessage = liveExecution?.messageId === msg.id
+            && (liveExecution.running || msg.pending_human_review || !msg.agent_run_id)
+            ? liveExecution
+            : null;
         const runId = msg.agent_run_id || liveForMessage?.runId;
         const tabId = traceTabIdForRun(runId, msg.id);
         onOpenTrace({
@@ -3269,6 +3389,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     const lineageThreadsById = new Map(lineageThreads.map(thread => [thread.id, thread]));
     const latestUserMessageId = [...messages].reverse().find(m => m.role === MessageRole.User)?.id ?? null;
     const pendingReviewInterrupt = pendingHumanReview?.interrupt ?? null;
+    const clarificationOpen = Boolean(clarificationOptions?.length);
     const pendingReviewOperation = runtimeInterruptResponseOperation(pendingReviewInterrupt);
     const pendingReviewAvailability = pendingReviewOperation
         ? runtimeOperationAvailability(humanReviewCapabilities, pendingReviewOperation)
@@ -3325,6 +3446,9 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             } : stackedWorkbench ? {
                 flex: '1 1 auto',
                 minHeight: 'min(44vh, 320px)',
+            } : clarificationOpen ? {
+                flex: '1 1 0',
+                minHeight: 0,
             } : undefined}
             decisionSx={stackedHumanReviewLayout ? {
                 flex: '1 1 0',
@@ -3332,6 +3456,10 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
+            } : clarificationOpen ? {
+                flex: '0 0 auto',
+                minHeight: 0,
+                overflow: 'visible',
             } : undefined}
             header={(
             <ConversationHeader
@@ -3461,6 +3589,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                                     }
                                     onOpenCanvas={onOpenCanvas}
                                     onOpenDocumentCitation={onOpenDocumentCitation}
+                                    activeDocumentSourceKey={activeDocumentSourceKey}
                                     formatAgentWorkflowLabel={formatAgentWorkflowLabel}
                                 />
                             </Box>
@@ -3476,7 +3605,9 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                     variant="clarification"
                     rootRef={chatRootRef}
                     horizontalInset={1}
-                    compact
+                    compact={false}
+                    bottomSheet
+                    sheetRatioBounds={{ min: 0.18, max: 0.82 }}
                     showResizeHandle
                     onClose={() => {
                         setClarificationOptions(null);
@@ -3622,13 +3753,13 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 advancedFieldSpecs={advancedFieldSpecs}
                 onAdvancedChange={(value) => {
                     setAdvancedSettings(value);
-                    setContextWindow(value.contextWindow);
+                    handleContextWindowChange(value.contextWindow);
                 }}
                 onAdvancedResetField={handleAdvancedResetField}
                 onAdvancedResetSection={() => {
                     if (advancedDefaults) {
                         setAdvancedSettings(advancedDefaults);
-                        setContextWindow(advancedDefaults.contextWindow);
+                        handleContextWindowChange(advancedDefaults.contextWindow);
                     }
                 }}
             />
