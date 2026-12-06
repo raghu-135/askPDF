@@ -98,6 +98,13 @@ class HttpLangGraphRuntimeAdapter(AgentRuntimeAdapter):
         )
         token_task_id = approval_task_id or str(request.run_id)
         limits = dict(task_context.limits or {}) if task_context is not None else {}
+        if task_context is not None:
+            from app.runtime.budgets import apply_deep_agent_env_overrides
+
+            try:
+                limits = apply_deep_agent_env_overrides(limits, "langgraph")
+            except ValueError:
+                pass
         ttl_seconds = execution_context_ttl_seconds(limits)
         from runtime_protocol.context_budget import resolve_context_budget
 

@@ -66,6 +66,13 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
         context_data = dict(getattr(task_context, "context_data", {}) or {}) if task_context is not None else {}
         data = {**context_data, **(task_context.to_dict() if task_context is not None else {})}
         limits = dict(getattr(task_context, "limits", {}) or {}) if task_context is not None else {}
+        if task_context is not None:
+            from app.runtime.budgets import apply_deep_agent_env_overrides
+
+            try:
+                limits = apply_deep_agent_env_overrides(limits, "hermes")
+            except ValueError:
+                pass
         from app.services.tool_approval import invocation_policies
         approval_policy = invocation_policies(
             config,

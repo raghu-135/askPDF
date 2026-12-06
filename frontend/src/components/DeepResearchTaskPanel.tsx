@@ -644,7 +644,7 @@ export default function DeepResearchTaskPanel({
         context_window: contextWindow,
         context_budget: packingBudgetPayload(contextBudget),
         web_search_mode: webSearchMode,
-        browser_access_mode: browserAccessMode,
+        browser_access_mode: effectiveBrowserAccessMode,
       });
       const started = await commandAgentTask(created.id, threadId, 'start', created.version);
       onTaskSelect(started.id);
@@ -764,6 +764,8 @@ export default function DeepResearchTaskPanel({
   const modelField = definitionFields.find((field) => field.id === 'llm_model');
   const contextWindowField = definitionFields.find((field) => field.id === 'context_window');
   const webSearchField = definitionFields.find((field) => field.id === 'web_search_mode');
+  const browserAccessField = definitionFields.find((field) => field.id === 'browser_access_mode');
+  const effectiveBrowserAccessMode = browserAccessField?.enabled === false ? 'off' : browserAccessMode;
   const requestedWebUnavailable = webSearchMode !== 'off' && webSearchField?.enabled === false;
   const effectiveWebMode = frozen ? configuredWebMode : webSearchMode;
   const reviewGuidanceTexts = useMemo(() => {

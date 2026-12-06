@@ -151,6 +151,73 @@ async def _stage_artifacts(
     return staged
 
 
+async def _ensure_final_report_artifact(
+    *,
+    session: Any,
+    task: AgentTask,
+    agent_run_id: str,
+    text: str,
+    staged_artifacts: list[dict[str, Any]] | None = None,
+    existing_artifact_id: str | None = None,
+) -> str | None:
+    if existing_artifact_id:
+        return existing_artifact_id
+    for item in staged_artifacts or ():
+        if str(item.get("kind") or "") == "final_report" and item.get("id"):
+            return str(item["id"])
+    existing = (await session.execute(select(AgentTaskArtifact).where(
+        AgentTaskArtifact.agent_run_id == agent_run_id,
+        AgentTaskArtifact.kind == "final_report",
+        AgentTaskArtifact.validity == "valid",
+        AgentTaskArtifact.deleted_at.is_(None),
+    ))).scalar_one_or_none()
+    if existing is not None:
+        return existing.id
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return None
+    body = cleaned.encode("utf-8")
+    digest = hashlib.sha256(body).hexdigest()
+    artifact_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"askpdf:{task.id}:{agent_run_id}:final_report:{digest}"))
+    object_key = task_artifact_content_key(task.id, agent_run_id, artifact_id)
+    store = get_content_store()
+    if await store.exists(object_key):
+        existing_obj = await store.stat(object_key)
+        if existing_obj.sha256 != digest or existing_obj.size != len(body):
+            raise RuntimeTaskProjectionConflict("final report object conflicts with existing content")
+    else:
+        created, existing_obj = await store.put_if_absent(object_key, body, expected_sha256=digest)
+        if not created and (existing_obj.sha256 != digest or existing_obj.size != len(body)):
+            raise RuntimeTaskProjectionConflict("final report object conflicts with existing content")
+        if created:
+            _register_staged_content(object_key)
+    artifact = AgentTaskArtifact(
+        id=artifact_id,
+        task_id=task.id,
+        agent_run_id=agent_run_id,
+        ownership_key=f"runtime:final_report:{agent_run_id}",
+        kind="final_report",
+        object_key=object_key,
+        media_type="text/markdown",
+        byte_size=len(body),
+        sha256=digest,
+        summary_json={"text": cleaned[:2000]},
+        provenance_json={"source": "task_result"},
+        source_refs_json={},
+        retention_until=utc_now() + timedelta(days=30),
+    )
+    session.add(artifact)
+    await tasks._append_event(
+        session,
+        task,
+        "artifact.created",
+        agent_run_id=agent_run_id,
+        artifact_id=artifact.id,
+        payload={"kind": artifact.kind, "byte_size": artifact.byte_size, "sha256": artifact.sha256},
+    )
+    return artifact.id
+
+
 def _merge_budget(
     current: Mapping[str, Any],
     incoming: Mapping[str, Any],
@@ -713,6 +780,14 @@ async def apply_neutral_task_completion(
                 task.expires_at = None
                 task.lease_owner = None
                 task.lease_expires_at = None
+                if not cancelled and not failed:
+                    final_artifact_id = await _ensure_final_report_artifact(
+                        session=session,
+                        task=task,
+                        agent_run_id=agent_run_id,
+                        text=provisional_text,
+                        existing_artifact_id=final_artifact_id,
+                    )
                 await tasks._append_event(
                     session, task, f"task.{task.status}", agent_run_id=agent_run_id,
                     artifact_id=final_artifact_id,
@@ -1212,6 +1287,19 @@ async def apply_runtime_task_delta(
                         task.expires_at = None
                         task.lease_owner = None
                         task.lease_expires_at = None
+                        if not rejected:
+                            final_artifact_id = await _ensure_final_report_artifact(
+                                session=session,
+                                task=task,
+                                agent_run_id=agent_run_id,
+                                text=provisional_text,
+                                staged_artifacts=staged,
+                                existing_artifact_id=final_artifact_id,
+                            )
+                            if final_artifact_id:
+                                projection["final_artifact_id"] = final_artifact_id
+                                metadata["projection"] = projection
+                                replace_jsonb_field(run, "run_metadata_json", metadata)
                         await tasks._append_event(
                             session, task, f"task.{task.status}", agent_run_id=agent_run_id,
                             artifact_id=final_artifact_id,

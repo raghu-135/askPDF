@@ -81,3 +81,27 @@ async def test_timeline_report_markdown_prefers_final_body_and_strips_appendix(m
 
     markdown = await timeline_report_markdown(run, [artifact])
     assert markdown == "Full final report."
+
+
+@pytest.mark.asyncio
+async def test_timeline_report_markdown_falls_back_to_orchestration_metadata():
+    from app.services.agent_task_presentation import timeline_report_markdown
+
+    run = type(
+        "Run",
+        (),
+        {
+            "id": "run-2",
+            "pending_interrupt_json": {},
+            "run_metadata_json": {
+                "orchestration_result": {
+                    "task_result": {
+                        "text": "Exo is an agent runtime architecture.",
+                    },
+                },
+            },
+        },
+    )()
+
+    markdown = await timeline_report_markdown(run, [])
+    assert markdown == "Exo is an agent runtime architecture."
