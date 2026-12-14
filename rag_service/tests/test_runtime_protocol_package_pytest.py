@@ -4,7 +4,14 @@ import importlib.util
 import json
 import pytest
 
-from runtime_protocol.contracts import AgentDefinition, RuntimeOperationId
+from runtime_protocol.contracts import (
+    RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT,
+    AgentDefinition,
+    RuntimeOperationId,
+    RuntimeTaskResult,
+    RuntimeTaskResultStatus,
+)
+from runtime_protocol.task_results import normalize_runtime_task_result
 from runtime_protocol.openrouter_chat_extra import merge_chat_completions_payload, openrouter_chat_extra_body
 from runtime_protocol.transport import definition_from_dict
 
@@ -38,6 +45,20 @@ def test_shared_protocol_is_one_top_level_dependency_neutral_package():
     restored = definition_from_dict(asdict(definition))
     assert restored == definition
     assert RuntimeOperationId.RUN_START.value == "run.start"
+
+
+def test_runtime_task_result_rejects_oversized_text_without_normalization():
+    oversized = "x" * (RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT + 1)
+    with pytest.raises(ValueError, match="runtime task result limit"):
+        RuntimeTaskResult(status=RuntimeTaskResultStatus.COMPLETED, text=oversized)
+
+
+def test_normalize_runtime_task_result_truncates_oversized_text_with_warning():
+    oversized = "y" * (RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT + 500)
+    result = normalize_runtime_task_result({"status": "completed", "text": oversized})
+    assert result.text == oversized[:RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT]
+    assert any(item.get("code") == "task_result_text_truncated" for item in result.warnings)
+    assert result.status is RuntimeTaskResultStatus.COMPLETED_WITH_WARNINGS
 
 
 @pytest.mark.parametrize("case", ["missing", "nonexistent", "duplicate", "overlap"])
