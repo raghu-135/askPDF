@@ -410,8 +410,15 @@ async def test_warning_result_enters_review_in_the_delta_transaction(
     assert stored_run is not None and stored_run.status == "awaiting_human"
     assert stored_run.pending_interrupt_json["type"] == "incomplete_result_review"
     assert stored_run.pending_interrupt_json["allowed_actions"] == ["accept", "retry_with_input"]
+    assert stored_run.pending_interrupt_json.get("provisional_artifact_id")
     assert sum(event.event_type == "interrupt.requested" and (event.source_metadata_json or {}).get("source_event") == "task.result_review_requested" for event in events) == 1
     assert not any(event.terminal for event in events)
+    async with test_session_maker() as session:
+        finals = list((await session.execute(select(AgentTaskArtifact).where(
+            AgentTaskArtifact.task_id == task.id,
+            AgentTaskArtifact.kind == "final_report",
+        ))).scalars().all())
+    assert len(finals) == 1
 
 
 @pytest.mark.asyncio

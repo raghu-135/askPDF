@@ -699,6 +699,13 @@ async def apply_neutral_task_completion(
             disposition = runtime_status
             pending: dict[str, Any] | None = None
             if runtime_status in {"completed", "completed_with_warnings"} and dimensions:
+                final_artifact_id = await _ensure_final_report_artifact(
+                    session=session,
+                    task=task,
+                    agent_run_id=agent_run_id,
+                    text=provisional_text,
+                    existing_artifact_id=final_artifact_id,
+                )
                 disposition = "budget_review"
                 pending = {
                     "interrupt_id": f"budget-review:{agent_run_id}:{budget['tranche_index']}",
@@ -720,6 +727,13 @@ async def apply_neutral_task_completion(
                 policy, max_rounds, review_round = _incomplete_disposition(run, task_result)
                 needs_review = bool(warnings or gaps or task_result.get("status") == "completed_with_warnings")
                 if needs_review and policy == "review" and review_round <= max_rounds:
+                    final_artifact_id = await _ensure_final_report_artifact(
+                        session=session,
+                        task=task,
+                        agent_run_id=agent_run_id,
+                        text=provisional_text,
+                        existing_artifact_id=final_artifact_id,
+                    )
                     disposition = "result_review"
                     pending = {
                         "interrupt_id": f"result-review:{agent_run_id}:{operation_id}",
@@ -1238,6 +1252,14 @@ async def apply_runtime_task_delta(
                         )
                     elif needs_review and policy == "review" and review_round <= max_rounds:
                         review_budget = task.budgets_json if isinstance(task.budgets_json, Mapping) else {}
+                        final_artifact_id = await _ensure_final_report_artifact(
+                            session=session,
+                            task=task,
+                            agent_run_id=agent_run_id,
+                            text=provisional_text,
+                            staged_artifacts=staged,
+                            existing_artifact_id=final_artifact_id,
+                        )
                         pending = {
                             "interrupt_id": f"result-review:{run.id}:{delta.operation_id}",
                             "type": "incomplete_result_review",
