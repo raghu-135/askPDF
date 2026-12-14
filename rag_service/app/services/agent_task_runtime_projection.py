@@ -698,7 +698,7 @@ async def apply_neutral_task_completion(
             display_gaps = _merge_review_display_gaps(gaps, warnings)
             disposition = runtime_status
             pending: dict[str, Any] | None = None
-            if runtime_status == "completed" and dimensions:
+            if runtime_status in {"completed", "completed_with_warnings"} and dimensions:
                 disposition = "budget_review"
                 pending = {
                     "interrupt_id": f"budget-review:{agent_run_id}:{budget['tranche_index']}",
@@ -716,7 +716,7 @@ async def apply_neutral_task_completion(
                 }
                 event_type = "task.budget_review_requested"
                 phase = "budget_review"
-            elif runtime_status == "completed":
+            elif runtime_status in {"completed", "completed_with_warnings"}:
                 policy, max_rounds, review_round = _incomplete_disposition(run, task_result)
                 needs_review = bool(warnings or gaps or task_result.get("status") == "completed_with_warnings")
                 if needs_review and policy == "review" and review_round <= max_rounds:
@@ -1202,7 +1202,7 @@ async def apply_runtime_task_delta(
                 replace_jsonb_field(run, "run_metadata_json", metadata)
 
                 result_status = str(delta.result.get("status") or "")
-                if result_status == "completed" and task_result:
+                if result_status in {"completed", "completed_with_warnings"} and task_result:
                     warnings = [dict(value) for value in task_result.get("warnings") or [] if isinstance(value, Mapping)]
                     provisional_text = str(task_result.get("text") or "")
                     guidance_texts = _task_guidance_texts(task.config_json)

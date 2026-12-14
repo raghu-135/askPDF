@@ -614,6 +614,37 @@ async def test_hermes_usage_snapshot_is_applied_exactly_once(
 
 
 @pytest.mark.asyncio
+async def test_neutral_completion_with_warnings_persists_final_report(
+    test_session_maker, sample_thread,
+):
+    task, run = await _task_and_run(test_session_maker, sample_thread)
+    operation_id = "warn-complete"
+    await apply_neutral_task_completion(
+        task_id=task.id,
+        agent_run_id=run.id,
+        operation_id=operation_id,
+        runtime_status="completed_with_warnings",
+        task_result={
+            "status": "completed_with_warnings",
+            "text": "# Final report\n\nEvidence summary.",
+            "warnings": [{"code": "grounding_requirement_unsatisfied"}],
+            "gaps": ["Required document evidence was not established."],
+            "usage": {"operation_id": operation_id, "tool_calls": 1, "measured_dimensions": ["tool_calls"]},
+        },
+    )
+    refreshed = await repository.get_task(task.id)
+    assert refreshed is not None and refreshed.status == "completed"
+    assert refreshed.terminal_reason == "completed_with_warnings"
+    async with test_session_maker() as session:
+        finals = list((await session.execute(select(AgentTaskArtifact).where(
+            AgentTaskArtifact.task_id == task.id,
+            AgentTaskArtifact.kind == "final_report",
+        ))).scalars().all())
+    assert len(finals) == 1
+    assert finals[0].byte_size > 0
+
+
+@pytest.mark.asyncio
 async def test_projection_translates_artifacts_and_accounts_for_bytes(
     test_session_maker, sample_thread,
 ):
