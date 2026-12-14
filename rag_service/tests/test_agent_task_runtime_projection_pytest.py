@@ -640,8 +640,10 @@ async def test_neutral_completion_with_warnings_persists_final_report(
         },
     )
     refreshed = await repository.get_task(task.id)
-    assert refreshed is not None and refreshed.status == "completed"
-    assert refreshed.terminal_reason == "completed_with_warnings"
+    stored_run = await repository.get_task_run(task.id)
+    assert refreshed is not None and refreshed.status == "awaiting_approval"
+    assert refreshed.terminal_reason == "incomplete_result"
+    assert stored_run is not None and stored_run.pending_interrupt_json.get("provisional_artifact_id")
     async with test_session_maker() as session:
         finals = list((await session.execute(select(AgentTaskArtifact).where(
             AgentTaskArtifact.task_id == task.id,
