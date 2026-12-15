@@ -25,7 +25,7 @@ def test_search_and_read_context_prompts_expand_omitted_sources():
     assert "Do not repeat a similar search_knowledge" in search
     assert "source_id" in read
     assert "pages" in read
-    assert "expansion=table" in read
+    assert "section|table" in read
     assert "do not pass both" in read.lower()
 
 
