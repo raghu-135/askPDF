@@ -468,8 +468,9 @@ def _delivery_gap_context(
 ) -> Mapping[str, Any]:
     config = dict(task.config_json or {})
     context: dict[str, Any] = {**dict(task_result)}
-    context.setdefault("definition_id", task.definition_id)
-    context.setdefault("workflow_id", config.get("workflow_id") or task.definition_id)
+    workflow_id = str(config.get("workflow_id") or task.workflow_id or "")
+    context.setdefault("workflow_id", workflow_id)
+    context.setdefault("definition_id", config.get("definition_id") or workflow_id)
     context.setdefault("objective", config.get("objective"))
     context.setdefault("question", config.get("objective"))
     if result_envelope:

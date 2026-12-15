@@ -13,8 +13,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Dict, List
 
-from app.agent.tool_contract import ToolWarningCode
-from app.product_orchestration.enums import NodeCapability, NodeCategory, ToolContractId, ToolName, WorkflowNodeType
+from langgraph_runtime.agent.tool_contract import ToolWarningCode
+from langgraph_runtime.workflows.enums import NodeCapability, NodeCategory, ToolContractId, ToolName, WorkflowNodeType
 
 
 NODE_CONTEXT_LOADER = WorkflowNodeType.CONTEXT_LOADER.value
@@ -343,6 +343,7 @@ for _deep_tool_name in (
     "search_knowledge",
     "inspect_document",
     "read_context",
+    "read_pages",
     TOOL_NAME_SEARCH_THREAD_CONVERSATION_HISTORY,
     TOOL_NAME_SEARCH_DURABLE_MEMORY,
     TOOL_NAME_SEARCH_THREAD_EVENTS,
@@ -772,6 +773,7 @@ for _tool_name in (
     "search_knowledge",
     "inspect_document",
     "read_context",
+    "read_pages",
     TOOL_NAME_SEARCH_THREAD_CONVERSATION_HISTORY,
     TOOL_NAME_SEARCH_DURABLE_MEMORY,
     TOOL_NAME_SEARCH_THREAD_EVENTS,

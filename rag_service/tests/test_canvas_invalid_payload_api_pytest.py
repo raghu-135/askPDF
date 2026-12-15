@@ -11,7 +11,7 @@ from app.services.content_store import get_content_store, thread_artifact_conten
 
 @pytest.mark.asyncio
 async def test_get_canvas_returns_typed_invalid_payload(async_api_client, sample_thread, test_session_maker):
-    thread_id = sample_thread
+    thread_id = sample_thread.id
     canvas_id = str(uuid.uuid4())
     body = json.dumps({"schema_version": 99, "title": "Broken", "sections": []}).encode("utf-8")
     store = get_content_store()

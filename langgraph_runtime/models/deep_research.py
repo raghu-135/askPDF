@@ -222,10 +222,16 @@ class DeepResearchPlanProposal(BaseModel):
         by_id = {todo.id: todo for todo in self.todos}
         if len(by_id) != len(self.todos):
             raise ValueError("todo ids must be unique")
+        repair_warnings = list(self.plan_repair_warnings)
         for todo in self.todos:
             missing = sorted(set(todo.dependency_ids) - set(by_id))
             if missing:
-                raise ValueError(f"todo {todo.id} has unknown dependencies: {', '.join(missing)}")
+                repair_warnings.append(
+                    f"todo {todo.id}: dropped unknown dependencies {', '.join(missing)}"
+                )
+                todo.dependency_ids = [dep for dep in todo.dependency_ids if dep in by_id]
+        if repair_warnings:
+            self.plan_repair_warnings = list(dict.fromkeys(repair_warnings))
         visiting: set[str] = set()
         visited: set[str] = set()
 

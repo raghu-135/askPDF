@@ -38,7 +38,7 @@ async def test_read_pages_returns_page_headers_and_coverage(monkeypatch):
         generation = "gen1"
         extraction_fingerprint = "ext"
 
-    async def fake_scoped_files(context, services=None):
+    async def fake_scoped_files(context, *, requested=None, services=None, **kwargs):
         return {"doc1": {"file_name": "paper.pdf"}}, {"doc1"}
 
     async def fake_readiness(*_args, **_kwargs):
