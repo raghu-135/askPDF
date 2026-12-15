@@ -201,17 +201,25 @@ function DeepResearchTaskDeliverables({
   canvases,
   selectedRunId,
   onOpenCanvas,
+  inProgress,
 }: {
   canvases: AgentTaskResearchCanvasRef[];
   selectedRunId?: string | null;
   onOpenCanvas?: (canvas: { id: string; title: string }) => void;
+  /** Budget / review HITL before the run finishes — canvas may be partial. */
+  inProgress?: boolean;
 }) {
   if (!canvases.length || !onOpenCanvas) return null;
   return (
     <Paper variant="outlined" sx={{ mb: 1, p: 1.25, borderRadius: 2 }}>
       <Typography variant="subtitle2" sx={{ mb: 0.75 }}>
-        Research canvases from this task
+        {inProgress ? 'Research canvas so far' : 'Research canvases from this task'}
       </Typography>
+      {inProgress ? (
+        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>
+          Published before this pause. Continue the next tranche to extend or revise it.
+        </Typography>
+      ) : null}
       <Stack spacing={0.75}>
         {canvases.map((canvas) => {
           const forCurrentRun = Boolean(selectedRunId && canvas.run_id === selectedRunId);
@@ -871,9 +879,33 @@ export default function DeepResearchTaskPanel({
       />)}
     </ConversationTranscriptFrame>
   );
+  const reviewCanvasDeliverables = useMemo(() => {
+    if (!task?.research_canvases?.length || !onOpenCanvas || !(isBudgetReview || isResultReview)) {
+      return null;
+    }
+    const canvases = (task.research_canvases || []).filter(
+      (canvas) => !selectedRun?.id || canvas.run_id === selectedRun.id,
+    );
+    if (!canvases.length) return null;
+    return (
+      <DeepResearchTaskDeliverables
+        canvases={canvases}
+        selectedRunId={selectedRun?.id}
+        onOpenCanvas={onOpenCanvas}
+        inProgress={isBudgetReview}
+      />
+    );
+  }, [
+    task?.research_canvases,
+    onOpenCanvas,
+    isBudgetReview,
+    isResultReview,
+    selectedRun?.id,
+  ]);
   const reviewDecisionScrollBody = pendingInterrupt && reviewPanelOpen ? (
     reviewTranscriptOpen ? (
       <DeepResearchReviewTranscriptScrollBody>
+        {reviewCanvasDeliverables}
         {timelineTranscript}
       </DeepResearchReviewTranscriptScrollBody>
     ) : (
@@ -887,6 +919,7 @@ export default function DeepResearchTaskPanel({
         <Box data-testid="review-limitations-scroller" sx={{ flexShrink: 0, minWidth: 0, minHeight: 0, pr: 0.25, overflow: 'hidden' }}>
           <DeepResearchIssueList pending={pendingInterrupt} todoTitles={reviewTodoTitles} defaultExpanded />
         </Box>
+        {reviewCanvasDeliverables}
         <DeepResearchProvisionalAnswer
           content={pendingInterrupt.provisional_answer}
           citationSources={timelineCitationSources}
