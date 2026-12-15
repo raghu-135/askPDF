@@ -54,7 +54,10 @@ async def test_read_pages_returns_page_headers_and_coverage(monkeypatch):
     monkeypatch.setattr("app.tools.read_pages._scoped_files", fake_scoped_files)
     monkeypatch.setattr("app.tools.read_pages.evaluate_retrieval_readiness", fake_readiness)
     monkeypatch.setattr("app.tools.read_pages.get_canonical_document_repo", lambda: FakeRepo())
-    monkeypatch.setattr("app.tools.read_pages.get_file_parsed_sentences", lambda *_: None)
+    async def fake_parsed_sentences(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("app.tools.read_pages.get_file_parsed_sentences", fake_parsed_sentences)
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     result = await read_pages(

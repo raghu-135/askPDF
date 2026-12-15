@@ -24,6 +24,7 @@ async def test_get_canvas_returns_typed_invalid_payload(async_api_client, sample
                 AgentTaskArtifact(
                     id=canvas_id,
                     thread_id=thread_id,
+                    ownership_key="thread",
                     kind=RESEARCH_CANVAS_ARTIFACT_KIND,
                     media_type=RESEARCH_CANVAS_MEDIA_TYPE,
                     object_key=object_key,
