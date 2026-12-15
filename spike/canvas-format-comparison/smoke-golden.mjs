@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { FORMATS } from './lib/validators.mjs';
-import { renderCanvas } from './lib/render.mjs';
-import { SPIKE_ROOT } from './lib/shared.mjs';
+import { FORMATS } from './format-lib/validators.mjs';
+import { renderCanvas } from './format-lib/render.mjs';
+import { SPIKE_ROOT } from './format-lib/shared.mjs';
 
 const goldenDir = path.join(SPIKE_ROOT, 'fixtures/golden');
 const allowed = ['src_plos_bio_p1', 'src_plos_med_p1'];

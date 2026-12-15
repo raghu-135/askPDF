@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import { SPIKE_ROOT } from './lib/shared.mjs';
+import { SPIKE_ROOT } from './format-lib/shared.mjs';
 
 async function walk(dir) {
   const out = [];

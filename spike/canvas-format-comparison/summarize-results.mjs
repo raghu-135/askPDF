@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { SPIKE_ROOT } from './lib/shared.mjs';
+import { SPIKE_ROOT } from './format-lib/shared.mjs';
 
 const p = path.join(SPIKE_ROOT, 'results/latest.json');
 if (!fs.existsSync(p)) {

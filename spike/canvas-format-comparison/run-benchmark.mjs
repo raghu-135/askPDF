@@ -6,15 +6,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FORMATS } from './lib/validators.mjs';
-import { renderCanvas } from './lib/render.mjs';
+import { FORMATS } from './format-lib/validators.mjs';
+import { renderCanvas } from './format-lib/render.mjs';
 import {
   loadJson,
   loadOpenRouterKey,
   stripFences,
   SPIKE_ROOT,
   extractCitationIds,
-} from './lib/shared.mjs';
+} from './format-lib/shared.mjs';
 import {
   formatSystemPrompt,
   buildUserPrompt,

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderCanvas } from '../lib/render.mjs';
+import { renderCanvas } from '../format-lib/render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const golden = path.join(__dirname, '../fixtures/golden/html.txt');

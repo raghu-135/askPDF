@@ -131,7 +131,7 @@ After a successful benchmark, aggregate with `node summarize-results.mjs`. Colum
 1. **Authoring format:** Format **A** TSX + `askPDF/canvas` kit (Cursor-like surface, smaller than v0 multi-file).
 2. **Kit components:** `Cite`, `Card`, `Callout`, `Table`, `BarChart` (canvas or kit-driven), layout primitives — shipped only inside iframe bundle.
 3. **Prompts:** Production-quality layout instructions (current spike prompts in `prompts/system-prompts.mjs`); no “small model” simplification.
-4. **Validator:** Sucrase/AST import scan, cite id set, forbidden network APIs (reuse spike `lib/validators.mjs`).
+4. **Validator:** Sucrase/AST import scan, cite id set, forbidden network APIs (reuse spike `format-lib/validators.mjs`).
 5. **Repair:** On fail → optional auto-repair pass; fallback suggest Format D for machine repair, then re-wrap in TSX template.
 6. **Rendering:** `CanvasSandboxFrame` from PR #140; `postMessage` cite bridge unchanged.
 7. **Eval CI:** Check in anonymized benchmark outputs; run `npm run benchmark` nightly with secrets.
