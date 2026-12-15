@@ -1,7 +1,7 @@
 """Ensure shared gap helpers live in runtime_protocol (rag-service image dependency)."""
 
 from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
-from runtime_protocol.read_pages import extract_page_ranges
+from runtime_protocol.read_context_pages import extract_page_ranges
 from runtime_protocol.research_gaps import (
     augment_task_delivery_gaps,
     deep_research_canvas_required,
