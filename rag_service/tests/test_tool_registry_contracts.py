@@ -23,8 +23,10 @@ def test_search_and_read_context_prompts_expand_omitted_sources():
     assert "read_context" in search
     assert "omitted" in search
     assert "Do not repeat a similar search_knowledge" in search
-    assert "omitted catalog ids" in read
+    assert "source_id" in read
+    assert "pages" in read
     assert "expansion=table" in read
+    assert "do not pass both" in read.lower()
 
 
 def test_tool_contract_metadata_covers_user_facing_tool_ids():
