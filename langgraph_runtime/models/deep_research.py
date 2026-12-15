@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
+
 
 DEEP_RESEARCH_WORKFLOW_ID = "deep_research_agent"
 
@@ -205,16 +207,31 @@ class DeepResearchPlanProposal(BaseModel):
     constraints: List[str] = Field(default_factory=list, max_length=20)
     todos: List[DeepResearchTodoProposal] = Field(min_length=1, max_length=50)
     incorporated_correction_ids: List[str] = Field(default_factory=list, max_length=100)
+    plan_repair_warnings: List[str] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _repair_todo_dependencies(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            repaired, _ = repair_plan_todo_dependencies(data)
+            return repaired
+        return data
 
     @model_validator(mode="after")
     def validate_dag(self):
         by_id = {todo.id: todo for todo in self.todos}
         if len(by_id) != len(self.todos):
             raise ValueError("todo ids must be unique")
+        repair_warnings = list(self.plan_repair_warnings)
         for todo in self.todos:
             missing = sorted(set(todo.dependency_ids) - set(by_id))
             if missing:
-                raise ValueError(f"todo {todo.id} has unknown dependencies: {', '.join(missing)}")
+                repair_warnings.append(
+                    f"todo {todo.id}: dropped unknown dependencies {', '.join(missing)}"
+                )
+                todo.dependency_ids = [dep for dep in todo.dependency_ids if dep in by_id]
+        if repair_warnings:
+            self.plan_repair_warnings = list(dict.fromkeys(repair_warnings))
         visiting: set[str] = set()
         visited: set[str] = set()
 
@@ -245,6 +262,9 @@ class DeepResearchSubagentActionDecision(BaseModel):
     document_id: Optional[str] = Field(default=None, max_length=256)
     source_id: Optional[str] = Field(default=None, max_length=256)
     section_id: Optional[str] = Field(default=None, max_length=256)
+    page_start: Optional[int] = Field(default=None, ge=1, le=10_000)
+    page_end: Optional[int] = Field(default=None, ge=1, le=10_000)
+    char_budget: Optional[int] = Field(default=None, ge=1_000, le=48_000)
     query: Optional[str] = Field(default=None, max_length=4000)
     level: Optional[str] = Field(default=None, max_length=32)
     expansion: Optional[str] = Field(default=None, max_length=32)
@@ -264,6 +284,9 @@ class DeepResearchSubagentActionDecision(BaseModel):
             "document_id",
             "source_id",
             "section_id",
+            "page_start",
+            "page_end",
+            "char_budget",
             "query",
             "level",
             "expansion",

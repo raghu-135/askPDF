@@ -273,6 +273,14 @@ def _subagent_document_read_failures(result: Mapping[str, Any]) -> bool:
     return False
 
 
+def deep_research_canvas_required(result: Mapping[str, Any]) -> bool:
+    workflow_id = str(result.get("workflow_id") or "")
+    if workflow_id == "deep_research_agent":
+        return True
+    definition_id = str(result.get("definition_id") or "")
+    return definition_id.endswith("deep_research_agent") or definition_id == "deep_research_agent"
+
+
 def augment_task_delivery_gaps(
     result: Mapping[str, Any],
     gaps: list[str],
@@ -280,7 +288,11 @@ def augment_task_delivery_gaps(
     """Add explicit delivery gaps when canvas or document evidence did not land."""
     merged = list(dict.fromkeys(str(value).strip() for value in gaps if str(value).strip()))
     objective = str(result.get("objective") or result.get("question") or "")
-    canvas_required = bool(result.get("task_canvas_publish_required")) or objective_requests_canvas_artifact(objective)
+    canvas_required = (
+        bool(result.get("task_canvas_publish_required"))
+        or objective_requests_canvas_artifact(objective)
+        or deep_research_canvas_required(result)
+    )
     if canvas_required and not result.get("task_canvas_published"):
         if canvas_publish_outcome(result) != "published":
             merged.append("research_canvas_unpublished: Required research canvas was not published for this run.")

@@ -1,5 +1,6 @@
 import pytest
 
+from app.models.deep_research import DeepResearchPlanProposal, DeepResearchTodoProposal, SubagentProfileId
 from app.services.agent_task_budgets import capped_tranche_increment, initial_budget_state, normalize_budget_state
 from app.tools.contracts import InspectDocumentRequest
 
@@ -55,3 +56,30 @@ def test_read_context_request_accepts_v2_continuation_token():
     )
     req = ReadContextRequest(source_id="src_abc", cursor=token)
     assert req.cursor == token
+
+
+def test_plan_model_validate_repairs_dangling_dependencies():
+    proposal = DeepResearchPlanProposal(
+        objective="Research",
+        success_criteria=["Done"],
+        todos=[
+            DeepResearchTodoProposal(
+                id="todo-1",
+                title="First",
+                description="x",
+                completion_criteria="x",
+                dependency_ids=[],
+                profile_id=SubagentProfileId.DOCUMENT,
+            ),
+            DeepResearchTodoProposal(
+                id="todo-12",
+                title="Second",
+                description="y",
+                completion_criteria="y",
+                dependency_ids=["todo-5"],
+                profile_id=SubagentProfileId.DOCUMENT,
+            ),
+        ],
+    )
+    assert proposal.todos[1].dependency_ids == []
+    assert proposal.plan_repair_warnings

@@ -2367,7 +2367,21 @@ async def respond_to_result_review(
                 ))
 
             if decision == "accept":
-                from app.services.agent_task_runtime_projection import _ensure_final_report_artifact
+                from app.services.agent_task_runtime_projection import (
+                    _canvas_gap_blocks_result_acceptance,
+                    _ensure_final_report_artifact,
+                )
+
+                review_gaps = [str(value) for value in pending.get("gaps") or [] if str(value).strip()]
+                review_warnings = [
+                    dict(value) for value in pending.get("warnings") or [] if isinstance(value, Mapping)
+                ]
+                if _canvas_gap_blocks_result_acceptance(review_gaps, review_warnings):
+                    raise AgentTaskConflict(
+                        "result_review_canvas_required",
+                        "A research canvas is required before this result can be accepted as completed.",
+                        current_version=task.version,
+                    )
 
                 provisional_artifact_id = pending.get("provisional_artifact_id")
                 if not provisional_artifact_id:

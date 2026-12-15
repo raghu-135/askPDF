@@ -173,7 +173,9 @@ class _InspectDocumentArguments(BaseModel):
 
 
 class _ReadContextArguments(BaseModel):
-    source_id: str = Field(min_length=1, max_length=256)
+    source_id: str | None = Field(default=None, max_length=256)
+    document_id: str | None = Field(default=None, max_length=256)
+    pages: str | int | list[int] | None = None
     expansion: str = "chunk"
     token_budget: int = Field(default=2000, ge=1, le=8000)
     cursor: str | None = None

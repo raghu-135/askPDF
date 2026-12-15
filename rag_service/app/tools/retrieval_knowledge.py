@@ -45,24 +45,32 @@ def _context_cursor(
     manifest_id: str,
     generation: str,
     source_version: str,
-    anchor_chunk_id: str,
-    expansion: str,
     token_budget: int,
     tokenizer_fingerprint: str,
     segment_index: int,
+    read_mode: str = "source",
+    anchor_chunk_id: str | None = None,
+    expansion: str | None = None,
+    document_id: str | None = None,
+    pages: list[int] | None = None,
 ) -> str:
-    payload = {
+    payload: dict[str, Any] = {
         "version": 2,
         "kind": "read_context",
+        "read_mode": read_mode,
         "manifest_id": manifest_id,
         "generation": generation,
         "source_version": source_version,
-        "anchor_chunk_id": anchor_chunk_id,
-        "expansion": expansion,
         "token_budget": int(token_budget),
         "tokenizer_fingerprint": tokenizer_fingerprint,
-        "segment_index": max(0, segment_index),
+        "segment_index": max(0, int(segment_index)),
     }
+    if read_mode == "pages":
+        payload["document_id"] = str(document_id or "")
+        payload["pages"] = list(pages or [])
+    else:
+        payload["anchor_chunk_id"] = str(anchor_chunk_id or "")
+        payload["expansion"] = str(expansion or "chunk")
     return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
 
 
@@ -76,6 +84,8 @@ def _context_cursor_payload(value: str | None) -> dict[str, Any]:
     if not isinstance(decoded, dict) or decoded.get("kind") != "read_context" or decoded.get("version") != 2:
         raise ValueError("invalid context continuation cursor")
     decoded["segment_index"] = max(0, int(decoded.get("segment_index", 0)))
+    if "read_mode" not in decoded:
+        decoded["read_mode"] = "source"
     return decoded
 
 
@@ -603,12 +613,317 @@ async def inspect_document(request: InspectDocumentRequest, context: ToolInvocat
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=f"Error inspecting document: {exc}")
 
 
+def _chunk_page_numbers(chunk: Any) -> list[int]:
+    start = int(getattr(chunk, "page_start", 0) or 0)
+    end = int(getattr(chunk, "page_end", 0) or start or 0)
+    if start <= 0:
+        return []
+    if end < start:
+        end = start
+    return list(range(start, min(end, start + 999) + 1))
+
+
+def _dedupe_chunks_by_id(chunks: list[Any]) -> list[Any]:
+    seen: set[str] = set()
+    ordered: list[Any] = []
+    for chunk in chunks:
+        chunk_id = str(getattr(chunk, "chunk_id", "") or "")
+        if chunk_id and chunk_id in seen:
+            continue
+        if chunk_id:
+            seen.add(chunk_id)
+        ordered.append(chunk)
+    return ordered
+
+
+async def _read_context_for_pages(
+    request: ReadContextRequest,
+    context: ToolInvocationContext,
+    *,
+    started,
+    services: DefaultToolServices,
+    requested_pages: list[int],
+    page_coverage_gap_lines,
+):
+    tool_name = "read_context"
+    document_id = str(request.document_id or "")
+    page_set = set(requested_pages)
+    try:
+        lookup, _file_hashes = await _scoped_files(context, requested=document_id, services=services)
+    except PermissionError as exc:
+        return make_tool_error_result(
+            tool_name=tool_name,
+            error=exc,
+            context=context,
+            started=started,
+            user_message="This document is not available in the current thread scope.",
+            code="document_scope_forbidden",
+            evidence_gap=True,
+        )
+    resolve_embedding_tokenizer(context.embedding_model)
+    from app.db import get_file_parsed_sentences
+    from app.services.document_projection_service import evaluate_retrieval_readiness
+
+    readiness = await evaluate_retrieval_readiness(
+        document_id,
+        context.embedding_model,
+        thread_id=context.thread_id,
+    )
+    manifest = readiness.get("manifest")
+    if not readiness.get("ready") or manifest is None:
+        await _schedule_document_repair(
+            file_hash=document_id,
+            embedding_model=context.embedding_model,
+            thread_id=context.thread_id,
+            readiness=readiness,
+        )
+        return make_tool_result(
+            tool_name=tool_name,
+            content="Document index is not ready for page reads.",
+            context=context,
+            started=started,
+            warnings=[ToolWarningCode.MISSING_DOCUMENT_VECTORS, ToolWarningCode.INDEXING_IN_PROGRESS],
+            artifacts={"readiness": "repair_in_progress"},
+        )
+    repo = get_canonical_document_repo()
+    canonical = await repo.get(document_id)
+    if canonical is None or canonical.status != "completed":
+        return make_tool_result(
+            tool_name=tool_name,
+            content="The document is not ready for page reads.",
+            context=context,
+            started=started,
+            warnings=[ToolWarningCode.MISSING_DOCUMENT_VECTORS],
+        )
+    chunks = await repo.get_chunks(
+        document_id,
+        context.embedding_model,
+        manifest_id=str(manifest.manifest_id),
+    )
+    overlapping = _dedupe_chunks_by_id(
+        sorted(
+            [
+                item
+                for item in chunks
+                if page_set.intersection(_chunk_page_numbers(item))
+            ],
+            key=lambda item: int(item.chunk_order or 0),
+        )
+    )
+    parsed = await get_file_parsed_sentences(document_id)
+    printed = _printed_page_labels(requested_pages, parsed)
+    pages_with_text = sorted(
+        {
+            page
+            for page in requested_pages
+            for chunk in overlapping
+            if page in _chunk_page_numbers(chunk) and str(chunk.body_text or "").strip()
+        }
+    )
+    pages_missing = [page for page in requested_pages if page not in pages_with_text]
+
+    page_bodies: dict[int, str] = {}
+    for page in requested_pages:
+        parts: list[str] = []
+        for chunk in overlapping:
+            if page not in _chunk_page_numbers(chunk):
+                continue
+            body = str(chunk.body_text or "").strip()
+            if body:
+                parts.append(body)
+        if parts:
+            label = printed.get(page)
+            header = f"--- Page {page}" + (f" (printed {label})" if label else "") + " ---"
+            page_bodies[page] = f"{header}\n" + "\n\n".join(parts)
+
+    try:
+        tokenizer_config, counter = resolve_embedding_tokenizer(context.embedding_model)
+    except EmbeddingTokenizerUnavailableError:
+        raise
+
+    token_budget = request.token_budget
+    manifest_id = str(manifest.manifest_id)
+    source_version = str(getattr(manifest, "source_version", "") or "")
+    if not source_version:
+        raise ValueError("context manifest version metadata is incomplete")
+
+    segments: list[tuple[Any | None, str, int]] = []
+    for page in requested_pages:
+        body_text = page_bodies.get(page)
+        if not body_text:
+            continue
+        matching = [chunk for chunk in overlapping if page in _chunk_page_numbers(chunk)]
+        anchor = matching[0] if matching else None
+        splits = counter.split(body_text, token_budget)
+        if splits:
+            for segment in splits:
+                segments.append((anchor, segment, page))
+        else:
+            segments.append((anchor, body_text, page))
+
+    cursor = _context_cursor_payload(request.cursor)
+    offset = int(cursor.get("segment_index", 0))
+    if request.cursor:
+        mode = str(cursor.get("read_mode") or "source")
+        if mode != "pages":
+            raise ValueError("context continuation cursor does not match the requested page read")
+        if (
+            str(cursor.get("manifest_id")) != manifest_id
+            or str(cursor.get("generation")) != str(canonical.generation)
+            or str(cursor.get("source_version")) != source_version
+            or str(cursor.get("document_id")) != document_id
+            or list(cursor.get("pages") or []) != requested_pages
+            or int(cursor.get("token_budget", -1)) != int(token_budget)
+            or str(cursor.get("tokenizer_fingerprint")) != str(tokenizer_config.fingerprint)
+        ):
+            raise ValueError("context continuation cursor does not match the requested page read")
+
+    total_segments = len(segments)
+    segments = segments[offset:]
+    parts: list[str] = []
+    sources: list[dict[str, Any]] = []
+    used = 0
+    consumed = 0
+    seen_chunk_ids: set[str] = set()
+    pages_included: set[int] = set()
+    pages_touched: set[int] = set()
+    for _index, (chunk, body, page_no) in enumerate(segments):
+        candidate = "\n\n".join([*parts, body])
+        if counter.count(candidate) > token_budget:
+            break
+        parts.append(body)
+        used = counter.count(candidate)
+        consumed += 1
+        if page_no is not None:
+            pages_touched.add(page_no)
+            pages_included.add(page_no)
+        if chunk is not None:
+            chunk_id = str(chunk.chunk_id or "")
+            if chunk_id not in seen_chunk_ids:
+                seen_chunk_ids.add(chunk_id)
+                sources.append(
+                    _source_from_chunk(
+                        chunk,
+                        role="evidence",
+                        generation=canonical.generation,
+                        manifest_id=manifest_id,
+                        extraction_fingerprint=canonical.extraction_fingerprint,
+                        chunking_fingerprint=str(getattr(manifest, "chunking_fingerprint", "") or ""),
+                        document_lookup=lookup,
+                    )
+                )
+
+    truncated = offset + consumed < total_segments
+    pages_partial: list[int] = []
+    if truncated:
+        for page in pages_with_text:
+            page_chunks = [item for item in overlapping if page in _chunk_page_numbers(item)]
+            included = {str(item.chunk_id) for item in page_chunks if str(item.chunk_id) in seen_chunk_ids}
+            if page in pages_touched and len(included) < len({str(item.chunk_id) for item in page_chunks}):
+                pages_partial.append(page)
+            elif page not in pages_included and page in requested_pages[offset:]:
+                pages_partial.append(page)
+
+    next_cursor = (
+        _context_cursor(
+            manifest_id=manifest_id,
+            generation=str(canonical.generation),
+            source_version=source_version,
+            token_budget=token_budget,
+            tokenizer_fingerprint=tokenizer_config.fingerprint,
+            segment_index=offset + consumed,
+            read_mode="pages",
+            document_id=document_id,
+            pages=requested_pages,
+        )
+        if truncated
+        else None
+    )
+    coverage = {
+        "document_id": document_id,
+        "requested_pages": requested_pages,
+        "pages_with_text": pages_with_text,
+        "pages_missing": pages_missing,
+        "pages_partial": sorted(set(pages_partial)),
+        "printed_page_labels": printed,
+        "pages_unread": sorted(
+            page
+            for page in requested_pages
+            if page not in pages_included and page not in pages_missing and truncated
+        ),
+    }
+    content = "\n\n".join(parts)
+    if truncated and next_cursor:
+        content += (
+            f"\n\n[Response truncated at {token_budget} tokens. "
+            f"Call read_context again with the same document_id, pages, "
+            f"and cursor={next_cursor!r} to continue.]"
+        )
+    gap_lines = page_coverage_gap_lines(coverage)
+    artifacts = {
+        "document_sources": sources,
+        "readiness": "ready",
+        "token_count": used,
+        "truncated": truncated,
+        "continuation": next_cursor,
+        "page_coverage": coverage,
+        "read_mode": "pages",
+    }
+    if gap_lines:
+        artifacts["coverage_gaps"] = gap_lines
+    warnings = [ToolWarningCode.RESPONSE_TRUNCATED] if truncated else []
+    return make_tool_result(
+        tool_name=tool_name,
+        content=content or "No text was indexed for the requested page range.",
+        context=context,
+        started=started,
+        sources=sources[:200],
+        artifacts=artifacts,
+        warnings=warnings,
+    )
+
+
+def _printed_page_labels(pages: list[int], parsed: dict[str, Any] | None) -> dict[int, str]:
+    labels: dict[int, str] = {}
+    sentences = (parsed or {}).get("sentences") if isinstance(parsed, dict) else None
+    if not isinstance(sentences, list):
+        return labels
+    page_set = set(pages)
+    for item in sentences:
+        if not isinstance(item, dict):
+            continue
+        page = item.get("page") or item.get("page_number")
+        try:
+            page_no = int(page)
+        except (TypeError, ValueError):
+            continue
+        if page_no not in page_set:
+            continue
+        printed = item.get("printed_page") or item.get("printed_page_label") or item.get("page_label")
+        if printed is not None and str(printed).strip():
+            labels.setdefault(page_no, str(printed).strip())
+    return labels
+
+
 async def read_context(request: ReadContextRequest, context: ToolInvocationContext, *, services: DefaultToolServices | None = None):
     started = tool_started()
     tool_name = "read_context"
+    services = services or get_tool_services()
     try:
         if not context.thread_id or not context.embedding_model:
             return make_tool_result(tool_name=tool_name, content="No thread context found.", context=context, started=started, warnings=[ToolWarningCode.MISSING_THREAD_CONTEXT])
+        from runtime_protocol.read_context_pages import parse_pages_spec, page_coverage_gap_lines
+
+        requested_pages = parse_pages_spec(request.pages) if request.pages is not None else []
+        if requested_pages:
+            return await _read_context_for_pages(
+                request,
+                context,
+                started=started,
+                services=services,
+                requested_pages=requested_pages,
+                page_coverage_gap_lines=page_coverage_gap_lines,
+            )
         lookup, file_hashes = await _scoped_files(context, services=services)
         # Context reads depend on the same exact tokenizer as indexing. Resolve
         # it before any stale-document repair can be queued.
@@ -736,6 +1051,8 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             segments.extend((chunk, segment) for segment in counter.split(body, token_budget))
         cursor = _context_cursor_payload(request.cursor)
         offset = int(cursor.get("segment_index", 0))
+        if request.cursor and str(cursor.get("read_mode") or "source") != "source":
+            raise ValueError("context continuation cursor does not match the requested evidence")
         if request.cursor and (
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
