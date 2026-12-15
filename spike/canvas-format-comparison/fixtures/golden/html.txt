@@ -1,0 +1,14 @@
+<main class="card">
+  <h1>Comparative review</h1>
+  <p>
+    RNA editing <button type="button" class="cite" data-cite-id="src_plos_bio_p1">bio</button>
+    contrasts with social medicine
+    <button type="button" class="cite" data-cite-id="src_plos_med_p1">med</button>.
+  </p>
+  <div class="callout"><strong>Note</strong> Evidence styles differ.</div>
+  <table>
+    <tr><th>Axis</th><th>Bio</th><th>Med</th></tr>
+    <tr><td>Method</td><td>Experiments</td><td>Essay</td></tr>
+  </table>
+  <canvas class="bar-chart" data-chart='{"values":[{"label":"A","value":3},{"label":"B","value":5}]}' width="420" height="200"></canvas>
+</main>

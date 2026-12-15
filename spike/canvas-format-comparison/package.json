@@ -1,0 +1,22 @@
+{
+  "name": "@askpdf-spike/canvas-format-comparison",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "corpus": "python3 corpus/extract_corpus.py",
+    "benchmark": "node run-benchmark.mjs",
+    "screenshots": "node capture-screenshots.mjs",
+    "golden-screenshots": "node render-golden-screenshots.mjs",
+    "smoke": "node smoke-golden.mjs",
+    "test:pw": "npx playwright test tests/format-iframe.spec.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "sucrase": "^3.35.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1"
+  }
+}

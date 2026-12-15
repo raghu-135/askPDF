@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "paper_comparison_table",
+      "title": "Cross-corpus comparison",
+      "instruction": "Build a research canvas comparing themes and methods across the RNA-editing biology paper and the social-medicine essay. Include a comparison table (at least 3 rows), one callout highlighting the sharpest contrast, and cite every factual row cell.",
+      "required_cite_ids": ["src_plos_bio_p1", "src_plos_med_p1"]
+    },
+    {
+      "id": "findings_summary_chart",
+      "title": "Findings with chart",
+      "instruction": "Summarize quantitative or scale claims from the RNA editing paper. Include a simple bar chart (3–5 categories) and at least two inline citations tied to specific numbers or proportions.",
+      "required_cite_ids": ["src_plos_bio_p1", "src_plos_bio_p2"]
+    },
+    {
+      "id": "section_breakdown",
+      "title": "Per-section breakdown",
+      "instruction": "The user asked for a section-by-section breakdown of the COVID IR bundle passage content. Use headings per logical section, bullets, and cite each section opener.",
+      "required_cite_ids": ["src_covid_ir_p1", "src_covid_ir_p2"]
+    },
+    {
+      "id": "gaps_limitations",
+      "title": "Gaps and limitations",
+      "instruction": "Write a gaps/limitations section for evidence used in a deep-research memo. Use a warning callout for the biggest gap and cite what the sources actually claim vs what is missing.",
+      "required_cite_ids": ["src_plos_bio_p2", "src_plos_pone_p1"]
+    }
+  ]
+}

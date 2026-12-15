@@ -1,0 +1,15 @@
+# Comparative review
+
+RNA editing affects large transcript sets [src_plos_bio_p1] while social medicine reflects on discipline boundaries [src_plos_med_p1].
+
+```askpdf
+{"type":"callout","title":"Contrast","body":"Quantitative biology vs interpretive essay."}
+```
+
+```askpdf
+{"type":"table","rows":[["Domain","RNA editing","Social medicine"],["Style","Empirical","Reflective"]]}
+```
+
+```askpdf
+{"type":"bar_chart","values":[{"label":"mRNAs","value":1445},{"label":"sites","value":14500}]}
+```

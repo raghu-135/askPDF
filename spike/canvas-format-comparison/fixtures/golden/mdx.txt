@@ -1,0 +1,12 @@
+# Comparative review
+
+RNA editing targets many mRNAs <Cite id="src_plos_bio_p1">Athanasidis et al.</Cite>.
+
+<Callout title="Contrast">Social medicine essays emphasize policy framing <Cite id="src_plos_med_p1">PLoS Medicine</Cite>.</Callout>
+
+<Table>
+<tr><th>Field</th><th>Unit</th></tr>
+<tr><td>RNA editing</td><td>transcripts</td></tr>
+</Table>
+
+<BarChart data='{"values":[{"label":"mRNAs","value":1445},{"label":"sites","value":14500}]}'/>

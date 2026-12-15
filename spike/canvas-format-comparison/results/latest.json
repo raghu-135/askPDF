@@ -1,0 +1,13 @@
+{
+  "finishedAt": "2026-12-15T18:20:05.772Z",
+  "status": "aborted_no_api_key",
+  "openRouterKeyEnv": false,
+  "note": "Set OPENROUTER_API_KEY in the environment (or non-empty .env OPENAI_API_KEY) and re-run npm run benchmark",
+  "stats": {
+    "requests": 0,
+    "promptTokens": 0,
+    "completionTokens": 0,
+    "estimatedUsd": 0
+  },
+  "results": []
+}

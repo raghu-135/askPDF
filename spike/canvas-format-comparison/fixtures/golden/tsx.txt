@@ -1,0 +1,44 @@
+import React, { useEffect, useRef } from 'react';
+import { Cite, Card, Text, Stack } from './askpdf-canvas-kit.tsx';
+
+export default function ResearchCanvas() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    const values = [3, 5, 2];
+    const w = c.width;
+    const h = c.height;
+    const max = 5;
+    values.forEach((v, i) => {
+      const bh = (v / max) * (h - 20);
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(20 + i * 60, h - bh - 10, 40, bh);
+    });
+  }, []);
+  return (
+    <Card title="Comparative review">
+      <Stack gap={10}>
+        <Text>
+          RNA editing scale <Cite id="src_plos_bio_p1">bio</Cite> vs social medicine framing{' '}
+          <Cite id="src_plos_med_p1">med</Cite>.
+        </Text>
+        <section style={{ background: '#fffbeb', padding: 8 }}>Callout: disciplines differ in evidence style.</section>
+        <table>
+          <tbody>
+            <tr>
+              <th>Topic</th>
+              <th>Focus</th>
+            </tr>
+            <tr>
+              <td>RNA editing</td>
+              <td>mRNA targets</td>
+            </tr>
+          </tbody>
+        </table>
+        <canvas ref={ref} width={420} height={160} />
+      </Stack>
+    </Card>
+  );
+}
