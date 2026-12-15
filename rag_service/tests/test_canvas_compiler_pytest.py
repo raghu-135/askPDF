@@ -4,7 +4,32 @@ import pytest
 
 from app.models.canvas import CanvasCitation
 from app.models.canvas_draft import CanvasCompileError, CanvasPublishDraft
+from app.models.canvas import MAX_CITATIONS
 from app.services.canvas_compiler import compile_canvas_draft
+
+
+@pytest.mark.asyncio
+async def test_compile_splits_sources_when_citations_exceed_limit():
+    over_limit = MAX_CITATIONS + 3
+    draft = CanvasPublishDraft.model_validate({
+        "layout": "matrix",
+        "title": "Many sources",
+        "claims": [
+            {
+                "text": f"Claim {index}",
+                "source_ids": [f"web:https://example.com/item-{index}"],
+                "tone": "supported",
+            }
+            for index in range(over_limit)
+        ],
+    })
+    spec = await compile_canvas_draft(draft, thread_file_hashes=set())
+    sources_section = next(section for section in spec.sections if section.title == "Sources")
+    source_blocks = [block for block in sources_section.blocks if block.type == "sources"]
+    assert len(source_blocks) == 2
+    assert len(source_blocks[0].citations) == MAX_CITATIONS
+    assert len(source_blocks[1].citations) == 3
+    assert sum(len(block.citations) for block in source_blocks) == over_limit
 
 
 @pytest.mark.asyncio

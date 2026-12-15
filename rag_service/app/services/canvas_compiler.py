@@ -20,6 +20,7 @@ from app.db.models_sqlmodel import DocumentChunk
 from app.db import get_file_parsed_sentences
 from app.db.repositories.canonical_document_repo import get_canonical_document_repo
 from app.models.canvas import (
+    MAX_CITATIONS,
     CanvasCitation,
     CanvasSection,
     CanvasSpec,
@@ -672,6 +673,19 @@ def _unique_citations(claims: list[ResolvedClaim]) -> list[CanvasCitation]:
     return ordered
 
 
+def _source_list_blocks(citations: list[CanvasCitation]) -> list[SourceListBlock]:
+    """Split citations across SourceListBlocks so each respects MAX_CITATIONS."""
+
+    if not citations:
+        return []
+    blocks: list[SourceListBlock] = []
+    for start in range(0, len(citations), MAX_CITATIONS):
+        chunk = citations[start : start + MAX_CITATIONS]
+        title = "Sources" if start == 0 else f"Sources (part {start // MAX_CITATIONS + 1})"
+        blocks.append(SourceListBlock(title=title, citations=chunk))
+    return blocks
+
+
 def _stat_blocks(claims: list[ResolvedClaim], layout: str) -> list[StatBlock]:
     if layout == "timeline":
         times = [c.time for c in claims if c.time]
@@ -816,7 +830,7 @@ async def compile_canvas_draft(
         CanvasSection(title=section_title, blocks=[*body_blocks, *quote_blocks]),
         CanvasSection(
             title="Sources",
-            blocks=[SourceListBlock(citations=citations)],
+            blocks=_source_list_blocks(citations),
         ),
     ]
     return CanvasSpec(
