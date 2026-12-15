@@ -1,5 +1,7 @@
 import pytest
 
+from runtime_protocol.tool_contract import normalize_tool_result
+
 from app.tools.context import ToolInvocationContext
 from app.tools.contracts import ReadPagesRequest
 from app.tools.read_pages import read_pages
@@ -64,7 +66,7 @@ async def test_read_pages_returns_page_headers_and_coverage(monkeypatch):
         ReadPagesRequest(document_id="doc1", page_start=8, page_end=9, char_budget=5000),
         context,
     )
-    payload = result.to_json()
+    payload = normalize_tool_result(result.to_json(), tool_name="read_pages")
     assert payload["ok"] is True
     assert "--- Page 8" in payload["content"]
     assert "--- Page 9" in payload["content"]
