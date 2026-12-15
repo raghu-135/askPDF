@@ -113,6 +113,25 @@ def _coerce_read_context_cursor(value: Any) -> Any:
     return None
 
 
+class ReadPagesRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    page_start: int = Field(ge=1, le=10_000)
+    page_end: int = Field(ge=1, le=10_000)
+    char_budget: int = Field(default=24_000, ge=1_000, le=48_000)
+    cursor: str | None = Field(default=None, max_length=512)
+
+    @field_validator("cursor", mode="before")
+    @classmethod
+    def _coerce_read_pages_cursor(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped or stripped.isdigit():
+                return None if not stripped else None
+        return value
+
+
 class ReadContextRequest(BaseModel):
     source_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
     expansion: Literal["chunk", "section", "table"] = "chunk"
@@ -168,7 +187,7 @@ ToolHandler = Any
 
 __all__ = [
     "DocumentSearchRequest", "EmptyRequest",
-    "DocumentFilter", "InspectDocumentRequest", "ReadContextRequest", "SearchKnowledgeRequest",
+    "DocumentFilter", "InspectDocumentRequest", "ReadPagesRequest", "ReadContextRequest", "SearchKnowledgeRequest",
     "QueryRequest", "TimelineRequest", "InternetSearchRequest",
     "BrowserNavigateRequest", "BrowserActRequest", "EmptyBrowserRequest",
     "ToolHandler", "ToolInvocationContext",

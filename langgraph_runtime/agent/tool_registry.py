@@ -13,8 +13,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Dict, List
 
-from langgraph_runtime.agent.tool_contract import ToolWarningCode
-from langgraph_runtime.workflows.enums import NodeCapability, NodeCategory, ToolContractId, ToolName, WorkflowNodeType
+from app.agent.tool_contract import ToolWarningCode
+from app.product_orchestration.enums import NodeCapability, NodeCategory, ToolContractId, ToolName, WorkflowNodeType
 
 
 NODE_CONTEXT_LOADER = WorkflowNodeType.CONTEXT_LOADER.value
@@ -138,6 +138,15 @@ TOOL_CONTRACT_METADATA: Dict[str, Dict[str, Any]] = {
         "required_node_capabilities": [CAP_RETRIEVAL_DOCUMENT],
         "artifact_keys": ["original_evidence_source_id", "continuation", "readiness"],
         "warning_codes": [ToolWarningCode.MISSING_THREAD_CONTEXT, ToolWarningCode.NO_RELEVANT_CONTENT, ToolWarningCode.RESPONSE_TRUNCATED],
+    },
+    "read_pages": {
+        "id": "document_page_read",
+        "category": CAT_RETRIEVAL,
+        "allowed_caller_nodes": [NODE_RETRIEVAL_WORKER, NODE_DEEP_RESEARCH_SUBAGENT],
+        "allowed_node_types": [NODE_RETRIEVAL_WORKER, NODE_DEEP_RESEARCH_SUBAGENT],
+        "required_node_capabilities": [CAP_RETRIEVAL_DOCUMENT],
+        "artifact_keys": ["page_coverage", "continuation", "coverage_gaps", "readiness"],
+        "warning_codes": [ToolWarningCode.MISSING_THREAD_CONTEXT, ToolWarningCode.MISSING_DOCUMENT_VECTORS, ToolWarningCode.RESPONSE_TRUNCATED],
     },
     TOOL_NAME_SEARCH_THREAD_CONVERSATION_HISTORY: {
         "id": TOOL_THREAD_CONVERSATION_HISTORY,
@@ -520,6 +529,13 @@ TOOL_FRIENDLY_CONFIG = {
         "description": "Read the original body text for a returned document source with bounded chunk, section, or table expansion and continuation.",
         "default_prompt": "Use with a source_id from search_knowledge, including omitted catalog ids. Prefer expansion=table when the source has a table_id and expansion=section otherwise. Keep within the requested token budget, and cite source IDs/pages from the returned evidence. Omit cursor on the first read; when artifacts.continuation is present, pass that opaque token verbatim as cursor (never page_size, start, offset, or bare numbers).",
         "mcp_server": "first_party_context", "mcp_tool": "read_context", "mcp_enabled": True, "contract_version": "1",
+    },
+    "read_pages": {
+        "id": "document_page_read",
+        "display_name": "Read Pages",
+        "description": "Read the full indexed text for a document page range in reading order with explicit continuation when the response hits the char budget.",
+        "default_prompt": "Use for page-specific or paragraph-by-paragraph work instead of search_knowledge. Pass document_id and inclusive page_start/page_end. Repeat with artifacts.continuation as cursor until truncated is false. Record coverage_gaps for pages_missing.",
+        "mcp_server": "first_party_context", "mcp_tool": "read_pages", "mcp_enabled": True, "contract_version": "1",
     },
     TOOL_NAME_SEARCH_THREAD_CONVERSATION_HISTORY: {
         "id": TOOL_THREAD_CONVERSATION_HISTORY,

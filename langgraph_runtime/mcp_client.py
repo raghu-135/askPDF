@@ -172,6 +172,14 @@ class _InspectDocumentArguments(BaseModel):
         return value
 
 
+class _ReadPagesArguments(BaseModel):
+    document_id: str = Field(min_length=1, max_length=256)
+    page_start: int = Field(ge=1, le=10_000)
+    page_end: int = Field(ge=1, le=10_000)
+    char_budget: int = Field(default=24_000, ge=1_000, le=48_000)
+    cursor: str | None = None
+
+
 class _ReadContextArguments(BaseModel):
     source_id: str = Field(min_length=1, max_length=256)
     expansion: str = "chunk"
@@ -223,6 +231,7 @@ _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
     "search_knowledge": _SearchKnowledgeArguments,
     "inspect_document": _InspectDocumentArguments,
     "read_context": _ReadContextArguments,
+    "read_pages": _ReadPagesArguments,
     "search_thread_conversation_history": _SearchArguments,
     "search_durable_memory": _SearchArguments,
     "search_thread_events": _TimelineArguments,

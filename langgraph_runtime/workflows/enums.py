@@ -148,6 +148,7 @@ class ToolName(str, Enum):
     SEARCH_KNOWLEDGE = "search_knowledge"
     INSPECT_DOCUMENT = "inspect_document"
     READ_CONTEXT = "read_context"
+    READ_PAGES = "read_pages"
     SEARCH_THREAD_CONVERSATION_HISTORY = "search_thread_conversation_history"
     SEARCH_DURABLE_MEMORY = "search_durable_memory"
     SEARCH_THREAD_EVENTS = "search_thread_events"

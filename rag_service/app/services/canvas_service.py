@@ -181,18 +181,24 @@ def _ownership_key(*, chat_turn_id: Optional[str]) -> str:
 
 
 async def serialize_canvas(artifact: AgentTaskArtifact, *, current: bool) -> dict[str, Any]:
-    spec = parse_canvas_spec(json.loads((await get_content_store().read(artifact.object_key)).decode("utf-8")))
-    payload = spec.model_dump(mode="json")
-    return {
+    from runtime_protocol.canvas_payload import CANVAS_RESULT_OK, load_canvas_spec_safe
+
+    raw = json.loads((await get_content_store().read(artifact.object_key)).decode("utf-8"))
+    status, spec_payload, canvas_error = load_canvas_spec_safe(raw, parse_canvas_spec)
+    summary = artifact.summary_json or {}
+    base = {
         "id": artifact.id,
         "thread_id": artifact.thread_id,
         "chat_turn_id": artifact.chat_turn_id,
-        "title": _canvas_title(artifact, payload),
-        "spec": payload,
+        "title": _canvas_title(artifact, spec_payload if spec_payload else raw),
         "supersedes_id": artifact.supersedes_id,
         "created_at": iso_utc_z(artifact.created_at),
         "current": current,
+        "status": status,
     }
+    if status == CANVAS_RESULT_OK and spec_payload is not None:
+        return {**base, "spec": spec_payload}
+    return {**base, "spec": None, "canvas_error": canvas_error}
 
 
 class CanvasService:

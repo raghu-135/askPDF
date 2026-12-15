@@ -337,6 +337,11 @@ def _result_review_body(
     dimensions = exhausted_dimensions(budget) if budget else []
     warning_count = len(warnings)
     gap_count = len([value for value in gaps if str(value).strip()])
+    if _canvas_gap_blocks_result_acceptance(gaps, warnings):
+        return (
+            "The research canvas was not published, so this run cannot be accepted as completed. "
+            "Finish with guidance to retry publication, or cancel the task."
+        )
     if dimensions:
         names = ", ".join(_BUDGET_DIMENSION_LABELS.get(key, key.replace("_", " ")) for key in dimensions)
         issue = ""
@@ -455,13 +460,55 @@ def _drop_waived_web_gaps(gaps: list[str], guidance_texts: list[str]) -> list[st
     ]
 
 
+def _delivery_gap_context(
+    task: AgentTask,
+    task_result: Mapping[str, Any],
+    *,
+    result_envelope: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any]:
+    config = dict(task.config_json or {})
+    context: dict[str, Any] = {**dict(task_result)}
+    context.setdefault("definition_id", task.definition_id)
+    context.setdefault("workflow_id", config.get("workflow_id") or task.definition_id)
+    context.setdefault("objective", config.get("objective"))
+    context.setdefault("question", config.get("objective"))
+    if result_envelope:
+        for key in (
+            "task_canvas_published",
+            "task_canvas_publish_required",
+            "task_canvas_publish_failed",
+            "task_canvas_ref",
+        ):
+            if key in result_envelope:
+                context[key] = result_envelope[key]
+    return context
+
+
+def _canvas_gap_blocks_result_acceptance(
+    gaps: list[str],
+    warnings: list[Mapping[str, Any]],
+) -> bool:
+    for gap in gaps:
+        if str(gap).startswith("research_canvas_unpublished"):
+            return True
+    for entry in warnings:
+        if str(entry.get("code") or "") == "research_canvas_unpublished":
+            return True
+    return False
+
+
 def _enrich_result_gaps(
     budget: Mapping[str, Any],
     gaps: list[str],
     task_result: Mapping[str, Any],
     *,
     guidance_texts: list[str] | None = None,
+    delivery_context: Mapping[str, Any] | None = None,
 ) -> list[str]:
+    from runtime_protocol.research_gaps import augment_task_delivery_gaps
+
+    if delivery_context is not None:
+        gaps = list(augment_task_delivery_gaps(delivery_context, list(gaps)))
     todo_titles = _todo_title_index(task_result)
     merged = list(dict.fromkeys(
         _enrich_gap_label(gap_display_line(value), todo_titles)
@@ -690,6 +737,7 @@ async def apply_neutral_task_completion(
                     raw_gaps,
                     task_result,
                     guidance_texts=guidance_texts,
+                    delivery_context=_delivery_gap_context(task, task_result),
                 ),
                 provisional_text,
                 task_result,
@@ -1166,6 +1214,9 @@ async def apply_runtime_task_delta(
                                 _canonical_gap_lines(task_result.get("gaps") or []),
                                 task_result,
                                 guidance_texts=_task_guidance_texts(task.config_json),
+                                delivery_context=_delivery_gap_context(
+                                    task, task_result, result_envelope=result_envelope,
+                                ),
                             ),
                             str(task_result.get("text") or ""),
                             task_result,
@@ -1231,6 +1282,9 @@ async def apply_runtime_task_delta(
                             raw_gaps,
                             task_result,
                             guidance_texts=guidance_texts,
+                            delivery_context=_delivery_gap_context(
+                                task, task_result, result_envelope=result_envelope,
+                            ),
                         ),
                         provisional_text,
                         task_result,

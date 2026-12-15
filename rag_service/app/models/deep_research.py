@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
+
 from app.models.requests import ContextBudgetOverride
 
 
@@ -210,6 +212,15 @@ class DeepResearchPlanProposal(BaseModel):
     assumptions: List[str] = Field(default_factory=list, max_length=20)
     constraints: List[str] = Field(default_factory=list, max_length=20)
     todos: List[DeepResearchTodoProposal] = Field(min_length=1, max_length=50)
+    plan_repair_warnings: List[str] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _repair_todo_dependencies(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            repaired, _ = repair_plan_todo_dependencies(data)
+            return repaired
+        return data
 
     @model_validator(mode="after")
     def validate_dag(self):

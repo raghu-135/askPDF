@@ -15,6 +15,7 @@ from app.tools.contracts import (
     EmptyRequest,
     InspectDocumentRequest,
     ReadContextRequest,
+    ReadPagesRequest,
     SearchKnowledgeRequest,
     QueryRequest,
     TimelineRequest,
@@ -37,6 +38,7 @@ from app.models.memory_tools import MemoryGetInput, MemoryPrepareChangeInput, Me
 from app.tools.external_research import search_external
 from app.tools.thread_shape import ThreadShapeRequest, invoke_thread_shape
 from app.tools.publish_canvas import PublishCanvasRequest, invoke_publish_canvas
+from app.tools.read_pages import read_pages
 from app.tools.retrieval_knowledge import inspect_document, read_context, search_knowledge
 
 ToolHandler = Callable[..., Awaitable[ToolResult]]
@@ -108,6 +110,7 @@ _NEUTRAL: dict[str, MCPToolDefinition] = {
     "search_knowledge": _neutral("search_knowledge", SearchKnowledgeRequest, search_knowledge),
     "inspect_document": _neutral("inspect_document", InspectDocumentRequest, inspect_document),
     "read_context": _neutral("read_context", ReadContextRequest, read_context),
+    "read_pages": _neutral("read_pages", ReadPagesRequest, read_pages),
     "search_thread_conversation_history": _neutral("search_thread_conversation_history", DocumentSearchRequest, search_thread_conversation_history),
     "search_durable_memory": _neutral("search_durable_memory", DocumentSearchRequest, search_durable_memory),
     "search_thread_events": _neutral("search_thread_events", TimelineRequest, search_thread_events),

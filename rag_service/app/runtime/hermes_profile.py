@@ -14,6 +14,7 @@ HERMES_BASE_TOOL_IDS = (
     "search_knowledge",
     "inspect_document",
     "read_context",
+    "read_pages",
     "search_durable_memory",
     "search_thread_conversation_history",
     "search_thread_events",
