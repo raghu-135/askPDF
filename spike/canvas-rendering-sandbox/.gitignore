@@ -1,0 +1,7 @@
+node_modules/
+test-results/
+playwright-report/
+dist/
+public/dist/
+public/frame/
+canvas-entry.tsx

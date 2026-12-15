@@ -1,0 +1,17 @@
+{
+  "name": "@askpdf-spike/canvas-rendering-sandbox",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-canvas-bundle.mjs",
+    "serve": "node server.mjs",
+    "test": "node run-playwright.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1",
+    "esbuild": "^0.25.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "sucrase": "^3.35.0"
+  }
+}

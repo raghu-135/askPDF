@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self';"
+    />
+    <title>Spike — Shadow DOM + error boundary (no iframe)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 16px; }
+      #cite-log { font-family: ui-monospace, monospace; }
+      #shadow-host { border: 1px solid #888; border-radius: 8px; padding: 4px; min-height: 200px; }
+    </style>
+  </head>
+  <body data-spike-mode="shadow">
+    <h1>Parent — in-page Shadow DOM + React error boundary</h1>
+    <p id="parent-status">loading…</p>
+    <p id="parent-health" class="ok">Parent healthy</p>
+    <p>Citation log: <span id="cite-log"></span></p>
+    <div id="shadow-host"></div>
+    <script src="/parent-iframe-shared.js"></script>
+    <script>
+      // Cite buttons call parent.postMessage (same window on this page).
+      window.initIframeParent({ expectedOrigin: window.location.origin });
+    </script>
+    <script src="/dist/shadow-host-bundle.js"></script>
+  </body>
+</html>
