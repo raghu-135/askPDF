@@ -2367,6 +2367,17 @@ async def respond_to_result_review(
                 ))
 
             if decision == "accept":
+                from app.services.agent_task_runtime_projection import _ensure_final_report_artifact
+
+                provisional_artifact_id = pending.get("provisional_artifact_id")
+                if not provisional_artifact_id:
+                    provisional_artifact_id = await _ensure_final_report_artifact(
+                        session=session,
+                        task=task,
+                        agent_run_id=run.id,
+                        text=str(pending.get("provisional_answer") or ""),
+                    )
+                pending["provisional_artifact_id"] = provisional_artifact_id
                 active_corrections = list((await session.execute(select(AgentTaskCommand).where(
                     AgentTaskCommand.task_id == task.id,
                     AgentTaskCommand.action == "steer",

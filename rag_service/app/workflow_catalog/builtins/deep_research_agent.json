@@ -28,7 +28,7 @@
     },
     "config": {
       "use_web_search": false,
-      "use_reranker": true,
+      "use_reranker": false,
       "system_role": "",
       "tool_instructions": {},
       "custom_instructions": "",
@@ -50,12 +50,20 @@
         "stackexchange_reference",
         "yahoo_finance_news"
       ],
-      "prefetch_policy": {"enabled": true, "mode": "routing"},
+      "prefetch_policy": {
+        "enabled": true,
+        "mode": "routing"
+      },
       "replans": 5,
       "task_policy": {
         "builtin_only": true,
         "evidence": "document_when_available",
-        "profiles": ["document_researcher", "web_researcher", "memory_researcher", "evidence_critic"],
+        "profiles": [
+          "document_researcher",
+          "web_researcher",
+          "memory_researcher",
+          "evidence_critic"
+        ],
         "orchestration": {
           "planner": "askpdf.default",
           "executor": "askpdf.iterative_agent",
@@ -65,9 +73,19 @@
           "max_incomplete_review_rounds": 3,
           "tool_policy": {
             "role_tools": {
-              "document_researcher": ["search_knowledge", "inspect_document", "read_context", "search_thread_events"],
-              "web_researcher": ["search_web"],
-              "memory_researcher": ["search_durable_memory", "search_thread_conversation_history"],
+              "document_researcher": [
+                "search_knowledge",
+                "inspect_document",
+                "read_context",
+                "search_thread_events"
+              ],
+              "web_researcher": [
+                "search_web"
+              ],
+              "memory_researcher": [
+                "search_durable_memory",
+                "search_thread_conversation_history"
+              ],
               "evidence_critic": []
             }
           }
@@ -83,7 +101,11 @@
           "max_artifact_bytes": 104857600,
           "max_single_artifact_bytes": 10485760
         },
-        "compaction": {"start_ratio": 0.7, "force_ratio": 0.85, "tool_output_chars": 32000}
+        "compaction": {
+          "start_ratio": 0.7,
+          "force_ratio": 0.85,
+          "tool_output_chars": 32000
+        }
       },
       "hitl_policy": {
         "enabled": true,
@@ -96,10 +118,19 @@
             "interrupt_type": "task_pause",
             "title": "Deep research paused",
             "prompt": "Resume this checkpointed research task when ready.",
-            "allowed_actions": ["approve", "reject"],
+            "allowed_actions": [
+              "approve",
+              "reject"
+            ],
             "default_action": "approve",
-            "routes": {"approve": "deep_task_scheduler", "reject": "finalizer"},
-            "target": {"node_id": "deep_task_scheduler", "node_type": "deep_task_scheduler"}
+            "routes": {
+              "approve": "deep_task_scheduler",
+              "reject": "finalizer"
+            },
+            "target": {
+              "node_id": "deep_task_scheduler",
+              "node_type": "deep_task_scheduler"
+            }
           }
         }
       },
@@ -120,38 +151,112 @@
       },
       "graph": {
         "nodes": [
-          {"id": "context_loader", "type": "context_loader"},
-          {"id": "deep_task_planner", "type": "deep_task_planner"},
-          {"id": "deep_task_scheduler", "type": "deep_task_scheduler"},
-          {"id": "deep_research_subagent", "type": "deep_research_subagent"},
-          {"id": "deep_coordinator", "type": "deep_coordinator"},
-          {"id": "deep_task_synthesizer", "type": "deep_task_synthesizer"},
-          {"id": "evidence_critic", "type": "evidence_critic"},
-          {"id": "task_pause_gate", "type": "hitl_gate"},
-          {"id": "finalizer", "type": "finalizer"}
+          {
+            "id": "context_loader",
+            "type": "context_loader"
+          },
+          {
+            "id": "deep_task_planner",
+            "type": "deep_task_planner"
+          },
+          {
+            "id": "deep_task_scheduler",
+            "type": "deep_task_scheduler"
+          },
+          {
+            "id": "deep_research_subagent",
+            "type": "deep_research_subagent"
+          },
+          {
+            "id": "deep_coordinator",
+            "type": "deep_coordinator"
+          },
+          {
+            "id": "deep_task_synthesizer",
+            "type": "deep_task_synthesizer"
+          },
+          {
+            "id": "evidence_critic",
+            "type": "evidence_critic"
+          },
+          {
+            "id": "task_pause_gate",
+            "type": "hitl_gate"
+          },
+          {
+            "id": "finalizer",
+            "type": "finalizer"
+          }
         ],
         "edges": [
-          {"from": "START", "to": "context_loader"},
-          {"from": "context_loader", "to": "deep_task_planner"},
-          {"from": "deep_task_planner", "to": "deep_task_scheduler"},
-          {"from": "deep_task_scheduler", "conditional": true, "route_fn": "deep_task_dispatch_route", "routes": {"dispatch": "deep_coordinator"}},
-          {"from": "deep_task_scheduler", "to": "deep_research_subagent", "dynamic": true},
-          {"from": "deep_research_subagent", "to": "deep_coordinator"},
-          {"from": "deep_coordinator", "conditional": true, "route_fn": "deep_task_route", "routes": {
-            "dispatch_more": "deep_task_scheduler",
-            "replan": "deep_task_planner",
-            "synthesize": "deep_task_synthesizer",
-            "pause": "task_pause_gate",
-            "fail": "finalizer"
-          }},
-          {"from": "task_pause_gate", "conditional": true, "route_fn": "hitl_gate_route", "routes": {"approve": "deep_task_scheduler", "reject": "finalizer"}},
-          {"from": "deep_task_synthesizer", "to": "evidence_critic"},
-          {"from": "evidence_critic", "conditional": true, "route_fn": "budget_review_route", "routes": {
-            "continue": "deep_task_scheduler",
-            "steer": "deep_task_planner",
-            "accept_partial": "finalizer"
-          }},
-          {"from": "finalizer", "to": "END"}
+          {
+            "from": "START",
+            "to": "context_loader"
+          },
+          {
+            "from": "context_loader",
+            "to": "deep_task_planner"
+          },
+          {
+            "from": "deep_task_planner",
+            "to": "deep_task_scheduler"
+          },
+          {
+            "from": "deep_task_scheduler",
+            "conditional": true,
+            "route_fn": "deep_task_dispatch_route",
+            "routes": {
+              "dispatch": "deep_coordinator"
+            }
+          },
+          {
+            "from": "deep_task_scheduler",
+            "to": "deep_research_subagent",
+            "dynamic": true
+          },
+          {
+            "from": "deep_research_subagent",
+            "to": "deep_coordinator"
+          },
+          {
+            "from": "deep_coordinator",
+            "conditional": true,
+            "route_fn": "deep_task_route",
+            "routes": {
+              "dispatch_more": "deep_task_scheduler",
+              "replan": "deep_task_planner",
+              "synthesize": "deep_task_synthesizer",
+              "pause": "task_pause_gate",
+              "fail": "finalizer"
+            }
+          },
+          {
+            "from": "task_pause_gate",
+            "conditional": true,
+            "route_fn": "hitl_gate_route",
+            "routes": {
+              "approve": "deep_task_scheduler",
+              "reject": "finalizer"
+            }
+          },
+          {
+            "from": "deep_task_synthesizer",
+            "to": "evidence_critic"
+          },
+          {
+            "from": "evidence_critic",
+            "conditional": true,
+            "route_fn": "budget_review_route",
+            "routes": {
+              "continue": "deep_task_scheduler",
+              "steer": "deep_task_planner",
+              "accept_partial": "finalizer"
+            }
+          },
+          {
+            "from": "finalizer",
+            "to": "END"
+          }
         ]
       }
     }

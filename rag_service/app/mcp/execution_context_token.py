@@ -56,6 +56,8 @@ def execution_context_ttl_seconds(
     duration_ms = values.get("max_duration_ms") or values.get("max_active_runtime_ms")
     if duration_ms is not None:
         duration = math.ceil(float(duration_ms) / 1000)
+    elif values.get("max_duration_seconds") is not None:
+        duration = int(values["max_duration_seconds"])
     elif max_duration_seconds is not None:
         duration = int(max_duration_seconds)
     else:

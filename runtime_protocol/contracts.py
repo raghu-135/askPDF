@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Dict, Mapping, Optional
 
+RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT = 120_000
+
 
 class RuntimeContinuationSemantics(str, Enum):
     LINKED_RUN = "linked_run"
@@ -991,7 +993,7 @@ class RuntimeTaskResult:
             raise ValueError("status must be a RuntimeTaskResultStatus")
         if self.text is not None and not isinstance(self.text, str):
             raise TypeError("text must be a string or null")
-        if self.text is not None and len(self.text) > 120_000:
+        if self.text is not None and len(self.text) > RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT:
             raise ValueError("text exceeds the runtime task result limit")
         if self.structured_output is not None and not isinstance(self.structured_output, Mapping):
             raise TypeError("structured_output must be an object or null")

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from runtime_protocol.contracts import (
+    RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT,
     RuntimeArtifact,
     RuntimeCourseCorrectionOutcome,
     RuntimeTaskResult,
@@ -117,6 +118,14 @@ def normalize_runtime_task_result(value: Any, *, artifacts: tuple[RuntimeArtifac
         structured = None
     elif structured_output_requested and structured is None:
         warnings.append({"code": "structured_output_missing", "message": "The requested structured output was not returned; usable text was preserved."})
+    if text is not None and len(text) > RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT:
+        original_len = len(text)
+        text = text[:RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT]
+        warnings.append({
+            "code": "task_result_text_truncated",
+            "message": "Task result text exceeded the runtime protocol limit and was truncated before persistence.",
+            "details": {"original_char_count": original_len, "limit": RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT},
+        })
     error = dict(data["error"]) if isinstance(data.get("error"), Mapping) else None
     if not (text or structured or artifacts):
         status = RuntimeTaskResultStatus.FAILED

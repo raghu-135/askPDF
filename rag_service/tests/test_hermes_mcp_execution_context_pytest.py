@@ -142,3 +142,14 @@ def test_execution_context_identity_rejects_cross_run_reuse(monkeypatch):
     with pytest.raises(ExecutionContextTokenError) as rejected:
         validate_execution_context_identity(context, run_id="run-2", thread_id="thread-1", task_id="task-1")
     assert rejected.value.reason == "identity_mismatch"
+
+
+def test_execution_context_ttl_uses_max_duration_seconds_before_read_timeout(monkeypatch):
+    from app.mcp.execution_context_token import execution_context_ttl_seconds
+
+    monkeypatch.setenv("AGENT_RUNTIME_READ_TIMEOUT_SECONDS", "600")
+    monkeypatch.setenv("AGENT_RUNTIME_TERMINAL_CONFIRM_TIMEOUT_SECONDS", "120")
+
+    assert execution_context_ttl_seconds({"max_duration_seconds": 7200}) == 7320
+    assert execution_context_ttl_seconds({"max_active_runtime_ms": 7200000}) == 7320
+    assert execution_context_ttl_seconds({}) == 720

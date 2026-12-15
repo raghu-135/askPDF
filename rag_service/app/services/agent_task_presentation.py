@@ -242,10 +242,40 @@ async def timeline_report_markdown(
         if not final_body:
             summary = dict(getattr(final_report, "summary_json", None) or {})
             final_body = str(summary.get("text") or summary.get("excerpt") or "").strip()
-    chosen = _strip_runtime_report_appendix(final_body) or provisional
+    chosen = (
+        _strip_runtime_report_appendix(final_body)
+        or provisional
+        or _strip_runtime_report_appendix(_metadata_report_text(run))
+    )
     if not chosen:
         return None
     return _honest_canvas_narration(chosen, has_valid_canvas=has_valid_canvas) or None
+
+
+def _metadata_report_text(run: Any) -> str:
+    metadata = dict(getattr(run, "run_metadata_json", None) or {})
+    orchestration_result = metadata.get("orchestration_result")
+    if isinstance(orchestration_result, Mapping):
+        task_result = orchestration_result.get("task_result")
+        if isinstance(task_result, Mapping):
+            text = str(task_result.get("text") or "").strip()
+            if text:
+                return text
+    projection = metadata.get("projection")
+    if isinstance(projection, Mapping):
+        runtime_result = projection.get("runtime_result")
+        if isinstance(runtime_result, Mapping):
+            for candidate in (
+                runtime_result.get("final_answer"),
+                runtime_result.get("answer"),
+                (runtime_result.get("runtime_task_result") or {}).get("text")
+                if isinstance(runtime_result.get("runtime_task_result"), Mapping)
+                else None,
+            ):
+                text = str(candidate or "").strip()
+                if text:
+                    return text
+    return ""
 
 
 def _manifest_entries(value: Any) -> list[dict[str, Any]]:
