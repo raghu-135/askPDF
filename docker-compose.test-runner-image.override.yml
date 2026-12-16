@@ -1,0 +1,8 @@
+# Cloud-agent helper: use a prebuilt integration test runner image (avoids Docker Hub python:3.11-slim pulls).
+services:
+  integration-test-runner:
+    image: askpdf-integration-test-runner:local
+    build: null
+  test-runner:
+    image: askpdf-integration-test-runner:local
+    build: null

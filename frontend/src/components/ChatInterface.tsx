@@ -3067,6 +3067,8 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             defaultAutoLimits,
             useReranker,
             hitlCanvasPublish,
+            canvasFormat,
+            defaultCanvasFormat,
             useMemory,
             useThreadMemory,
             useProjectMemory,
