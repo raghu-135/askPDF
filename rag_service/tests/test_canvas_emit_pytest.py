@@ -64,6 +64,11 @@ async def test_research_canvas_rejects_forbidden_fetch(monkeypatch):
 async def test_research_canvas_supersedes_quoted_canvas(monkeypatch):
     from app.services.canvas_service import CanvasService
 
+    monkeypatch.setattr(
+        "app.tools.research_canvas._thread_canvas_format",
+        AsyncMock(return_value="mdx"),
+    )
+
     canvas_id = "41a7cdc2-1234-5678-9abc-def012345678"
     create = AsyncMock(return_value={"id": "canvas-2", "title": "Rev"})
     service = CanvasService()

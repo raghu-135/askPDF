@@ -6,6 +6,11 @@ services:
   test-runner:
     image: askpdf-integration-test-runner:local
     build: null
+    volumes:
+      - ./rag_service/app:/app/app:ro
+      - ./rag_service/tests:/app/tests:ro
+      - ./rag_service/prompts:/app/prompts:ro
+      - ./runtime_protocol:/tmp/runtime_protocol:ro
   fake-llm:
     image: askpdf-fake-llm:latest
     build: null

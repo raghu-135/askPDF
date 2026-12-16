@@ -12,7 +12,8 @@ def heuristic_repair_canvas_source(*, format: str, source: str, errors: list[str
     if not text.strip():
         return None
     for pattern in FORBIDDEN_CANVAS_PATTERNS:
-        text = pattern.sub("", text)
+        if pattern.search(text):
+            return None
     text = re.sub(r"\bfetch\s*\(", "/* fetch */(", text)
     text = re.sub(r"\bwindow\.", "/* window */.", text)
     if format == "mdx" and len(text.strip()) < MIN_CANVAS_SOURCE_CHARS:
