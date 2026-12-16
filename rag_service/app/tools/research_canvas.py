@@ -173,10 +173,10 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
         created = await service.create(
             thread_id,
             CanvasCreateRequest(spec=pipeline.spec, supersedes_id=supersedes_id, idempotency_key=idempotency_key),
-            agent_run_id=context.run_id,
+            agent_run_id=None,
             task_id=task_id,
         )
-        if context.run_id and created.get("id"):
+        if context.run_id and task_id and created.get("id"):
             await ensure_deep_task_canvas_chat_turn(
                 thread_id=thread_id,
                 agent_run_id=context.run_id,

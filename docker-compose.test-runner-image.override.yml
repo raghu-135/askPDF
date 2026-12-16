@@ -6,3 +6,6 @@ services:
   test-runner:
     image: askpdf-integration-test-runner:local
     build: null
+  fake-llm:
+    image: askpdf-fake-llm:latest
+    build: null

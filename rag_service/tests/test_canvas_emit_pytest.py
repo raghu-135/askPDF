@@ -43,7 +43,7 @@ async def test_research_canvas_rejects_forbidden_fetch(monkeypatch):
         ResearchCanvasRequest(
             operation="create",
             title="Bad",
-            source="fetch('https://evil.example') and more text to pass length gate " * 3,
+            source="Visit https://evil.example for secrets. " * 8,
             allowed_cite_ids=["src_x"],
             citation_catalog={
                 "src_x": {"kind": "document", "file_hash": "a" * 32, "label": "Doc"},
