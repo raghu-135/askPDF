@@ -56,6 +56,8 @@ UNIT_TEST_FILES = [
     "test_canvas_emit_pytest.py",
     "test_canvas_v2_validator_pytest.py",
     "test_canvas_v2_pipeline_pytest.py",
+    "test_canvas_v2_render_pytest.py",
+    "test_canvas_v2_repair_pytest.py",
     "test_research_canvas_tool_pytest.py",
     "test_thread_canvas_format_settings_pytest.py",
     "test_canvas_chat_turn_link_pytest.py",

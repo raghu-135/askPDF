@@ -1,5 +1,7 @@
 ## Research canvas (MDX/TSX)
 
+Author with the `research_canvas` tool only.
+
 Author canvases with the `research_canvas` tool in the thread `canvas_format` (`mdx` preferred).
 
 - **MDX**: Markdown with kit components (`Table`, `Tabs`, `Collapse`, `Chart`, `Compare`, `Cite`). No `import` statements.

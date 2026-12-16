@@ -12,6 +12,9 @@ services:
       - ./rag_service/tests:/app/tests:ro
       - ./rag_service/prompts:/app/prompts:ro
       - ./runtime_protocol:/tmp/runtime_protocol:ro
+      - ./canvas-kit:/workspace/canvas-kit:ro
+      - ./scripts/canvas-v2-validate.mjs:/workspace/scripts/canvas-v2-validate.mjs:ro
+      - ./scripts/canvas-v2-render.mjs:/workspace/scripts/canvas-v2-render.mjs:ro
       - test_data:/data
       - content_test_data:/static
   fake-llm:

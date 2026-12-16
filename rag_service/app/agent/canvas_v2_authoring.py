@@ -21,13 +21,13 @@ def canvas_v2_authoring_markdown() -> str:
     return load_prompt("product_orchestration/canvas_v2_authoring.md").strip()
 
 
-def canvas_layout_skills_section(allowed_tool_ids: Iterable[Any] | None) -> str:
+def canvas_v2_authoring_section(allowed_tool_ids: Iterable[Any] | None) -> str:
     if not canvas_emit_enabled(allowed_tool_ids):
         return ""
     return canvas_v2_authoring_markdown()
 
 
-def apply_canvas_layout_skills(config: Mapping[str, Any] | None) -> dict[str, Any]:
+def apply_canvas_v2_authoring(config: Mapping[str, Any] | None) -> dict[str, Any]:
     updated = dict(config or {})
     if not canvas_emit_enabled(updated.get("allowed_tool_ids")):
         return updated

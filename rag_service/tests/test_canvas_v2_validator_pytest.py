@@ -30,9 +30,10 @@ def test_validate_rejects_unknown_cite():
 
 
 def test_validate_rejects_fetch_in_tsx():
+    pad = " ".join(["word"] * 12)
     source = (
         "import React from 'react';\n"
-        "export default function X() { fetch('http://evil'); return <p>ok</p>; }\n"
+        f"export default function X() {{ fetch('http://evil'); return <p>{pad}</p>; }}\n"
     )
     result = validate_canvas_source(format="tsx", source=source, allowed_cite_ids=_allowed())
     assert not result.ok

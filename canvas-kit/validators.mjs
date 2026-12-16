@@ -1,87 +1,123 @@
 import { extractCitationIds } from './shared.mjs';
+import { compileCanvasComponent, KIT_NAMES } from './compile.mjs';
 import { transform } from 'sucrase';
 
 const MIN_BODY_CHARS = 80;
 
 const FORBIDDEN_PATTERNS = [
-  /\bfetch\s*\(/,
-  /\bXMLHttpRequest\b/,
-  /\bimport\s*\(/,
-  /https?:\/\//i,
-  /dangerouslySetInnerHTML/,
-  /<script[\s>]/i,
+  [/\bfetch\s*\(/, 'fetch'],
+  [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
+  [/\bimport\s*\(/, 'dynamic import'],
+  [/https?:\/\//i, 'http url'],
+  [/dangerouslySetInnerHTML/, 'dangerouslySetInnerHTML'],
+  [/<script[\s>]/i, 'script tag'],
 ];
 
-const TSX_ALLOWED_IMPORTS = new Set(['react', './askpdf-canvas-kit.tsx', './askpdf-kit']);
+const TSX_ALLOWED_IMPORTS = new Set([
+  'react',
+  './askpdf-canvas-kit.tsx',
+  './askpdf-kit',
+  'askpdf/canvas-kit',
+  '@askpdf/kit',
+]);
 
-const MDX_COMPONENTS = new Set(['Cite', 'Callout', 'Table', 'BarChart', 'ResearchCanvas']);
+function structured(code, message) {
+  return { code, message };
+}
 
 function hasForbidden(text) {
-  for (const re of FORBIDDEN_PATTERNS) {
-    if (re.test(text)) return re.source;
+  for (const [re, label] of FORBIDDEN_PATTERNS) {
+    if (re.test(text)) return structured('forbidden_pattern', `forbidden pattern: ${label}`);
   }
   return null;
 }
 
 function checkCites(text, allowedIds) {
   const cites = extractCitationIds(text);
-  const allowed = new Set(allowedIds);
-  const invalid = cites.filter((id) => !allowed.has(id));
+  const allowed = new Set((allowedIds || []).map((id) => String(id).toLowerCase()));
+  const invalid = cites.filter((id) => !allowed.has(String(id).toLowerCase()));
   return { cites, invalid };
 }
 
-export function validateTsx(source, opts) {
+function validateTsxSyntax(text) {
   const errors = [];
-  const warnings = [];
-  const text = source.trim();
-  const forbid = hasForbidden(text);
-  if (forbid) errors.push(`forbidden pattern: ${forbid}`);
-
   const importRe = /import\s+[^;]+from\s+['"]([^'"]+)['"]/g;
   let m;
   while ((m = importRe.exec(text))) {
     const spec = m[1];
     if (!TSX_ALLOWED_IMPORTS.has(spec) && !spec.startsWith('@askpdf/kit')) {
-      errors.push(`import not allowlisted: ${spec}`);
+      errors.push(structured('import_not_allowed', `import not allowlisted: ${spec}`));
     }
   }
-  if (!/export\s+default\s+function/.test(text) && !/export\s+default/.test(text)) {
-    errors.push('missing default export component');
+  if (!/export\s+default/.test(text)) {
+    errors.push(structured('missing_default_export', 'missing default export component'));
   }
   try {
     transform(text, { transforms: ['typescript', 'jsx'] });
   } catch (e) {
-    errors.push(`parse error: ${e.message}`);
+    errors.push(structured('parse_error', `parse error: ${e.message}`));
   }
-  const { cites, invalid } = checkCites(text, opts.allowedCiteIds);
-  if (invalid.length) errors.push(`unknown cite ids: ${invalid.join(', ')}`);
-  if (!cites.length) warnings.push('no citations detected');
-  if (text.length < MIN_BODY_CHARS) errors.push('canvas too short or empty');
-  return { ok: errors.length === 0, errors, warnings, citeIds: cites };
+  return errors;
 }
 
-export function validateMdx(mdx, opts) {
+function validateMdxSurface(text) {
   const errors = [];
-  const warnings = [];
-  const text = mdx.trim();
-  const forbid = hasForbidden(text);
-  if (forbid) errors.push(`forbidden pattern: ${forbid}`);
-  if (/^import\s/m.test(text)) errors.push('MDX forbids import statements');
+  if (/^import\s/m.test(text)) {
+    errors.push(structured('mdx_import_forbidden', 'MDX forbids import statements'));
+  }
   const compRe = /<([A-Z][A-Za-z0-9]*)\b/g;
   let m;
   while ((m = compRe.exec(text))) {
-    if (!MDX_COMPONENTS.has(m[1])) errors.push(`component not allowed: ${m[1]}`);
+    if (!KIT_NAMES.has(m[1])) {
+      errors.push(structured('component_not_allowed', `component not allowed: ${m[1]}`));
+    }
   }
-  const { cites, invalid } = checkCites(text, opts.allowedCiteIds);
-  if (invalid.length) errors.push(`unknown cite ids: ${invalid.join(', ')}`);
-  if (!/#\s+/.test(text)) warnings.push('no markdown heading');
-  if (text.length < MIN_BODY_CHARS) errors.push('canvas too short or empty');
-  return { ok: errors.length === 0, errors, warnings, citeIds: cites };
+  return errors;
 }
 
 export function validateCanvasSource(format, source, allowedCiteIds) {
-  const opts = { allowedCiteIds: allowedCiteIds || [] };
-  if (format === 'tsx') return validateTsx(source, opts);
-  if (format === 'mdx') return validateMdx(source, opts);
-  return { ok: false, errors: [`unknown format: ${format}`], warnings: [], citeIds: [] };
+  const errors = [];
+  const warnings = [];
+  const text = String(source || '').trim();
+
+  const forbid = hasForbidden(text);
+  if (forbid) errors.push(forbid);
+
+  if (text.length < MIN_BODY_CHARS) {
+    errors.push(structured('too_short', 'canvas too short or empty'));
+  }
+
+  const { cites, invalid } = checkCites(text, allowedCiteIds);
+  if (invalid.length) {
+    errors.push(structured('unknown_cite', `unknown cite ids: ${invalid.join(', ')}`));
+  }
+  if (!cites.length) warnings.push({ code: 'no_citations', message: 'no citations detected' });
+
+  if (format === 'tsx') {
+    errors.push(...validateTsxSyntax(text));
+  } else if (format === 'mdx') {
+    errors.push(...validateMdxSurface(text));
+    if (!/#\s+/.test(text)) {
+      warnings.push({ code: 'no_heading', message: 'no markdown heading' });
+    }
+  } else {
+    errors.push(structured('unsupported_format', `unsupported canvas format: ${format}`));
+  }
+
+  if (errors.length === 0) {
+    try {
+      compileCanvasComponent(format, text);
+    } catch (e) {
+      errors.push(structured('compile_error', `compile error: ${e.message}`));
+    }
+  }
+
+  const flatErrors = errors.map((e) => (typeof e === 'string' ? e : e.message));
+  return {
+    ok: flatErrors.length === 0,
+    errors: flatErrors,
+    structuredErrors: errors,
+    warnings: warnings.map((w) => w.message || w),
+    citeIds: cites,
+  };
 }

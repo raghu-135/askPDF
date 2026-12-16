@@ -39,7 +39,7 @@ Prefer retrieved evidence. If you use a retrieved source, cite it inline. If you
 
 Never fabricate citations.
 
-{CANVAS_LAYOUT_SKILLS_SECTION}
+{CANVAS_V2_AUTHORING_SECTION}
 
 {CANVAS_PUBLISH_CONTEXT_SECTION}
 

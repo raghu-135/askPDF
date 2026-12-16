@@ -1,25 +1,90 @@
+from unittest.mock import AsyncMock
+
 import pytest
 
 from app.services.canvas_v2_pipeline import compile_canvas_v2_source
 
+_PADDING = " ".join(["word"] * 12)
+
+_SAMPLE_CATALOG = {"src_doc_a": {"kind": "document", "file_hash": "a" * 32, "label": "Doc"}}
+
+
+def _mdx_body(extra: str = "") -> str:
+    return (
+        f"# Report\n\nSubstantive findings across the evaluation set with enough length. {_PADDING}\n"
+        f'<Cite id="src_doc_a"/>{extra}'
+    )
+
+
+def _valid_tsx() -> str:
+    pad = " ".join(["detail"] * 12)
+    return f"""import React from 'react';
+import {{ Cite }} from '@askpdf/kit';
+export default function Canvas() {{
+  return (
+    <div>
+      <h1>Report</h1>
+      <p>{pad}</p>
+      <Cite id="src_doc_a" />
+    </div>
+  );
+}}"""
+
 
 @pytest.mark.asyncio
-async def test_tsx_fallback_to_mdx_when_invalid():
-    catalog = {
-        "src_x": {
-            "kind": "document",
-            "file_hash": "f" * 32,
-            "label": "Paper",
-        }
-    }
-    bad_tsx = "export default function Broken() { return <div"
+async def test_pipeline_accepts_valid_mdx_without_repair():
     result = await compile_canvas_v2_source(
-        title="Report",
+        title="T",
+        format="mdx",
+        source=_mdx_body(),
+        allowed_cite_ids={"src_doc_a"},
+        citation_catalog=_SAMPLE_CATALOG,
+        repair_fn=None,
+    )
+    assert result.spec is not None
+    assert result.spec.format == "mdx"
+
+
+@pytest.mark.asyncio
+async def test_pipeline_uses_llm_repair_then_succeeds():
+    calls = {"repair": 0}
+
+    async def repair(*, format, source, errors):
+        calls["repair"] += 1
+        assert errors
+        return _mdx_body()
+
+    result = await compile_canvas_v2_source(
+        title="T",
+        format="mdx",
+        source="# Short\n",
+        allowed_cite_ids={"src_doc_a"},
+        citation_catalog=_SAMPLE_CATALOG,
+        repair_fn=repair,
+    )
+    assert calls["repair"] == 1
+    assert result.spec is not None
+    assert result.repaired is True
+
+
+@pytest.mark.asyncio
+async def test_pipeline_tsx_falls_back_to_mdx_via_llm():
+    bad_tsx = _valid_tsx().replace("src_doc_a", "src_missing")
+
+    async def repair(*, format, source, errors):
+        return None
+
+    async def fallback(*, title, tsx_source, errors):
+        return _mdx_body()
+
+    result = await compile_canvas_v2_source(
+        title="T",
         format="tsx",
         source=bad_tsx,
-        allowed_cite_ids={"src_x"},
-        citation_catalog=catalog,
-        repair_fn=None,
+        allowed_cite_ids={"src_doc_a"},
+        citation_catalog=_SAMPLE_CATALOG,
+        repair_fn=repair,
+        mdx_fallback_fn=fallback,
     )
     assert result.spec is not None
     assert result.spec.format == "mdx"
@@ -27,54 +92,18 @@ async def test_tsx_fallback_to_mdx_when_invalid():
 
 
 @pytest.mark.asyncio
-async def test_heuristic_repair_fixes_short_mdx():
-    catalog = {
-        "src_x": {
-            "kind": "document",
-            "file_hash": "f" * 32,
-            "label": "Paper",
-        }
-    }
-
+async def test_pipeline_returns_contained_error_when_mdx_still_invalid():
     async def repair(*, format, source, errors):
-        from app.services.canvas_v2_repair import heuristic_repair_canvas_source
-
-        return heuristic_repair_canvas_source(format=format, source=source, errors=errors)
+        return "# Still invalid\n"
 
     result = await compile_canvas_v2_source(
         title="T",
         format="mdx",
-        source='<Cite id="src_x"/>',
-        allowed_cite_ids={"src_x"},
-        citation_catalog=catalog,
+        source="# bad\n",
+        allowed_cite_ids={"src_doc_a"},
+        citation_catalog=_SAMPLE_CATALOG,
         repair_fn=repair,
     )
-    assert result.spec is not None
-    assert result.repaired is True
-
-
-@pytest.mark.asyncio
-async def test_mdx_compile_resolves_citations():
-    catalog = {
-        "src_x": {
-            "kind": "document",
-            "file_hash": "f" * 32,
-            "label": "Paper",
-        }
-    }
-    source = (
-        "# Summary\n\n"
-        "This paragraph is long enough to satisfy the minimum canvas length requirement for validation. "
-        "<Cite id=\"src_x\"/>"
-    )
-    result = await compile_canvas_v2_source(
-        title="Summary",
-        format="mdx",
-        source=source,
-        allowed_cite_ids={"src_x"},
-        citation_catalog=catalog,
-        repair_fn=None,
-    )
-    assert result.spec is not None
-    assert len(result.spec.citations) == 1
-    assert result.spec.citations[0].cite_id == "src_x"
+    assert result.spec is None
+    assert result.error_code == "invalid_canvas"
+    assert result.error_message

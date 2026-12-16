@@ -18,7 +18,7 @@ def canvas_emit_enabled(allowed_tool_ids: Iterable[Any] | None) -> bool:
     return bool(allowed & CANVAS_PUBLISH_TOOL_IDS)
 
 
-def canvas_layout_skills_section(allowed_tool_ids: Iterable[Any] | None) -> str:
+def canvas_v2_authoring_section(allowed_tool_ids: Iterable[Any] | None) -> str:
     if not canvas_emit_enabled(allowed_tool_ids):
         return ""
     return load_runtime_prompt("canvas_v2_authoring.md").strip()

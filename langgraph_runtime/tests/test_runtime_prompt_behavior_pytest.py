@@ -85,7 +85,7 @@ def test_planner_and_replanner_prefer_comprehensive_relevant_worker_coverage():
     assert "Use as many relevant workers as needed" in replanner_prompt
 
 
-def test_canvas_layout_skills_gate_on_publish_admission():
+def test_canvas_v2_authoring_gate_on_publish_admission():
     off = build_router_prompt({"question": "Compare the papers", "use_web_search": False, "pre_fetch_bundle": {}})
     assert "canvas_compare_papers" not in off
     assert "canvas_evidence_matrix" not in off
@@ -113,10 +113,8 @@ def test_canvas_layout_skills_gate_on_publish_admission():
         "Evidence context",
     )
     combined = on_answer["system"] + "\n" + on_answer["human"]
-    assert "canvas_compare_papers" in combined
-    assert "canvas_evidence_matrix" in combined
-    assert "canvas_timeline" in combined
-    assert "research_canvas" in combined
+    assert "Research canvas (MDX/TSX)" in combined or "research_canvas" in combined
+    assert "canvas_compare_papers" not in combined
 
 
 def test_runtime_graph_prompt_builders_include_datetime_context():

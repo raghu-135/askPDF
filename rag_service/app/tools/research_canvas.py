@@ -19,7 +19,11 @@ from app.services.agent_task_canvas_chat import (
 from app.services.canvas_format_settings import normalize_canvas_format
 from app.services.canvas_service import CanvasService, CanvasValidationError
 from app.services.canvas_v2_pipeline import apply_str_replace, compile_canvas_v2_source
-from app.services.canvas_v2_repair import heuristic_repair_canvas_source
+from app.services.canvas_v2_repair import (
+    canvas_repair_model_name,
+    regenerate_canvas_mdx_via_llm,
+    repair_canvas_source_via_llm,
+)
 from app.tools.context import ToolInvocationContext
 from app.services.canvas_service import resolve_publish_supersedes_id, resolve_quoted_canvas_supersedes_id
 
@@ -58,12 +62,14 @@ class ResearchCanvasRequest(BaseModel):
         return self
 
 
-async def _thread_canvas_format(thread_id: str) -> CanvasAuthoringFormat:
+async def _thread_settings(thread_id: str) -> dict[str, Any]:
     thread = await ThreadRepository().get(thread_id)
     settings = getattr(thread, "settings_json", None) or {}
-    if isinstance(settings, dict):
-        return normalize_canvas_format(settings.get("canvas_format"))
-    return normalize_canvas_format(None)
+    return settings if isinstance(settings, dict) else {}
+
+
+async def _thread_canvas_format(thread_id: str) -> CanvasAuthoringFormat:
+    return normalize_canvas_format((await _thread_settings(thread_id)).get("canvas_format"))
 
 
 async def _load_head_spec(service: CanvasService, thread_id: str, canvas_id: str) -> dict[str, Any]:
@@ -124,16 +130,36 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
                 source = request.source
             supersedes_id = str(head_record.get("id") or request.canvas_id)
 
+        settings = await _thread_settings(thread_id)
+        repair_model = canvas_repair_model_name(settings.get("llm_model"))
+        merged_allowed = set(request.allowed_cite_ids)
+
         async def _repair(*, format: CanvasAuthoringFormat, source: str, errors: list[str]) -> str | None:
-            return heuristic_repair_canvas_source(format=format, source=source, errors=errors)
+            return await repair_canvas_source_via_llm(
+                format=format,
+                source=source,
+                errors=errors,
+                model_name=repair_model,
+                allowed_cite_ids=merged_allowed,
+            )
+
+        async def _mdx_fallback(*, title: str, tsx_source: str, errors: list[str]) -> str | None:
+            return await regenerate_canvas_mdx_via_llm(
+                title=title,
+                tsx_source=tsx_source,
+                errors=errors,
+                model_name=repair_model,
+                allowed_cite_ids=merged_allowed,
+            )
 
         pipeline = await compile_canvas_v2_source(
             title=title,
             format=canvas_format,
             source=source,
-            allowed_cite_ids=set(request.allowed_cite_ids),
+            allowed_cite_ids=merged_allowed,
             citation_catalog=request.citation_catalog,
             repair_fn=_repair,
+            mdx_fallback_fn=_mdx_fallback,
         )
         if pipeline.spec is None:
             return make_tool_error_result(

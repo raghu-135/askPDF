@@ -26,6 +26,7 @@ set -e
 echo "askPDF run_tests.sh at commit $(git -C "$(dirname "$0")" rev-parse HEAD 2>/dev/null || git rev-parse HEAD)"
 
 bash "$(dirname "$0")/scripts/verify_promptfoo_tests_generated.sh"
+bash "$(dirname "$0")/scripts/build-canvas-kit.sh"
 
 if [ "${ASKPDF_COMPOSE_PRODUCT_BUILD_GATE:-}" = "1" ]; then
     echo "ASKPDF_COMPOSE_PRODUCT_BUILD_GATE=1: verifying product Hermes compose builds..."

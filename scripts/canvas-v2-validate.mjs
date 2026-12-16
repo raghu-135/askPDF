@@ -3,7 +3,15 @@
  * stdin: JSON { "format": "mdx"|"tsx", "source": string, "allowedCiteIds": string[] }
  * stdout: validation result JSON
  */
-import { validateCanvasSource } from '../canvas-kit/validators.mjs';
+import { register } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const kitDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'canvas-kit');
+register(join(kitDir, 'jsx-loader.mjs'), pathToFileURL(kitDir + '/'));
+
+const { validateCanvasSource } = await import(join(kitDir, 'validators.mjs'));
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);

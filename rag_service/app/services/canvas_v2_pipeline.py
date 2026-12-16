@@ -5,9 +5,10 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from app.models.canvas_v2 import CanvasAuthoringFormat, CanvasSpecV2
 from app.services.canvas_v2_citations import normalize_citation_catalog, resolve_canvas_citations
-from app.services.canvas_v2_validator import CanvasValidationResult, tsx_to_mdx_fallback, validate_canvas_source
+from app.services.canvas_v2_validator import CanvasValidationResult, validate_canvas_source
 
 RepairFn = Callable[..., Awaitable[str | None]]
+MdxFallbackFn = Callable[..., Awaitable[str | None]]
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ async def compile_canvas_v2_source(
     allowed_cite_ids: set[str],
     citation_catalog: Mapping[str, Any] | None,
     repair_fn: RepairFn | None = None,
+    mdx_fallback_fn: MdxFallbackFn | None = None,
 ) -> CanvasPipelineResult:
     catalog = normalize_citation_catalog(citation_catalog)
     merged_allowed = set(allowed_cite_ids) | set(catalog.keys())
@@ -59,29 +61,40 @@ async def compile_canvas_v2_source(
     if validation.ok:
         return await attempt(format, source)
 
+    last_validation = validation
     if repair_fn is not None:
         repaired_source = await repair_fn(format=format, source=source, errors=validation.errors)
         if repaired_source:
             result = await attempt(format, repaired_source, repaired=True)
             if result.spec is not None:
                 return result
+            if result.validation is not None:
+                last_validation = result.validation
 
-    if format == "tsx":
-        mdx_body = tsx_to_mdx_fallback(source, title=title)
-        mdx_result = await attempt("mdx", mdx_body)
-        if mdx_result.spec is not None:
-            return CanvasPipelineResult(
-                spec=mdx_result.spec,
-                validation=mdx_result.validation,
-                repaired=mdx_result.repaired,
-                fallback_format="mdx",
-            )
+    if format == "tsx" and mdx_fallback_fn is not None:
+        mdx_body = await mdx_fallback_fn(
+            title=title,
+            tsx_source=source,
+            errors=last_validation.errors if last_validation else validation.errors,
+        )
+        if mdx_body:
+            mdx_result = await attempt("mdx", mdx_body)
+            if mdx_result.spec is not None:
+                return CanvasPipelineResult(
+                    spec=mdx_result.spec,
+                    validation=mdx_result.validation,
+                    repaired=mdx_result.repaired,
+                    fallback_format="mdx",
+                )
+            if mdx_result.validation is not None:
+                last_validation = mdx_result.validation
 
+    errors = last_validation.errors if last_validation else validation.errors
     return CanvasPipelineResult(
         spec=None,
-        validation=validation,
+        validation=last_validation,
         error_code="invalid_canvas",
-        error_message="; ".join(validation.errors) if validation.errors else "canvas validation failed",
+        error_message="; ".join(errors) if errors else "canvas validation failed",
     )
 
 

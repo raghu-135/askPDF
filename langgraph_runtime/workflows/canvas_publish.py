@@ -12,7 +12,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphBubbleUp
 
-from langgraph_runtime.agent.canvas_layout_skills import (
+from langgraph_runtime.agent.canvas_v2_authoring import (
     canvas_emit_enabled,
     canvas_publish_synthesis_enabled,
 )

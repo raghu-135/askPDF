@@ -1,47 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Alert, Box } from '@mui/material';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Box, CircularProgress } from '@mui/material';
 import type { CanvasSpecV2 } from '../../lib/canvas-spec';
 
 const CITE_MESSAGE_TYPE = 'askpdf-canvas-cite';
+const ERROR_MESSAGE_TYPE = 'askpdf-canvas-error';
 
-function buildSrcDoc(spec: CanvasSpecV2): string {
-  const escaped = spec.source
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  const citeButtons = (spec.citations || [])
-    .map(
-      (cite) =>
-        `<button type="button" class="cite" data-cite-id="${cite.cite_id}">${cite.label}</button>`,
-    )
-    .join(' ');
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none';" />
-<style>
-body { font-family: system-ui, sans-serif; margin: 12px; color: #1a1a1a; line-height: 1.5; }
-pre { white-space: pre-wrap; word-break: break-word; }
-.cite { background: #e8f0fe; border: none; color: #1a56db; cursor: pointer; text-decoration: underline; font: inherit; margin: 0 2px; }
-.card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-top: 8px; }
-</style>
-</head>
-<body>
-<article class="card"><pre>${escaped}</pre></article>
-<footer>${citeButtons}</footer>
-<script>
-document.querySelectorAll('.cite').forEach(function(btn) {
-  btn.addEventListener('click', function() {
-    parent.postMessage({ type: '${CITE_MESSAGE_TYPE}', citeId: btn.getAttribute('data-cite-id') }, '*');
-  });
-});
-window.addEventListener('error', function(ev) {
-  parent.postMessage({ type: 'askpdf-canvas-error', message: String(ev.message || 'render error') }, '*');
-});
-</script>
-</body>
-</html>`;
+function escapeScriptClose(script: string): string {
+  return script.replace(/<\/script/gi, '<\\/script');
+}
+
+function buildBootScript(spec: CanvasSpecV2): string {
+  const payload = JSON.stringify({ format: spec.format, source: spec.source });
+  return escapeScriptClose(
+    `try { window.__ASKPDF_CANVAS__.mount(${payload}); } catch (e) { window.parent.postMessage({ type: '${ERROR_MESSAGE_TYPE}', message: String(e && e.message || e) }, '*'); }`,
+  );
 }
 
 export default function CanvasSandboxFrame({
@@ -54,7 +26,36 @@ export default function CanvasSandboxFrame({
   renderError?: string | null;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const srcDoc = useMemo(() => buildSrcDoc(spec), [spec]);
+  const [shellHtml, setShellHtml] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadError(null);
+    fetch('/canvas-sandbox/shell.html')
+      .then((res) => {
+        if (!res.ok) throw new Error(`canvas runtime unavailable (${res.status})`);
+        return res.text();
+      })
+      .then((html) => {
+        if (!cancelled) setShellHtml(html);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setLoadError(err.message || 'Failed to load canvas runtime');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const srcDoc = useMemo(() => {
+    if (!shellHtml) return null;
+    const boot = `<script>${buildBootScript(spec)}</script>`;
+    if (shellHtml.includes('</body>')) {
+      return shellHtml.replace('</body>', `${boot}</body>`);
+    }
+    return `${shellHtml}${boot}`;
+  }, [shellHtml, spec]);
 
   const onMessage = useCallback(
     (event: MessageEvent) => {
@@ -79,6 +80,22 @@ export default function CanvasSandboxFrame({
       <Alert severity="error" sx={{ m: 2 }}>
         {renderError}
       </Alert>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <Alert severity="error" sx={{ m: 2 }}>
+        {loadError}
+      </Alert>
+    );
+  }
+
+  if (!srcDoc) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 240 }}>
+        <CircularProgress size={28} />
+      </Box>
     );
   }
 
