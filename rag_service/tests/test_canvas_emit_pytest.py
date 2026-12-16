@@ -39,6 +39,10 @@ def test_hitl_canvas_publish_asks_before_durable_write():
 async def test_research_canvas_rejects_forbidden_fetch(monkeypatch):
     create = AsyncMock()
     monkeypatch.setattr("app.tools.research_canvas.CanvasService.create", create)
+    monkeypatch.setattr(
+        "app.tools.research_canvas._thread_canvas_format",
+        AsyncMock(return_value="mdx"),
+    )
     result = await invoke_research_canvas(
         ResearchCanvasRequest(
             operation="create",
