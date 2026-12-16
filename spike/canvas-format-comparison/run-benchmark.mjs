@@ -31,6 +31,11 @@ const PRIMARY_MODELS = [
   { id: 'google/gemma-4-31b-it:free', role: 'gemma-31b-free', tier: 'primary' },
   { id: 'z-ai/glm-5.3:free', role: 'glm-53-free', tier: 'primary' },
   { id: 'nvidia/nemotron-3.5-lightning:free', role: 'nemotron-lightning-free', tier: 'primary' },
+  {
+    id: 'meta/muse-ember-1.1:free',
+    role: 'muse-ember-design-free',
+    tier: 'primary',
+  },
   // No :free slug on OpenRouter for these (Dec 2025); included as top open coder/general references.
   { id: 'qwen/qwen3-coder-next', role: 'qwen3-coder-open', tier: 'primary-open' },
   { id: 'openai/gpt-oss-120b', role: 'gpt-oss-120b-open', tier: 'primary-open' },
@@ -42,10 +47,18 @@ const REFERENCE_MODELS = [
   { id: 'mistralai/mistral-nemo', role: 'mistral-nemo-reference', tier: 'reference' },
 ];
 
+const MAX_BUDGET_USD = Number(process.env.SPIKE_MAX_USD || 1);
+
 function activeModels() {
-  const includeRef = process.env.SPIKE_REFERENCE === '1';
-  let models = [...PRIMARY_MODELS];
-  if (includeRef) models = models.concat(REFERENCE_MODELS);
+  const includeRef = process.env.SPIKE_REFERENCE !== '0';
+  const skip = new Set(
+    (process.env.SPIKE_SKIP_MODELS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  let models = [...PRIMARY_MODELS].filter((m) => !skip.has(m.id));
+  if (includeRef) models = models.concat(REFERENCE_MODELS.filter((m) => !skip.has(m.id)));
   const only = process.env.SPIKE_ONLY?.split(',').map((s) => s.trim()).filter(Boolean);
   if (only?.length) {
     models = models.filter(
@@ -55,14 +68,28 @@ function activeModels() {
   return models;
 }
 
-const MIN_INTERVAL_MS = 3200;
-const REPEAT_CELLS =
-  process.env.SPIKE_REPEAT === '1'
-    ? null
-    : [
-        { model: 'nvidia/nemotron-3.5-super-vl:free', task: 'paper_comparison_table' },
-        { model: 'nvidia/nemotron-3.5-super-vl:free', task: 'findings_summary_chart' },
-      ];
+/** 20 RPM ceiling (3s between requests). */
+const MIN_INTERVAL_MS = Number(process.env.SPIKE_INTERVAL_MS || 3000);
+
+function loadExistingResults() {
+  const p = path.join(SPIKE_ROOT, 'results/latest.json');
+  if (!fs.existsSync(p) || process.env.SPIKE_FRESH === '1') return { results: [], stats: null };
+  try {
+    const prev = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return { results: prev.results || [], stats: prev.stats || null };
+  } catch {
+    return { results: [], stats: null };
+  }
+}
+
+function activeFormats() {
+  const all = Object.keys(FORMATS);
+  const filter = process.env.SPIKE_FORMATS?.split(',').map((s) => s.trim()).filter(Boolean);
+  if (!filter?.length) return all;
+  return all.filter((f) => filter.includes(f));
+}
+/** Each model×format×task run twice unless SPIKE_SINGLE=1 */
+const DOUBLE_ALL_CELLS = process.env.SPIKE_SINGLE !== '1';
 
 const stats = {
   requests: 0,
@@ -100,19 +127,23 @@ async function chatCompletion(apiKey, model, messages) {
         model,
         messages,
         temperature: 0.2,
-        max_tokens: 3500,
+        max_tokens: 2400,
       }),
     });
     stats.requests++;
     if (res.status === 429) {
       stats.errors429++;
-      const backoff = Math.min(60000, 5000 * (attempt + 1));
+      const backoff = Math.min(120000, 8000 * (attempt + 1));
+      stats.errors429++;
       console.warn(`429 for ${model}, backing off ${backoff}ms`);
       await sleep(backoff);
       continue;
     }
     if (!res.ok) {
       const text = await res.text();
+      if (res.status === 404 || res.status === 402) {
+        throw new Error(`model unavailable (${res.status}): ${model}`);
+      }
       throw new Error(`${model} HTTP ${res.status}: ${text.slice(0, 400)}`);
     }
     const data = await res.json();
@@ -120,10 +151,18 @@ async function chatCompletion(apiKey, model, messages) {
     const usage = data.usage || {};
     stats.promptTokens += usage.prompt_tokens || 0;
     stats.completionTokens += usage.completion_tokens || 0;
-    const cost =
-      (usage.prompt_tokens || 0) * (usage.prompt_tokens_cost || 0) +
-      (usage.completion_tokens || 0) * (usage.completion_tokens_cost || 0);
-    if (typeof cost === 'number' && cost > 0) stats.estimatedUsd += cost;
+    let cost = 0;
+    if (usage.cost != null) cost = Number(usage.cost);
+    else if (data.total_cost != null) cost = Number(data.total_cost);
+    else {
+      cost =
+        (usage.prompt_tokens || 0) * (usage.prompt_tokens_cost || 0) +
+        (usage.completion_tokens || 0) * (usage.completion_tokens_cost || 0);
+    }
+    if (Number.isFinite(cost) && cost > 0) stats.estimatedUsd += cost;
+    if (stats.estimatedUsd > MAX_BUDGET_USD) {
+      throw new Error(`budget cap $${MAX_BUDGET_USD} exceeded ($${stats.estimatedUsd.toFixed(4)})`);
+    }
     const content = data.choices?.[0]?.message?.content || '';
     return { content, usage, model: data.model || model };
   }
@@ -162,13 +201,14 @@ function strReplaceExact(content, find, replace) {
   return { ok: true, content: content.replace(find, replace) };
 }
 
-async function evaluateCell(formatId, source, allowedIds, workDir) {
+async function evaluateCell(formatId, source, allowedIds, renderDir) {
+  fs.mkdirSync(renderDir, { recursive: true });
   const fmt = FORMATS[formatId];
   const validation = fmt.validate(source, { allowedCiteIds: allowedIds });
-  const rendered = validation.ok ? await renderCanvas(formatId, source, workDir) : { html: '', error: 'skipped' };
+  const rendered = validation.ok ? await renderCanvas(formatId, source, renderDir) : { html: '', error: 'skipped' };
   const renderOk = Boolean(rendered.html) && !rendered.error;
   if (rendered.html) {
-    fs.writeFileSync(path.join(workDir, 'page.html'), rendered.html);
+    fs.writeFileSync(path.join(renderDir, 'page.html'), rendered.html);
   }
   const cites = extractCitationIds(source);
   const citeOk =
@@ -180,8 +220,12 @@ async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
   const fmt = FORMATS[formatId];
   const taskChunks = chunksForTask(chunks, task);
   const allowedIds = task.required_cite_ids;
-  const cellKey = `${modelSpec.id}__${formatId}__${task.id}__r${runIndex}`;
+  const cellKey = `${modelSpec.id}__${formatId}__${task.id}__r${runIndex}`.replace(/\//g, '--');
   const workDir = path.join(SPIKE_ROOT, 'results/raw', cellKey);
+  const summaryPath = path.join(workDir, 'summary.json');
+  if (fs.existsSync(summaryPath) && process.env.SPIKE_NO_RESUME !== '1') {
+    return JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
+  }
   fs.mkdirSync(workDir, { recursive: true });
 
   const system = formatSystemPrompt(formatId);
@@ -284,21 +328,21 @@ async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
   return row;
 }
 
+function flushResults(partial) {
+  const outPath = path.join(SPIKE_ROOT, 'results/latest.json');
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify(partial, null, 2));
+}
+
 async function main() {
   const keyInfo = loadOpenRouterKey();
+  if (keyInfo?.key?.length && !process.env.OPENAI_API_KEY?.trim()) {
+    process.env.OPENAI_API_KEY = keyInfo.key;
+  }
   if (!keyInfo?.key?.length) {
-    const stub = {
-      finishedAt: new Date().toISOString(),
-      status: 'aborted_no_api_key',
-      openRouterKeyEnv: Boolean(process.env.OPENROUTER_API_KEY),
-      note: 'Set OPENROUTER_API_KEY in the environment (or non-empty .env OPENAI_API_KEY) and re-run npm run benchmark',
-      stats: { requests: 0, promptTokens: 0, completionTokens: 0, estimatedUsd: 0 },
-      results: [],
-    };
-    const outPath = path.join(SPIKE_ROOT, 'results/latest.json');
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, JSON.stringify(stub, null, 2));
-    console.error('MISSING API KEY: OPENROUTER_API_KEY is NOT set and no non-empty key in .env');
+    console.error(
+      'MISSING API KEY: set OPENAI_API_KEY or OPENROUTER_API_KEY (env, .env, or Cursor-injected parent). Use npm run benchmark (run-with-openai-key.sh).',
+    );
     process.exit(2);
   }
   console.log(`Using API key from ${keyInfo.source} (OPENROUTER_API_KEY env: ${process.env.OPENROUTER_API_KEY ? 'set' : 'NOT set'})`);
@@ -313,33 +357,70 @@ async function main() {
   const chunks = loadJson('corpus/chunks.json');
   const { tasks } = loadJson('corpus/tasks.json');
 
-  const results = [];
+  const prior = loadExistingResults();
+  const results = [...prior.results];
+  const seen = new Set(results.map((r) => r.cellKey).filter(Boolean));
+  if (prior.stats) {
+    stats.requests = prior.stats.requests || 0;
+    stats.promptTokens = prior.stats.promptTokens || 0;
+    stats.completionTokens = prior.stats.completionTokens || 0;
+    stats.estimatedUsd = prior.stats.estimatedUsd || 0;
+    stats.errors429 = prior.stats.errors429 || 0;
+  }
+
   const only = process.env.SPIKE_ONLY?.split(',').map((s) => s.trim()).filter(Boolean);
+  const formatIds = activeFormats();
+  const runMeta = {
+    startedAt: new Date().toISOString(),
+    openRouterKeyEnv: Boolean(process.env.OPENROUTER_API_KEY),
+    keySource: keyInfo.source,
+    status: 'running',
+    formats: formatIds,
+    headToHeadFinalists: ['tsx', 'html'],
+    stats,
+    results,
+  };
 
   const MODELS = activeModels();
-  for (const model of MODELS) {
+  outer: for (const model of MODELS) {
     for (const task of tasks) {
-      for (const formatId of Object.keys(FORMATS)) {
-        const runs = [];
-        runs.push(0);
-        if (
-          REPEAT_CELLS?.some((r) => r.model === model.id && r.task === task.id) ||
-          process.env.SPIKE_REPEAT === '1'
-        ) {
-          runs.push(1);
-        }
+      for (const formatId of formatIds) {
+        const runs = DOUBLE_ALL_CELLS ? [0, 1] : [0];
         for (const runIndex of runs) {
+          if (stats.estimatedUsd > MAX_BUDGET_USD) {
+            console.warn('Stopping: budget cap reached');
+            break outer;
+          }
+          const cellKey = `${model.id}__${formatId}__${task.id}__r${runIndex}`.replace(/\//g, '--');
+          if (seen.has(cellKey)) continue;
           try {
             const row = await runCell(keyInfo.key, model, task, formatId, chunks, runIndex);
+            if (row.cellKey) seen.add(row.cellKey);
             results.push(row);
+            runMeta.stats = { ...stats };
+            runMeta.results = results;
+            flushResults(runMeta);
           } catch (e) {
+            if (String(e.message).includes('budget cap')) throw e;
             console.error('cell failed', model.id, task.id, formatId, e.message);
-            results.push({
+            if (String(e.message).includes('rate limited')) {
+              await sleep(90000);
+            }
+            const errRow = {
+              cellKey,
               model: model.id,
               taskId: task.id,
               format: formatId,
+              runIndex,
+              tier: model.tier,
               error: e.message,
-            });
+              rateLimited: String(e.message).includes('rate limited'),
+            };
+            seen.add(cellKey);
+            results.push(errRow);
+            runMeta.stats = { ...stats };
+            runMeta.results = results;
+            flushResults(runMeta);
           }
         }
       }
@@ -348,8 +429,11 @@ async function main() {
 
   const out = {
     finishedAt: new Date().toISOString(),
+    status: 'complete',
     openRouterKeyEnv: Boolean(process.env.OPENROUTER_API_KEY),
     keySource: keyInfo.source,
+    formats: formatIds,
+    headToHeadFinalists: ['tsx', 'html'],
     stats,
     results,
   };

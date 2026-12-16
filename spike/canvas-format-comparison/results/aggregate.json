@@ -1,0 +1,29 @@
+{
+  "stats": {
+    "requests": 726,
+    "promptTokens": 469256,
+    "completionTokens": 984715,
+    "estimatedUsd": 0.25330310599999994,
+    "errors429": 300
+  },
+  "status": "complete",
+  "markdownTable": "| Model | Format | Val pass (gen) | Render OK | Cite OK | str_replace | rewrite | Avg gen ms |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| meta/muse-ember-1.1:free | html | 100% | 100% | 0% | 0% | 100% | 10367 |\n| meta/muse-ember-1.1:free | md_json | 0% | 0% | 0% | 0% | 0% | 9889 |\n| meta/muse-ember-1.1:free | mdx | 100% | 100% | 0% | 0% | 88% | 9673 |\n| meta/muse-ember-1.1:free | tsx | 0% | 0% | 0% | 0% | 0% | 10169 |\n| nvidia/nemotron-3-ultra-550b-a55b:free | html | 0% | 0% | 100% | 0% | 0% | 69423 |\n| nvidia/nemotron-3-ultra-550b-a55b:free | md_json | 88% | 88% | 88% | 50% | 88% | 32424 |\n| nvidia/nemotron-3-ultra-550b-a55b:free | mdx | 100% | 100% | 100% | 100% | 100% | 37285 |\n| nvidia/nemotron-3-ultra-550b-a55b:free | tsx | 88% | 25% | 88% | 38% | 50% | 81064 |\n| nvidia/nemotron-3.5-lightning:free | html | 100% | 100% | 0% | 13% | 100% | 20796 |\n| nvidia/nemotron-3.5-lightning:free | md_json | 0% | 0% | 0% | 0% | 0% | 16970 |\n| nvidia/nemotron-3.5-lightning:free | mdx | 100% | 100% | 0% | 0% | 100% | 17263 |\n| nvidia/nemotron-3.5-lightning:free | tsx | 0% | 0% | 0% | 0% | 0% | 19872 |\n| nvidia/nemotron-3.5-super-vl:free | html | 88% | 88% | 0% | 0% | 50% | 37725 |\n| nvidia/nemotron-3.5-super-vl:free | md_json | 50% | 50% | 75% | 25% | 63% | 33230 |\n| nvidia/nemotron-3.5-super-vl:free | mdx | 100% | 100% | 75% | 25% | 75% | 37274 |\n| nvidia/nemotron-3.5-super-vl:free | tsx | 0% | 0% | 0% | 0% | 0% | 39362 |\n| openai/gpt-oss-120b | html | 0% | 0% | 100% | 0% | 0% | 9690 |\n| openai/gpt-oss-120b | md_json | 100% | 100% | 88% | 88% | 88% | 3492 |\n| openai/gpt-oss-120b | mdx | 100% | 100% | 100% | 100% | 100% | 3428 |\n| openai/gpt-oss-120b | tsx | 38% | 25% | 100% | 0% | 75% | 6477 |\n| qwen/qwen3-coder-next | html | 0% | 0% | 75% | 0% | 0% | 15710 |\n| qwen/qwen3-coder-next | md_json | 75% | 75% | 75% | 75% | 88% | 8119 |\n| qwen/qwen3-coder-next | mdx | 100% | 100% | 100% | 100% | 100% | 8905 |\n| qwen/qwen3-coder-next | tsx | 0% | 0% | 63% | 0% | 0% | 10974 |\n\n**Reference only (not weighted in recommendation):**\n\n| Model | Format | Val pass (gen) | Render OK | Cite OK | str_replace | rewrite | Avg gen ms |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| particle-ai/particle-1 | tsx | 0% | 0% | 0% | 0% | 0% | 14052 |\n| particle-ai/particle-1 | html | 38% | 38% | 0% | 0% | 13% | 13315 |\n| particle-ai/particle-1 | mdx | 100% | 100% | 75% | 50% | 88% | 10873 |\n| particle-ai/particle-1 | md_json | 100% | 100% | 100% | 38% | 50% | 11503 |\n| mistralai/mistral-nemo | tsx | 63% | 25% | 100% | 25% | 50% | 11029 |\n| mistralai/mistral-nemo | html | 0% | 0% | 100% | 0% | 0% | 11569 |\n| mistralai/mistral-nemo | mdx | 88% | 88% | 63% | 88% | 100% | 9021 |\n| mistralai/mistral-nemo | md_json | 75% | 75% | 75% | 88% | 88% | 7999 |",
+  "formatScores": [
+    {
+      "format": "mdx",
+      "avgPassRate": 0.8208333333333333
+    },
+    {
+      "format": "md_json",
+      "avgPassRate": 0.5041666666666667
+    },
+    {
+      "format": "html",
+      "avgPassRate": 0.37083333333333335
+    },
+    {
+      "format": "tsx",
+      "avgPassRate": 0.19583333333333333
+    }
+  ]
+}

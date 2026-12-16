@@ -1,0 +1,25 @@
+{
+  "tsx": {
+    "format": "tsx",
+    "n": 48,
+    "validatorPass": 10,
+    "renderOk": 4,
+    "citeOk": 20,
+    "strReplace": 3,
+    "rewrite": 10,
+    "avgGenMs": 27986
+  },
+  "html": {
+    "format": "html",
+    "n": 48,
+    "validatorPass": 23,
+    "renderOk": 23,
+    "citeOk": 22,
+    "strReplace": 1,
+    "rewrite": 20,
+    "avgGenMs": 27285
+  },
+  "tsxPassRate": 0.19583333333333333,
+  "htmlPassRate": 0.37083333333333335,
+  "winner": "html"
+}

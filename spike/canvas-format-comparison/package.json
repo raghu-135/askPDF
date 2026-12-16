@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "corpus": "python3 corpus/extract_corpus.py",
-    "benchmark": "node run-benchmark.mjs",
+    "benchmark": "bash run-with-openai-key.sh",
+    "benchmark:muse-ember": "SPIKE_ONLY=meta/muse-ember-1.1:free bash run-with-openai-key.sh",
+    "head-to-head": "node build-head-to-head.mjs",
     "screenshots": "node capture-screenshots.mjs",
     "golden-screenshots": "node render-golden-screenshots.mjs",
     "smoke": "node smoke-golden.mjs",
