@@ -27,8 +27,8 @@ async def test_event_bridge_failed_publish_tool_event_drains_with_tool_call_id()
     bridge.emit_nowait(
         "tool.failed",
         {
-            "tool_name": "publish_canvas",
-            "tool_call_id": "synthesizer:publish_canvas:abc",
+            "tool_name": "research_canvas",
+            "tool_call_id": "synthesizer:research_canvas:abc",
             "ok": False,
         },
     )
@@ -49,7 +49,7 @@ def test_append_tool_event_emits_failed_without_tool_call_id_skips_runtime_sink(
     sink = Sink()
     append_tool_event(
         {},
-        {"ok": False, "tool_name": "publish_canvas", "trace": {"tool_name": "publish_canvas"}},
+        {"ok": False, "tool_name": "research_canvas", "trace": {"tool_name": "research_canvas"}},
         config={"configurable": {"execution_event_sink": sink}},
         runtime_node_type=lambda _config, _node: "synthesizer",
         runtime_visit_index=lambda _config: 1,
@@ -71,10 +71,10 @@ async def test_append_tool_event_failed_publish_drains_event_bridge():
         {},
         {
             "ok": False,
-            "tool_name": "publish_canvas",
+            "tool_name": "research_canvas",
             "trace": {
-                "tool_name": "publish_canvas",
-                "tool_call_id": "synthesizer:publish_canvas:deadbeef",
+                "tool_name": "research_canvas",
+                "tool_call_id": "synthesizer:research_canvas:deadbeef",
                 "caller_node": "synthesizer",
             },
         },
@@ -85,7 +85,7 @@ async def test_append_tool_event_failed_publish_drains_event_bridge():
     assert len(sink.events) == 1
     kind, payload = sink.events[0]
     assert kind == "tool.failed"
-    assert payload["tool_call_id"] == "synthesizer:publish_canvas:deadbeef"
+    assert payload["tool_call_id"] == "synthesizer:research_canvas:deadbeef"
     assert payload["ok"] is False
     bridge = _LangGraphEventBridge("run", SimpleNamespace(emit_runtime_event=AsyncMock()))
     bridge.emit_nowait(kind, payload)

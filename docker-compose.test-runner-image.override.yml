@@ -1,0 +1,22 @@
+# Cloud-agent helper: use a prebuilt integration test runner image (avoids Docker Hub python:3.11-slim pulls).
+services:
+  integration-test-runner:
+    image: askpdf-integration-test-runner:local
+    build: null
+  test-runner:
+    image: askpdf-integration-test-runner:local
+    build: null
+    volumes:
+      - .:/workspace:ro
+      - ./rag_service/app:/app/app:ro
+      - ./rag_service/tests:/app/tests:ro
+      - ./rag_service/prompts:/app/prompts:ro
+      - ./runtime_protocol:/tmp/runtime_protocol:ro
+      - ./canvas-kit:/workspace/canvas-kit:ro
+      - ./scripts/canvas-v2-validate.mjs:/workspace/scripts/canvas-v2-validate.mjs:ro
+      - ./scripts/canvas-v2-render.mjs:/workspace/scripts/canvas-v2-render.mjs:ro
+      - test_data:/data
+      - content_test_data:/static
+  fake-llm:
+    image: askpdf-fake-llm:latest
+    build: null

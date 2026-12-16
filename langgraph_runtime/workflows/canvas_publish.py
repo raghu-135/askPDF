@@ -1,4 +1,4 @@
-"""Answer-node MCP emit for publish_canvas. Evidence workers stay query-only."""
+"""Answer-node MCP emit for research_canvas. Evidence workers stay query-only."""
 
 from __future__ import annotations
 
@@ -12,11 +12,15 @@ from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphBubbleUp
 
-from langgraph_runtime.agent.canvas_layout_skills import (
+from langgraph_runtime.agent.canvas_v2_authoring import (
     canvas_emit_enabled,
     canvas_publish_synthesis_enabled,
 )
-from langgraph_runtime.canvas_draft_contract import CANVAS_PUBLISH_DRAFT_HINT
+from langgraph_runtime.canvas_draft_contract import RESEARCH_CANVAS_CREATE_HINT
+from langgraph_runtime.workflows.canvas_citation_menu import (
+    citation_catalog_from_state,
+    citation_menu_from_state,
+)
 from langgraph_runtime.agent.reasoning import normalize_ai_response
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
 from langgraph_runtime.mcp_client import create_mcp_langchain_tool
@@ -33,8 +37,8 @@ from langgraph_runtime.workflows.runtime_invocation import (
 )
 
 _PUBLISH_TOOL = ToolName.PUBLISH_CANVAS.value
-_FAKE_FENCE = re.compile(r"```(?:\w+)?\s*publish_canvas[\s\S]*?```", re.IGNORECASE)
-_FAKE_CALL = re.compile(r"publish_canvas\s*\([^)]*\)", re.IGNORECASE)
+_FAKE_FENCE = re.compile(r"```(?:\w+)?\s*research_canvas[\s\S]*?```", re.IGNORECASE)
+_FAKE_CALL = re.compile(r"research_canvas\s*\([^)]*\)", re.IGNORECASE)
 _UNPUBLISHED_CANVAS_CLAIM_LINE = re.compile(
     r"^\s*here(?:'s| is)\s+(?:a\s+)?(?:the\s+)?research canvas\b.*$",
     re.IGNORECASE,
@@ -47,13 +51,12 @@ _FALSE_CANVAS_ABSENCE_LINE = re.compile(
 )
 _MAX_ROUNDS = 2
 _DRAFT_ERROR_CODES = frozenset({
-    "publish_canvas_invalid_draft",
-    "publish_canvas_invalid_component",
+    "invalid_canvas",
+    "research_canvas_invalid_request",
 })
 _DRAFT_COACHING = (
-    f"publish_canvas failed. {CANVAS_PUBLISH_DRAFT_HINT} "
-    "Each claim needs text and source_ids copied from the Citation menu. "
-    "Timeline layout requires time on every claim. "
+    f"research_canvas failed. {RESEARCH_CANVAS_CREATE_HINT} "
+    "MDX must use kit components and <Cite id=\"src_…\"/> for each source. "
     "Omit supersedes_id unless superseding a canvas id from Current canvases on this thread."
 )
 
@@ -85,7 +88,7 @@ def sanitize_supersedes_id_for_publish(value: Any) -> str | None:
 
 
 class CanvasDraftNormalizeError(ValueError):
-    """Raised when publish_canvas draft arguments are incomplete."""
+    """Raised when research_canvas create arguments are incomplete."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -103,25 +106,53 @@ def _json_ready_claim(claim: Any) -> dict[str, Any]:
     raise CanvasDraftNormalizeError("each claim must be an object with text and source_ids")
 
 
-def prepare_publish_canvas_tool_input(args: Mapping[str, Any]) -> dict[str, Any]:
-    layout = str(args.get("layout") or "").strip().lower()
+def prepare_research_canvas_create_input(
+    args: Mapping[str, Any],
+    *,
+    state: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    operation = str(args.get("operation") or "create").strip().lower()
+    if operation not in {"create", "rewrite"}:
+        raise CanvasDraftNormalizeError("only create and rewrite are supported during synthesis")
     title = str(args.get("title") or "").strip()
-    claims = args.get("claims")
-    if layout not in {"compare", "matrix", "timeline"}:
-        raise CanvasDraftNormalizeError(f"layout must be compare, matrix, or timeline (got {layout!r})")
-    if not title:
+    source = str(args.get("source") or "").strip()
+    if operation == "create" and not title:
         raise CanvasDraftNormalizeError("title is required")
-    if not isinstance(claims, list) or not claims:
-        raise CanvasDraftNormalizeError("claims must be a non-empty list")
+    if not source:
+        raise CanvasDraftNormalizeError("source is required")
     payload: dict[str, Any] = {
-        "layout": layout,
-        "title": title,
-        "claims": [_json_ready_claim(item) for item in claims],
+        "operation": operation,
+        "title": title or "Research canvas",
+        "source": source,
     }
-    summary = args.get("summary")
-    if isinstance(summary, str) and summary.strip():
-        payload["summary"] = summary.strip()[:400]
+    fmt = args.get("format")
+    if isinstance(fmt, str) and fmt.strip().lower() in {"mdx", "tsx"}:
+        payload["format"] = fmt.strip().lower()
+    allowed = args.get("allowed_cite_ids")
+    if isinstance(allowed, list) and allowed:
+        payload["allowed_cite_ids"] = [str(item) for item in allowed if item]
+    catalog = args.get("citation_catalog")
+    if isinstance(catalog, Mapping) and catalog:
+        payload["citation_catalog"] = {str(k): dict(v) for k, v in catalog.items() if isinstance(v, Mapping)}
+    elif state is not None:
+        auto_catalog = citation_catalog_from_state(state)
+        if auto_catalog:
+            payload["citation_catalog"] = auto_catalog
+        menu_ids = [str(item.get("source_id")) for item in citation_menu_from_state(state) if item.get("source_id")]
+        if menu_ids and "allowed_cite_ids" not in payload:
+            payload["allowed_cite_ids"] = menu_ids
+    if operation == "rewrite":
+        canvas_id = str(args.get("canvas_id") or "").strip()
+        if not canvas_id:
+            raise CanvasDraftNormalizeError("rewrite requires canvas_id")
+        payload["canvas_id"] = canvas_id
     return payload
+
+
+def prepare_publish_canvas_tool_input(args: Mapping[str, Any]) -> dict[str, Any]:
+    """Backward-compatible name for tests; synthesis passes thread state separately."""
+
+    return prepare_research_canvas_create_input(args)
 
 
 def strip_prose_publish_canvas(text: str) -> str:
@@ -161,7 +192,7 @@ def canvas_idempotency_key(state: Mapping[str, Any], *, supersedes_id: str | Non
     if not run_id:
         return ""
     suffix = str(supersedes_id or "").strip() or "create"
-    return f"publish_canvas:{run_id}:{suffix}"
+    return f"research_canvas:{run_id}:{suffix}"
 
 
 def _tool_calls(response: Any) -> list[dict[str, Any]]:
@@ -278,15 +309,15 @@ async def synthesize_with_canvas_publish(
                 state, config, caller_node=node, tool_name=_PUBLISH_TOOL, started=tool_started
             )
             try:
-                tool_input = prepare_publish_canvas_tool_input(args)
+                tool_input = prepare_research_canvas_create_input(args, state=state)
             except CanvasDraftNormalizeError as exc:
                 tool_call_id = str((tool_runtime.get("configurable") or {}).get("tool_call_id") or call_id)
                 last_publish_error = exc.message
-                last_publish_error_code = "publish_canvas_invalid_draft"
+                last_publish_error_code = "research_canvas_invalid_request"
                 normalized = {
                     "ok": False,
                     "content": exc.message,
-                    "error": {"code": "publish_canvas_invalid_draft", "message": exc.message},
+                    "error": {"code": "research_canvas_invalid_request", "message": exc.message},
                     "trace": {
                         "tool_name": _PUBLISH_TOOL,
                         "tool_call_id": tool_call_id,
@@ -454,7 +485,7 @@ async def synthesize_with_canvas_draft(
                 continue
             args = _tool_call_args(call)
             try:
-                tool_input = prepare_publish_canvas_tool_input(args)
+                tool_input = prepare_research_canvas_create_input(args, state=state)
             except CanvasDraftNormalizeError as exc:
                 conversation.append(ToolMessage(content=f"{exc.message}\n{_DRAFT_COACHING}", tool_call_id=call_id))
                 failed_attempts += 1

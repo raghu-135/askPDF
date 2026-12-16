@@ -110,6 +110,35 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
     return menu
 
 
+def citation_catalog_from_state(state: Mapping[str, Any], *, limit: int = 40) -> dict[str, dict[str, Any]]:
+    """Build research_canvas citation_catalog entries from synthesis evidence."""
+
+    catalog: dict[str, dict[str, Any]] = {}
+    for item in citation_menu_from_state(state, limit=limit):
+        source_id = str(item.get("source_id") or "").strip().lower()
+        if not source_id:
+            continue
+        entry: dict[str, Any] = {
+            "kind": "document",
+            "label": str(item.get("label") or "Source")[:160],
+        }
+        sentence_ids = item.get("sentence_ids") or []
+        if sentence_ids:
+            try:
+                entry["sentence_id"] = int(sentence_ids[0])
+            except (TypeError, ValueError):
+                pass
+        page = item.get("page")
+        if page not in (None, ""):
+            entry["page"] = page
+        if source_id.startswith("doc:"):
+            file_hash = source_id.removeprefix("doc:").strip()
+            if len(file_hash) == 32:
+                entry["file_hash"] = file_hash
+        catalog[source_id] = entry
+    return catalog
+
+
 def format_citation_menu_section(state: Mapping[str, Any]) -> str:
     menu = citation_menu_from_state(state)
     if not menu:
@@ -117,7 +146,7 @@ def format_citation_menu_section(state: Mapping[str, Any]) -> str:
     lines = [
         "## Citation menu",
         "",
-        "Use these exact source_id values in publish_canvas claims (doc:… or src_… from retrieval). Do not invent ids.",
+        "Use these exact source_id values in research_canvas <Cite id=\"…\"/> (doc:… or src_… from retrieval). Do not invent ids.",
         "",
     ]
     for item in menu:

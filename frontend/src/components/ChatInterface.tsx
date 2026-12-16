@@ -912,6 +912,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     const clarificationSourceMessageIdRef = useRef<string | null>(null);
     const [hitlWebApproval, setHitlWebApproval] = useState(false);
     const [hitlCanvasPublish, setHitlCanvasPublish] = useState(false);
+    const [canvasFormat, setCanvasFormat] = useState<'mdx' | 'tsx'>('mdx');
     const [savingWebSearchMode, setSavingWebSearchMode] = useState(false);
     const [savingBrowserAccessMode, setSavingBrowserAccessMode] = useState(false);
     const [defaultHitlWebApproval, setDefaultHitlWebApproval] = useState(false);
@@ -920,6 +921,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         webSearchModeRef.current = webSearchMode;
     }, [webSearchMode]);
     const [defaultHitlCanvasPublish, setDefaultHitlCanvasPublish] = useState(false);
+    const [defaultCanvasFormat, setDefaultCanvasFormat] = useState<'mdx' | 'tsx'>('mdx');
     const [useReranker, setUseReranker] = useState(false);
     const [defaultUseReranker, setDefaultUseReranker] = useState(false);
     const [advancedDefaults, setAdvancedDefaults] = useState<ThreadAdvancedSettingsValue | null>(null);
@@ -1088,6 +1090,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         setCustomInstructions(settings?.custom_instructions ?? defaultCustomInstructions);
         setHitlWebApproval(webSearchModeRef.current === 'ask');
         setHitlCanvasPublish(settings?.hitl_canvas_publish ?? defaultHitlCanvasPublish);
+        setCanvasFormat(settings?.canvas_format === 'tsx' ? 'tsx' : (defaultCanvasFormat ?? 'mdx'));
         setUseReranker(settings?.use_reranker ?? defaultUseReranker);
         setUseMemory(settings?.memory?.memory_enabled ?? true);
         setUseThreadMemory(settings?.memory?.thread_reads_thread_memory ?? true);
@@ -1253,6 +1256,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                     setDefaultCustomInstructions(res.defaults.custom_instructions ?? '');
                     setDefaultHitlWebApproval(res.defaults.hitl_web_approval ?? false);
                     setDefaultHitlCanvasPublish(res.defaults.hitl_canvas_publish ?? false);
+                    setDefaultCanvasFormat(res.defaults.canvas_format === 'tsx' ? 'tsx' : 'mdx');
                     setDefaultUseReranker(res.defaults.use_reranker ?? false);
                     if (res.defaults.context_window && !localStorage.getItem('last_context_window')) {
                         setContextWindow(res.defaults.context_window);
@@ -1274,6 +1278,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                         setCustomInstructions(res.defaults.custom_instructions ?? '');
                         setHitlWebApproval(res.defaults.hitl_web_approval ?? false);
                         setHitlCanvasPublish(res.defaults.hitl_canvas_publish ?? false);
+                        setCanvasFormat(res.defaults.canvas_format === 'tsx' ? 'tsx' : 'mdx');
                         setUseReranker(res.defaults.use_reranker ?? false);
                         setAgentWorkflowId(normalizeAgentWorkflowForUi(res.defaults.agent_workflow?.workflow_id));
                     }
@@ -2991,6 +2996,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 custom_instructions: customInstructions,
                 hitl_web_approval: hitlWebApproval,
                 hitl_canvas_publish: hitlCanvasPublish,
+                canvas_format: canvasFormat,
                 use_reranker: useReranker,
                 memory: {
                     memory_enabled: useMemory,
@@ -3061,6 +3067,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             defaultAutoLimits,
             useReranker,
             hitlCanvasPublish,
+            canvasFormat,
             useMemory,
             useThreadMemory,
             useProjectMemory,
@@ -3080,6 +3087,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             onAutoLimitsChange: (value) => setAutoLimits(value),
             onRerankerChange: (checked) => setUseReranker(checked),
             onHitlCanvasPublishChange: (checked) => setHitlCanvasPublish(checked),
+            onCanvasFormatChange: (value) => setCanvasFormat(value),
             onMemoryChange: (checked) => setUseMemory(checked),
             onThreadMemoryChange: (checked) => setUseThreadMemory(checked),
             onProjectMemoryChange: (checked) => setUseProjectMemory(checked),
@@ -3710,6 +3718,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 defaultAutoLimits={defaultAutoLimits}
                 useReranker={useReranker}
                 hitlCanvasPublish={hitlCanvasPublish}
+                canvasFormat={canvasFormat}
                 useMemory={useMemory}
                 useThreadMemory={useThreadMemory}
                 useProjectMemory={useProjectMemory}
@@ -3728,6 +3737,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 onAutoLimitsChange={(value) => setAutoLimits(value)}
                 onRerankerChange={(checked) => setUseReranker(checked)}
                 onHitlCanvasPublishChange={(checked) => setHitlCanvasPublish(checked)}
+                onCanvasFormatChange={(value) => setCanvasFormat(value)}
                 onMemoryChange={(checked) => setUseMemory(checked)}
                 onThreadMemoryChange={(checked) => setUseThreadMemory(checked)}
                 onProjectMemoryChange={(checked) => setUseProjectMemory(checked)}

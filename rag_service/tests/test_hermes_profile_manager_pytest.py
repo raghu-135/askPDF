@@ -26,7 +26,7 @@ def test_provider_compatible_function_tools_matches_hermes_emission_contract() -
         {
             "type": "function",
             "function": {
-                "name": "publish_canvas",
+                "name": "research_canvas",
                 "parameters": {
                     "$defs": {"Claim": {"type": "object", "properties": {"text": {"type": "string"}}}},
                     "properties": {"claims": {"type": "array", "items": {"$ref": "#/$defs/Claim"}}},

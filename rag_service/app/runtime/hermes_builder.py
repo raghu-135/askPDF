@@ -21,7 +21,7 @@ from runtime_protocol.errors import RuntimeError
 from runtime_protocol.hermes_contract import HERMES_CHAT_PROVIDER, HERMES_MIN_CONTEXT_LENGTH
 from app.runtime.hermes_config import hermes_model_context_length
 from app.runtime.hermes_profile import resolve_hermes_profile
-from app.agent.canvas_layout_skills import apply_canvas_layout_skills
+from app.agent.canvas_v2_authoring import apply_canvas_v2_authoring
 from app.agent.prompting import build_tool_registry_and_playbook_sections
 from app.agent.tool_registry import get_workflow_prompt_tool_names
 from app.prompts.loaders import DEEP_RESEARCH_POLICY_ID, get_deep_research_policy
@@ -236,7 +236,7 @@ class HermesBuilderProvider:
             )
             if block
         )
-        config = apply_canvas_layout_skills(config)
+        config = apply_canvas_v2_authoring(config)
         resolved["config"] = config
         resolved["managed_profile"] = resolve_hermes_profile(resolved)
         managed = dict(resolved.get("managed_profile") or {})

@@ -24,6 +24,7 @@ from app.models.canvas import (
     parse_canvas_spec,
     resolve_quote_blocks,
 )
+from app.models.canvas_v2 import CANVAS_V2_SPEC_VERSION, CanvasSpecV2, enrich_canvas_v2_spec_raw, parse_canvas_v2_spec
 from app.services.content_store import get_content_store, thread_artifact_content_key
 from app.services.task_artifact_service import MAX_SINGLE_ARTIFACT_BYTES
 from app.time_utils import iso_utc_z
@@ -181,10 +182,10 @@ def _ownership_key(*, chat_turn_id: Optional[str]) -> str:
 
 
 async def serialize_canvas(artifact: AgentTaskArtifact, *, current: bool) -> dict[str, Any]:
-    from runtime_protocol.canvas_payload import CANVAS_RESULT_OK, load_canvas_spec_safe
+    from runtime_protocol.canvas_payload import CANVAS_RESULT_OK, load_canvas_artifact_safe
 
     raw = json.loads((await get_content_store().read(artifact.object_key)).decode("utf-8"))
-    status, spec_payload, canvas_error = load_canvas_spec_safe(raw, parse_canvas_spec)
+    status, spec_payload, canvas_error = load_canvas_artifact_safe(raw, parse_v2_fn=parse_canvas_v2_spec)
     summary = artifact.summary_json or {}
     base = {
         "id": artifact.id,
@@ -228,6 +229,21 @@ class CanvasService:
     ) -> dict[str, Any]:
         await self._require_thread(thread_id)
         spec = request.spec
+        if hasattr(spec, "schema_version") and int(getattr(spec, "schema_version", 0) or 0) == CANVAS_V2_SPEC_VERSION:
+            if not isinstance(spec, CanvasSpecV2):
+                spec = parse_canvas_v2_spec(spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec)
+            body = json.dumps(spec.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode("utf-8")
+            return await self._store_canvas_artifact(
+                thread_id,
+                request=request,
+                body=body,
+                title=spec.title,
+                schema_version=spec.schema_version,
+                agent_run_id=agent_run_id,
+                task_id=task_id,
+            )
+        if hasattr(spec, "schema_version") and int(getattr(spec, "schema_version", 0) or 0) < CANVAS_V2_SPEC_VERSION:
+            raise CanvasValidationError("canvas_spec_v1 is no longer supported; use research_canvas with MDX or TSX")
         quote_hashes = sorted(set(iter_canvas_quote_file_hashes(spec)))
         if quote_hashes:
             sentences_by_file = {
@@ -248,6 +264,28 @@ class CanvasService:
                     raise CanvasValidationError(
                         f"quote sentence_id {block.sentence_id} could not be resolved for {block.file_hash}"
                     )
+        body = json.dumps(spec.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode("utf-8")
+        return await self._store_canvas_artifact(
+            thread_id,
+            request=request,
+            body=body,
+            title=spec.title,
+            schema_version=spec.schema_version,
+            agent_run_id=agent_run_id,
+            task_id=task_id,
+        )
+
+    async def _store_canvas_artifact(
+        self,
+        thread_id: str,
+        *,
+        request: CanvasCreateRequest,
+        body: bytes,
+        title: str,
+        schema_version: int,
+        agent_run_id: Optional[str] = None,
+        task_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         if request.idempotency_key:
             existing = await self._canvases.get_by_idempotency(thread_id, request.idempotency_key)
             if existing is not None:
@@ -272,9 +310,10 @@ class CanvasService:
             if successors:
                 raise CanvasValidationError("that canvas already has a successor")
 
-        body = json.dumps(spec.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode("utf-8")
         if len(body) > MAX_SINGLE_ARTIFACT_BYTES:
             raise CanvasValidationError("canvas exceeds the 10 MB per-object limit")
+        if not task_id and not chat_turn_id:
+            agent_run_id = None
         artifact_id = str(uuid.uuid4())
         object_key = thread_artifact_content_key(thread_id, artifact_id)
         digest = hashlib.sha256(body).hexdigest()
@@ -297,7 +336,7 @@ class CanvasService:
                 **({"chat_turn_id": chat_turn_id} if chat_turn_id else {}),
                 **({"agent_run_id": agent_run_id} if agent_run_id else {}),
             },
-            summary_json={"title": spec.title, "schema_version": spec.schema_version},
+            summary_json={"title": title, "schema_version": schema_version},
             supersedes_id=request.supersedes_id,
             retention_until=None,
         )
@@ -394,8 +433,29 @@ class CanvasService:
 
 def validate_canvas_payload(payload: Any) -> CanvasCreateRequest:
     try:
-        if isinstance(payload, dict) and "spec" not in payload:
-            return CanvasCreateRequest(spec=parse_canvas_spec(payload))
+        if not isinstance(payload, dict):
+            return CanvasCreateRequest.model_validate(payload)
+        envelope = dict(payload)
+        spec_raw = envelope.pop("spec", None)
+        if spec_raw is None and envelope.get("schema_version") is not None:
+            spec_raw = envelope
+            envelope = {}
+        if isinstance(spec_raw, dict):
+            version = int(spec_raw.get("schema_version") or 0)
+            if version == CANVAS_V2_SPEC_VERSION:
+                spec: Any = parse_canvas_v2_spec(enrich_canvas_v2_spec_raw(spec_raw))
+            elif version == 1:
+                raise CanvasValidationError(
+                    "canvas_spec_v1 is no longer supported; use research_canvas with MDX or TSX"
+                )
+            else:
+                spec = parse_canvas_spec(spec_raw)
+            return CanvasCreateRequest(
+                spec=spec,
+                chat_turn_id=envelope.get("chat_turn_id"),
+                supersedes_id=envelope.get("supersedes_id"),
+                idempotency_key=envelope.get("idempotency_key"),
+            )
         return CanvasCreateRequest.model_validate(payload)
     except ValidationError as exc:
         raise CanvasValidationError(str(exc)) from exc

@@ -6,7 +6,7 @@ import pytest
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import ValidationError
 
-from langgraph_runtime.mcp_client import _PublishCanvasArguments, create_mcp_langchain_tool
+from langgraph_runtime.mcp_client import _ResearchCanvasArguments, create_mcp_langchain_tool
 from runtime_protocol.research_gaps import _CANVAS_PUBLISH_CHAT_FALLBACK
 _CANVAS_SYNTHESIS_STATE = {
     "question": "Compare these papers in an evidence matrix canvas",
@@ -25,68 +25,54 @@ from langgraph_runtime.workflows.canvas_publish import (
 )
 
 
-def test_publish_canvas_schema_requires_draft_fields():
-    schema = create_mcp_langchain_tool("publish_canvas").args_schema.model_json_schema()
-    required = set(schema.get("required", []))
-    assert {"layout", "title", "claims"}.issubset(required)
-    assert "spec" not in required
-    assert "query" not in schema.get("properties", {})
+def test_research_canvas_schema_exposes_operation():
+    schema = create_mcp_langchain_tool("research_canvas").args_schema.model_json_schema()
+    props = schema.get("properties", {})
+    assert "operation" in props
+    assert "source" in props
+    assert "layout" not in props
 
 
 @pytest.mark.asyncio
-async def test_publish_canvas_rejects_query_only_arguments():
-    tool = create_mcp_langchain_tool("publish_canvas")
+async def test_research_canvas_rejects_query_only_arguments():
+    tool = create_mcp_langchain_tool("research_canvas")
     with pytest.raises(ValidationError):
         await tool.ainvoke({"query": "make a canvas"})
 
 
 def test_canvas_idempotency_key_distinguishes_create_and_revision():
     state = {"agent_run_id": "run-42"}
-    assert canvas_idempotency_key(state) == "publish_canvas:run-42:create"
-    assert canvas_idempotency_key(state, supersedes_id="canvas-1") == "publish_canvas:run-42:canvas-1"
+    assert canvas_idempotency_key(state) == "research_canvas:run-42:create"
+    assert canvas_idempotency_key(state, supersedes_id="canvas-1") == "research_canvas:run-42:canvas-1"
 
 
-def test_prepare_publish_canvas_tool_input_requires_claims():
+def test_prepare_research_canvas_input_requires_source():
     with pytest.raises(CanvasSpecNormalizeError):
-        prepare_publish_canvas_tool_input({"layout": "matrix", "title": "X"})
+        prepare_publish_canvas_tool_input({"title": "X"})
 
 
-def test_prepare_publish_canvas_tool_input_jsonifies_pydantic_claims():
-    class Claim:
-        def model_dump(self, mode="json", exclude_none=True):
-            return {"text": "Skill", "source_ids": ["web:https://example.com"]}
-
+def test_prepare_research_canvas_input_accepts_create():
     payload = prepare_publish_canvas_tool_input({
-        "layout": "matrix",
-        "title": "Skills",
-        "claims": [Claim()],
-    })
-    assert payload["claims"] == [{"text": "Skill", "source_ids": ["web:https://example.com"]}]
-
-
-def test_prepare_publish_canvas_tool_input_accepts_draft():
-    payload = prepare_publish_canvas_tool_input({
-        "layout": "timeline",
+        "operation": "create",
         "title": "Events",
-        "claims": [{"text": "Happened", "source_ids": ["web:https://example.com"], "time": "2020"}],
+        "source": "# Events\n\nTimeline content with enough length for validation. <Cite id=\"src_a\"/>",
     })
-    assert payload["layout"] == "timeline"
-    assert len(payload["claims"]) == 1
+    assert payload["operation"] == "create"
+    assert "source" in payload
 
 
-def test_publish_canvas_arguments_accept_draft():
-    args = _PublishCanvasArguments(
-        layout="matrix",
+def test_research_canvas_arguments_accept_create():
+    args = _ResearchCanvasArguments(
+        operation="create",
         title="Resume Skills Matrix",
-        claims=[{"text": "Skill A", "source_ids": ["web:https://example.com/a"]}],
+        source="# Skills\n\nContent.",
     )
     assert args.title == "Resume Skills Matrix"
-    assert args.claims[0].text == "Skill A"
 
 
-def test_strip_prose_publish_canvas_removes_fake_calls():
-    text = 'Findings.\n\npublish_canvas(title="Research Summary")\n\nDone.'
-    assert "publish_canvas" not in strip_prose_publish_canvas(text)
+def test_strip_prose_research_canvas_removes_fake_calls():
+    text = 'Findings.\n\nresearch_canvas(title="Research Summary")\n\nDone.'
+    assert "research_canvas" not in strip_prose_publish_canvas(text)
     assert "Findings." in strip_prose_publish_canvas(text)
 
 
@@ -155,9 +141,9 @@ async def test_helper_skips_mcp_when_spec_normalizes_to_empty_sections(monkeypat
             return SimpleNamespace(
                 content="",
                 tool_calls=[{
-                    "name": "publish_canvas",
+                    "name": "research_canvas",
                     "id": "call-1",
-                    "args": {"layout": "matrix", "title": "X"},
+                    "args": {"operation": "create", "title": "X"},
                 }],
                 usage_metadata={},
             )
@@ -195,7 +181,7 @@ async def test_helper_does_not_invoke_publish_when_not_admitted(monkeypatch):
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
     monkeypatch.setattr(
         "langgraph_runtime.workflows.canvas_publish.invoke_tool_for_node",
-        AsyncMock(side_effect=AssertionError("publish_canvas must not run")),
+        AsyncMock(side_effect=AssertionError("research_canvas must not run")),
     )
 
     class LLM:
@@ -218,7 +204,7 @@ async def test_helper_does_not_invoke_publish_when_not_admitted(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_helper_invokes_publish_canvas_once_with_draft(monkeypatch):
+async def test_helper_invokes_research_canvas_once_with_draft(monkeypatch):
     tool_calls = []
 
     async def fake_llm(func, messages, **_kwargs):
@@ -235,9 +221,13 @@ async def test_helper_invokes_publish_canvas_once_with_draft(monkeypatch):
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.normalize_tool_result", lambda raw, **kwargs: raw)
 
     draft = {
-        "layout": "matrix",
+        "operation": "create",
         "title": "Advisor Models",
-        "claims": [{"text": "Claim one", "source_ids": ["web:https://example.com/paper"]}],
+        "source": (
+            "# Advisor Models\n\n"
+            "Claim one with enough characters for validation. <Cite id=\"src_web\"/>"
+        ),
+        "allowed_cite_ids": ["src_web"],
     }
 
     class Bound:
@@ -246,7 +236,7 @@ async def test_helper_invokes_publish_canvas_once_with_draft(monkeypatch):
                 raise AssertionError("bound model should unbind after a successful publish")
             return SimpleNamespace(
                 content="",
-                tool_calls=[{"name": "publish_canvas", "id": "call-1", "args": draft}],
+                tool_calls=[{"name": "research_canvas", "id": "call-1", "args": draft}],
                 usage_metadata={},
             )
 
@@ -274,10 +264,10 @@ async def test_helper_invokes_publish_canvas_once_with_draft(monkeypatch):
     assert result["answer"] == _CANVAS_PUBLISH_CHAT_FALLBACK
     assert tool_calls == [
         (
-            "publish_canvas",
+            "research_canvas",
             {
                 **draft,
-                "idempotency_key": "publish_canvas:run-1:create",
+                "idempotency_key": "research_canvas:run-1:create",
             },
         )
     ]
@@ -306,7 +296,7 @@ async def test_helper_rejects_legacy_block_shaped_args(monkeypatch):
                 return SimpleNamespace(content="See the canvas.", tool_calls=[], usage_metadata={})
             return SimpleNamespace(
                 content="",
-                tool_calls=[{"name": "publish_canvas", "id": "call-1", "args": {"type": "markdown", "content": "A claim"}}],
+                tool_calls=[{"name": "research_canvas", "id": "call-1", "args": {"type": "markdown", "content": "A claim"}}],
                 usage_metadata={},
             )
 
@@ -335,7 +325,7 @@ async def test_helper_strips_fake_call_after_admission_failure(monkeypatch):
         return await func(messages)
 
     async def fake_tool(_name, _tool_input, **_kwargs):
-        return {"ok": False, "content": "missing citations", "error": {"code": "publish_canvas_missing_citations"}, "trace": {}}
+        return {"ok": False, "content": "missing citations", "error": {"code": "research_canvas_missing_citations"}, "trace": {}}
 
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_tool_for_node", fake_tool)
@@ -347,19 +337,20 @@ async def test_helper_strips_fake_call_after_admission_failure(monkeypatch):
         async def ainvoke(self, messages):
             if any(isinstance(item, ToolMessage) for item in messages):
                 return SimpleNamespace(
-                    content='Fallback.\n\npublish_canvas(title="X")\n',
+                    content='Fallback.\n\nresearch_canvas(title="X")\n',
                     tool_calls=[],
                     usage_metadata={},
                 )
             return SimpleNamespace(
                 content="",
                 tool_calls=[{
-                    "name": "publish_canvas",
+                    "name": "research_canvas",
                     "id": "call-1",
                     "args": {
-                        "layout": "matrix",
+                        "operation": "create",
                         "title": "X",
-                        "claims": [{"text": "Claim", "source_ids": ["web:https://example.com/x"]}],
+                        "source": "# X\n\nClaim with validation length padding. <Cite id=\"src_x\"/>",
+                        "allowed_cite_ids": ["src_x"],
                     },
                 }],
                 usage_metadata={},
@@ -386,7 +377,7 @@ async def test_helper_strips_fake_call_after_admission_failure(monkeypatch):
         started=0.0,
     )
     assert result["published"] is False
-    assert "publish_canvas" not in result["answer"]
+    assert "research_canvas" not in result["answer"]
     assert "Fallback." in result["answer"]
     assert "could not be published" in result["answer"]
 
@@ -399,7 +390,7 @@ async def test_failed_publish_with_empty_content_reinvokes_unbound_for_prose(mon
         return await func(messages)
 
     async def fake_tool(_name, _tool_input, **_kwargs):
-        return {"ok": False, "content": "invalid spec", "error": {"code": "publish_canvas_invalid_spec"}, "trace": {}}
+        return {"ok": False, "content": "invalid spec", "error": {"code": "research_canvas_invalid_spec"}, "trace": {}}
 
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_tool_for_node", fake_tool)
@@ -412,12 +403,13 @@ async def test_failed_publish_with_empty_content_reinvokes_unbound_for_prose(mon
             return SimpleNamespace(
                 content="",
                 tool_calls=[{
-                    "name": "publish_canvas",
+                    "name": "research_canvas",
                     "id": "call-1",
                     "args": {
-                        "layout": "matrix",
+                        "operation": "create",
                         "title": "X",
-                        "claims": [{"text": "Claim", "source_ids": ["web:https://example.com/x"]}],
+                        "source": "# X\n\nClaim with validation length padding. <Cite id=\"src_x\"/>",
+                        "allowed_cite_ids": ["src_x"],
                     },
                 }],
                 usage_metadata={},

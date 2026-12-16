@@ -167,7 +167,7 @@ class ToolName(str, Enum):
     STACK_EXCHANGE = "stack_exchange"
     YAHOO_FINANCE_NEWS = "yahoo_finance_news"
     ASK_FOR_CLARIFICATION = "ask_for_clarification"
-    PUBLISH_CANVAS = "publish_canvas"
+    PUBLISH_CANVAS = "research_canvas"
 
 
 class GraphSentinel(str, Enum):

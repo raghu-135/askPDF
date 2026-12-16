@@ -51,9 +51,9 @@ from langgraph_runtime.runtime_support.task_results import (
 )
 from langgraph_runtime.workflows.state import consume_task_result_packets, task_result_packet_identity
 from langgraph_runtime.prompts.loaders import get_deep_research_policy
-from langgraph_runtime.agent.canvas_layout_skills import (
+from langgraph_runtime.agent.canvas_v2_authoring import (
     canvas_emit_enabled,
-    canvas_layout_skills_section,
+    canvas_v2_authoring_section,
 )
 from langgraph_runtime.agent.citation_display import build_citation_display_map
 from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
@@ -1951,7 +1951,7 @@ Do not end the report with promises to continue extraction later; describe only 
             "before claiming missing uploads or quoting document text):\n"
             f"{thread_context}"
         )
-    layout = canvas_layout_skills_section(state.get("allowed_tool_ids")) if not provisional else ""
+    layout = canvas_v2_authoring_section(state.get("allowed_tool_ids")) if not provisional else ""
     if layout:
         canvas_context = canvas_prompt_sections(state)
         if canvas_context:
@@ -1959,8 +1959,8 @@ Do not end the report with promises to continue extraction later; describe only 
         prompt += (
             "\n\n"
             + layout
-            + "\nCall publish_canvas with a draft (layout, title, summary, claims with source_ids from the Citation menu). "
-            "The draft is captured for publication after evidence review; do not write publish_canvas(...) in the chat summary text."
+            + "\nCall research_canvas with operation create (title, MDX/TSX source, <Cite id=\"…\"/> from the Citation menu). "
+            "The draft is captured for publication after evidence review; do not write research_canvas(...) in the chat summary text."
         )
     synthesis_error: Dict[str, Any] | None = None
     canvas_draft: dict[str, Any] | None = None

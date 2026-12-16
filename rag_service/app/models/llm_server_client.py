@@ -17,6 +17,7 @@ from app.services.memory_policy import (
     DEFAULT_THREAD_MEMORY_SETTINGS,
     normalize_thread_memory_settings,
 )
+from app.services.canvas_format_settings import default_canvas_format
 from app.services.embedding_model_catalog import embedding_configs_for_ids
 from runtime_protocol.llm_provider import llm_provider_configuration, openai_sdk_default_headers
 
@@ -198,6 +199,8 @@ def default_thread_settings():
         "tool_instructions": {},
         "custom_instructions": "",
         "hitl_web_approval": False,
+        "hitl_canvas_publish": False,
+        "canvas_format": default_canvas_format(),
         "use_reranker": False,
         "agent_workflow": {"workflow_id": default_agent_workflow_key()},
         "memory": dict(DEFAULT_THREAD_MEMORY_SETTINGS),

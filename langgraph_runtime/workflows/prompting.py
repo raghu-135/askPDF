@@ -14,7 +14,7 @@ from langgraph_runtime.workflows.enums import PromptProfile
 from langgraph_runtime.workflows.corrective_contracts import CORRECTIVE_WORKFLOW_ID, corrective_memory_recall_allowed
 from langgraph_runtime.workflows.evidence import corrective_evidence_context, corrective_evidence_packets
 from langgraph_runtime.workflows.planning import WORKER_NODE_ORDER
-from langgraph_runtime.agent.canvas_layout_skills import canvas_emit_enabled, canvas_layout_skills_section
+from langgraph_runtime.agent.canvas_v2_authoring import canvas_emit_enabled, canvas_v2_authoring_section
 from langgraph_runtime.workflows.canvas_citation_menu import canvas_prompt_sections
 from langgraph_runtime.prompts.loaders import get_browser_access_mandate, get_web_search_mandate, load_runtime_prompt
 from runtime_protocol.prompt_assembly import truncate_for_workflow
@@ -146,7 +146,7 @@ def _prompt_context(
         browser_access_mandate = "## Browser Workbench Mandate\n\n" + get_browser_access_mandate()
     layout_skills = ""
     if include_publish_canvas_tool:
-        layout_skills = canvas_layout_skills_section(state_or_settings.get("allowed_tool_ids"))
+        layout_skills = canvas_v2_authoring_section(state_or_settings.get("allowed_tool_ids"))
     canvas_context = canvas_prompt_sections(state_or_settings) if layout_skills else ""
     if not canvas_context:
         from langgraph_runtime.workflows.canvas_citation_menu import format_quoted_canvas_revision_section
@@ -161,7 +161,7 @@ def _prompt_context(
         ),
         "TOOL_REGISTRY_SECTION": tool_sections["TOOL_REGISTRY_SECTION"],
         "TOOL_PLAYBOOK_SECTION": tool_sections["TOOL_PLAYBOOK_SECTION"],
-        "CANVAS_LAYOUT_SKILLS_SECTION": layout_skills,
+        "CANVAS_V2_AUTHORING_SECTION": layout_skills,
         "CANVAS_PUBLISH_CONTEXT_SECTION": canvas_context,
         "WEB_SEARCH_MANDATE_SECTION": web_search_mandate,
         "BROWSER_ACCESS_MANDATE_SECTION": browser_access_mandate,

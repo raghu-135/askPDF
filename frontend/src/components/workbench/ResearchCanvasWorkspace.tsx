@@ -4,7 +4,8 @@ import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import { getThreadCanvas } from '../../lib/canvas-api';
 import type { DocumentCanvasCitationTarget } from '../../lib/canvas-spec';
 import { buildCanvasWorkspaceDeepLink } from '../../lib/workspace-deep-link.ts';
-import CanvasDocument from '../canvas/CanvasDocument';
+import CanvasSandboxFrame from '../canvas/CanvasSandboxFrame';
+import { isCanvasSpecV2 } from '../../lib/canvas-spec';
 import NestedInstanceTabs from './NestedInstanceTabs';
 import InstanceTabCloseLabel from './InstanceTabCloseLabel';
 import WorkspaceEmptyState from './WorkspaceEmptyState';
@@ -123,11 +124,32 @@ export default function ResearchCanvasWorkspace({
         {activeTab?.error ? (
           <Typography color="error" sx={{ p: 2 }}>{activeTab.error}</Typography>
         ) : activeTab?.record ? (
-          <CanvasDocument
-            spec={activeTab.record.spec}
-            createdAt={activeTab.record.created_at}
-            onOpenDocumentCitation={onOpenDocumentCitation}
-          />
+          activeTab.record.status === 'unsupported_canvas' ? (
+            <Typography color="text.secondary" sx={{ p: 2 }}>
+              This research canvas uses a legacy format that is no longer supported. Re-run the agent to publish a new MDX or TSX canvas.
+            </Typography>
+          ) : activeTab.record.status && activeTab.record.status !== 'ok' ? (
+            <Typography color="error" sx={{ p: 2 }}>
+              {activeTab.record.canvas_error?.message || 'This canvas could not be loaded.'}
+            </Typography>
+          ) : isCanvasSpecV2(activeTab.record.spec) ? (
+            <CanvasSandboxFrame
+              spec={activeTab.record.spec}
+              onCiteClick={(citeId) => {
+                const cite = activeTab.record?.spec && isCanvasSpecV2(activeTab.record.spec)
+                  ? activeTab.record.spec.citations?.find((item) => item.cite_id === citeId)
+                  : null;
+                if (cite?.kind === 'document' && cite.file_hash && onOpenDocumentCitation) {
+                  onOpenDocumentCitation({
+                    fileHash: cite.file_hash,
+                    sentenceId: cite.sentence_id ?? null,
+                  });
+                }
+              }}
+            />
+          ) : (
+            <Typography color="error" sx={{ p: 2 }}>Unsupported canvas payload.</Typography>
+          )
         ) : activeTab?.loading ? (
           <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}><CircularProgress size={24} /></Box>
         ) : (

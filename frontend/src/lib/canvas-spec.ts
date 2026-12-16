@@ -117,17 +117,45 @@ export type CanvasSpec = {
   sections: CanvasSection[];
 };
 
+export type CanvasAuthoringFormat = 'mdx' | 'tsx';
+
+export type CanvasCitationV2 = {
+  cite_id: string;
+  kind: CanvasCitationKind;
+  label: string;
+  file_hash?: string | null;
+  sentence_id?: number | null;
+  url?: string | null;
+  memory_id?: string | null;
+  message_id?: string | null;
+};
+
+export type CanvasSpecV2 = {
+  schema_version: 2;
+  format: CanvasAuthoringFormat;
+  title: string;
+  source: string;
+  compiled_script: string;
+  citations?: CanvasCitationV2[];
+};
+
 export type ThreadCanvasRecord = {
   id: string;
   requested_id?: string | null;
   thread_id: string;
   chat_turn_id?: string | null;
   title: string;
-  spec: CanvasSpec;
+  status?: 'ok' | 'invalid_canvas' | 'unsupported_canvas';
+  spec: CanvasSpec | CanvasSpecV2 | null;
+  canvas_error?: { code: string; message: string } | null;
   supersedes_id?: string | null;
   created_at: string;
   current: boolean;
 };
+
+export function isCanvasSpecV2(spec: CanvasSpec | CanvasSpecV2 | null | undefined): spec is CanvasSpecV2 {
+  return Boolean(spec && (spec as CanvasSpecV2).schema_version === 2);
+}
 
 export type CanvasRef = {
   id: string;
