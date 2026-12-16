@@ -12,24 +12,31 @@ export function loadJson(rel) {
   return JSON.parse(fs.readFileSync(path.join(SPIKE_ROOT, rel), 'utf8'));
 }
 
-export function stripFences(text) {
-  const trimmed = text.trim();
-  const m = trimmed.match(/^```(?:\w+)?\s*\n?([\s\S]*?)```$/);
-  return m ? m[1].trim() : trimmed;
-}
+export { stripFences } from './model-text.mjs';
 
 export function extractCitationIds(text) {
   const set = new Set();
+  if (!text) return [];
   let m;
-  const re = /(?:id|cite|src)=["'](src_[^"']+)["']/gi;
-  while ((m = re.exec(text))) set.add(m[1]);
-  const re2 = /<Cite\s+id=["'](src_[^"']+)["']/gi;
-  while ((m = re2.exec(text))) set.add(m[1]);
-  const re3 = /"cite(?:Id)?"\s*:\s*"(src_[^"]+)"/gi;
-  while ((m = re3.exec(text))) set.add(m[1]);
-  const re4 = /\[(src_[^\]]+)\]/g;
-  while ((m = re4.exec(text))) set.add(m[1]);
+  const patterns = [
+    /data-cite-id\s*=\s*["'](src_[^"']+)["']/gi,
+    /<Cite\s+id\s*=\s*["'](src_[^"']+)["']/gi,
+    /"cite(?:Id)?"\s*:\s*"(src_[^"]+)"/gi,
+    /\[(src_[^\]]+)\]/g,
+    /\bid\s*=\s*["'](src_[^"']+)["']/gi,
+  ];
+  for (const re of patterns) {
+    while ((m = re.exec(text))) set.add(m[1]);
+  }
   return [...set];
+}
+
+export function scoreCitationCoverage(requiredIds, citeIds) {
+  const required = [...new Set(requiredIds || [])];
+  const cites = [...new Set(citeIds || [])];
+  if (!required.length || !cites.length) return false;
+  if (!cites.every((id) => required.includes(id))) return false;
+  return required.every((id) => cites.includes(id));
 }
 
 function readProcEnviron(pid) {

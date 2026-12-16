@@ -7,14 +7,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FORMATS } from './format-lib/validators.mjs';
-import { renderCanvas } from './format-lib/render.mjs';
 import {
   loadJson,
   loadOpenRouterKey,
-  stripFences,
   SPIKE_ROOT,
-  extractCitationIds,
 } from './format-lib/shared.mjs';
+import { extractAssistantText, chatCompletionExtraBody } from './format-lib/model-text.mjs';
+import {
+  evaluatePhase,
+  normalizeModelSource,
+  substantiveSource,
+  strReplaceSpec,
+  resolveStrReplaceSource,
+  strReplaceExact,
+} from './format-lib/evaluate.mjs';
 import {
   formatSystemPrompt,
   buildUserPrompt,
@@ -127,7 +133,8 @@ async function chatCompletion(apiKey, model, messages) {
         model,
         messages,
         temperature: 0.2,
-        max_tokens: 2400,
+        max_tokens: 6000,
+        ...chatCompletionExtraBody(model),
       }),
     });
     stats.requests++;
@@ -163,7 +170,7 @@ async function chatCompletion(apiKey, model, messages) {
     if (stats.estimatedUsd > MAX_BUDGET_USD) {
       throw new Error(`budget cap $${MAX_BUDGET_USD} exceeded ($${stats.estimatedUsd.toFixed(4)})`);
     }
-    const content = data.choices?.[0]?.message?.content || '';
+    const content = extractAssistantText(data.choices?.[0]) || '';
     return { content, usage, model: data.model || model };
   }
   throw new Error(`rate limited out for ${model}`);
@@ -174,48 +181,6 @@ function chunksForTask(chunks, task) {
   return chunks.filter((c) => ids.has(c.id));
 }
 
-function strReplaceSpec(format, content) {
-  const titleNeedle =
-    format === 'tsx'
-      ? 'ResearchCanvas'
-      : format === 'html'
-        ? '<h1>'
-        : format === 'mdx'
-          ? '# '
-          : '# ';
-  if (content.includes('Comparison')) {
-    return {
-      find: 'Comparison',
-      replace: 'Comparative review',
-    };
-  }
-  if (content.includes('Research')) {
-    return { find: 'Research', replace: 'Deep-research' };
-  }
-  return { find: 'the ', replace: 'The ' };
-}
-
-function strReplaceExact(content, find, replace) {
-  const count = content.split(find).length - 1;
-  if (count !== 1) return { ok: false, content, reason: `find count ${count}` };
-  return { ok: true, content: content.replace(find, replace) };
-}
-
-async function evaluateCell(formatId, source, allowedIds, renderDir) {
-  fs.mkdirSync(renderDir, { recursive: true });
-  const fmt = FORMATS[formatId];
-  const validation = fmt.validate(source, { allowedCiteIds: allowedIds });
-  const rendered = validation.ok ? await renderCanvas(formatId, source, renderDir) : { html: '', error: 'skipped' };
-  const renderOk = Boolean(rendered.html) && !rendered.error;
-  if (rendered.html) {
-    fs.writeFileSync(path.join(renderDir, 'page.html'), rendered.html);
-  }
-  const cites = extractCitationIds(source);
-  const citeOk =
-    cites.length > 0 && cites.every((id) => allowedIds.includes(id));
-  return { validation, renderOk, renderError: rendered.error, renderedHtml: rendered.html, cites, citeOk };
-}
-
 async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
   const fmt = FORMATS[formatId];
   const taskChunks = chunksForTask(chunks, task);
@@ -223,7 +188,11 @@ async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
   const cellKey = `${modelSpec.id}__${formatId}__${task.id}__r${runIndex}`.replace(/\//g, '--');
   const workDir = path.join(SPIKE_ROOT, 'results/raw', cellKey);
   const summaryPath = path.join(workDir, 'summary.json');
-  if (fs.existsSync(summaryPath) && process.env.SPIKE_NO_RESUME !== '1') {
+  if (
+    fs.existsSync(summaryPath) &&
+    process.env.SPIKE_NO_RESUME !== '1' &&
+    process.env.SPIKE_RERUN_EMPTY !== '1'
+  ) {
     return JSON.parse(fs.readFileSync(summaryPath, 'utf8'));
   }
   fs.mkdirSync(workDir, { recursive: true });
@@ -247,34 +216,43 @@ async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
     } else throw e;
   }
   const genLatency = Date.now() - t0;
-  let source = stripFences(gen.content);
+  let source = normalizeModelSource(gen.content, formatId);
+  if (!substantiveSource(source, formatId)) {
+    const retryGen = await chatCompletion(apiKey, modelSpec.id, [
+      { role: 'system', content: system },
+      { role: 'user', content: `${user}\n\nReminder: output ONLY the canvas file body. No analysis or preamble.` },
+    ]);
+    gen.usage = retryGen.usage;
+    source = normalizeModelSource(retryGen.content, formatId);
+  }
+  if (!substantiveSource(source, formatId)) {
+    throw new Error('empty or non-canvas model output');
+  }
   fs.writeFileSync(path.join(workDir, 'generate.txt'), source);
 
-  let evalGen = await evaluateCell(formatId, source, allowedIds, path.join(workDir, 'render-gen'));
+  let evalGen = await evaluatePhase(formatId, source, allowedIds, path.join(workDir, 'render-gen'));
+  source = evalGen.source || source;
 
-  const spec = strReplaceSpec(formatId, source);
+  const spec = strReplaceSpec(source, task.title);
   const t1 = Date.now();
-  const strPrompt = buildStrReplaceFollowUp(source, spec);
-  let strOut;
-  try {
-    strOut = await chatCompletion(apiKey, modelSpec.id, [
-      { role: 'system', content: system },
-      { role: 'user', content: strPrompt },
-    ]);
-  } catch (e) {
-    strOut = { content: '' };
+  let strOut = { content: '' };
+  if (spec) {
+    const strPrompt = buildStrReplaceFollowUp(source, spec);
+    try {
+      strOut = await chatCompletion(apiKey, modelSpec.id, [
+        { role: 'system', content: system },
+        { role: 'user', content: strPrompt },
+      ]);
+    } catch {
+      strOut = { content: '' };
+    }
   }
   const strLatency = Date.now() - t1;
-  let strSource = stripFences(strOut.content || '');
-  let strApplied = strReplaceExact(source, spec.find, spec.replace);
-  if (!strApplied.ok && strSource) {
-    strApplied = { ok: true, content: strSource };
-  } else if (strApplied.ok) {
-    strSource = strApplied.content;
-  }
+  const strSource = resolveStrReplaceSource(source, spec, strOut.content || '', formatId);
+  const exactReplaceOk = spec ? strReplaceExact(source, spec.find, spec.replace).ok : false;
   fs.writeFileSync(path.join(workDir, 'str_replace.txt'), strSource);
   const evalStr = strSource
-    ? await evaluateCell(formatId, strSource, allowedIds, path.join(workDir, 'render-str'))
+    ? await evaluatePhase(formatId, strSource, allowedIds, path.join(workDir, 'render-str'))
     : null;
 
   const t2 = Date.now();
@@ -284,9 +262,9 @@ async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
     { role: 'user', content: rwPrompt },
   ]);
   const rwLatency = Date.now() - t2;
-  const rwSource = stripFences(rwOut.content);
+  const rwSource = normalizeModelSource(rwOut.content, formatId);
   fs.writeFileSync(path.join(workDir, 'rewrite.txt'), rwSource);
-  const evalRw = await evaluateCell(formatId, rwSource, allowedIds, path.join(workDir, 'render-rw'));
+  const evalRw = await evaluatePhase(formatId, rwSource, allowedIds, path.join(workDir, 'render-rw'));
 
   const row = {
     cellKey,
@@ -308,7 +286,8 @@ async function runCell(apiKey, modelSpec, task, formatId, chunks, runIndex) {
     },
     strReplace: {
       latencyMs: strLatency,
-      exactReplaceOk: strApplied.ok,
+      exactReplaceOk,
+      skipped: !spec,
       validatorPass: evalStr?.validation.ok ?? false,
       renderOk: evalStr?.renderOk ?? false,
     },
@@ -392,11 +371,24 @@ async function main() {
             break outer;
           }
           const cellKey = `${model.id}__${formatId}__${task.id}__r${runIndex}`.replace(/\//g, '--');
-          if (seen.has(cellKey)) continue;
+          const rerunEmpty = process.env.SPIKE_RERUN_EMPTY === '1';
+          const workDir = path.join(SPIKE_ROOT, 'results/raw', cellKey);
+          const genPath = path.join(workDir, 'generate.txt');
+          const needsEmptyRerun =
+            rerunEmpty &&
+            (!fs.existsSync(genPath) || fs.readFileSync(genPath, 'utf8').trim().length === 0);
+          if (seen.has(cellKey) && !needsEmptyRerun) continue;
+          if (needsEmptyRerun) {
+            const idx = results.findIndex((r) => r.cellKey === cellKey);
+            if (idx >= 0) results.splice(idx, 1);
+            seen.delete(cellKey);
+          }
           try {
             const row = await runCell(keyInfo.key, model, task, formatId, chunks, runIndex);
             if (row.cellKey) seen.add(row.cellKey);
-            results.push(row);
+            const existing = results.findIndex((r) => r.cellKey === row.cellKey);
+            if (existing >= 0) results[existing] = row;
+            else results.push(row);
             runMeta.stats = { ...stats };
             runMeta.results = results;
             flushResults(runMeta);

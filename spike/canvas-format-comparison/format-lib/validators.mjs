@@ -1,6 +1,8 @@
 /** @typedef {{ ok: boolean, errors: string[], citeIds: string[], warnings: string[] }} ValidationResult */
 
 import { extractCitationIds } from './shared.mjs';
+
+const MIN_BODY_CHARS = 80;
 import { transform } from 'sucrase';
 
 const FORBIDDEN_PATTERNS = [
@@ -59,11 +61,12 @@ export function validateTsx(source, opts) {
   const { cites, invalid } = checkCites(text, opts.allowedCiteIds);
   if (invalid.length) errors.push(`unknown cite ids: ${invalid.join(', ')}`);
   if (!cites.length) warnings.push('no citations detected');
+  if (text.length < MIN_BODY_CHARS) errors.push('canvas too short or empty');
   return { ok: errors.length === 0, errors, warnings, citeIds: cites };
 }
 
 const HTML_ALLOWED_TAGS =
-  /^(html|head|body|main|section|article|header|h1|h2|h3|h4|p|ul|ol|li|table|thead|tbody|tr|th|td|div|span|button|canvas|svg|g|rect|text|style|strong|em)$/i;
+  /^(html|head|body|main|section|article|header|footer|h1|h2|h3|h4|p|ul|ol|li|table|thead|tbody|tr|th|td|div|span|button|canvas|svg|g|rect|text|style|strong|em|meta|title|link|script)$/i;
 
 /**
  * @param {string} html
@@ -92,6 +95,7 @@ export function validateHtml(html, opts) {
   }
   const { cites, invalid } = checkCites(text, opts.allowedCiteIds);
   if (invalid.length) errors.push(`unknown cite ids: ${invalid.join(', ')}`);
+  if (text.length < MIN_BODY_CHARS) errors.push('canvas too short or empty');
   return { ok: errors.length === 0, errors, warnings, citeIds: cites };
 }
 
@@ -116,6 +120,7 @@ export function validateMdx(mdx, opts) {
   const { cites, invalid } = checkCites(text, opts.allowedCiteIds);
   if (invalid.length) errors.push(`unknown cite ids: ${invalid.join(', ')}`);
   if (!/#\s+/.test(text)) warnings.push('no markdown heading');
+  if (text.length < MIN_BODY_CHARS) errors.push('canvas too short or empty');
   return { ok: errors.length === 0, errors, warnings, citeIds: cites };
 }
 
@@ -149,6 +154,7 @@ export function validateMarkdownJson(md, opts) {
   const { cites, invalid } = checkCites(text, opts.allowedCiteIds);
   if (invalid.length) errors.push(`unknown cite ids: ${invalid.join(', ')}`);
   if (!/\[src_/.test(text) && !cites.length) warnings.push('no bracket cite markers in prose');
+  if (text.length < MIN_BODY_CHARS) errors.push('canvas too short or empty');
   return { ok: errors.length === 0, errors, warnings, citeIds: cites };
 }
 

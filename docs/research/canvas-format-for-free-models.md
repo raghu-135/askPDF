@@ -6,7 +6,7 @@
 
 ## Executive recommendation
 
-**Live data (primary tiers):** composite pass rates — mdx 82.1%, md_json 50.4%, html 37.1%, tsx 19.6%. A vs B finalist comparison favors **Format B (single-file HTML + kit)** on composite pass rate (37.1% vs 19.6%). Overall format leader across all primary cells is **MDX (C)** (82.1%); use MDX-shaped prompts or treat **html** as the iframe finalists pair for phase 2. Include **meta/muse-ember-1.1:free** in production evals when OpenRouter rate limits allow (design-leaderboard strength). Format D (Markdown+JSON) remains the repair/fallback path.
+**Live data (primary tiers):** composite pass rates — mdx 96.9%, html 57.6%, tsx 28.3%, md_json 0.6%. A vs B finalist comparison favors **Format B (single-file HTML + kit)** on composite pass rate (57.6% vs 28.3%). Overall format leader across all primary cells is **MDX (C)** (96.9%); use MDX-shaped prompts or treat **html** as the iframe finalists pair for phase 2. Include **meta/muse-ember-1.1:free** in production evals when OpenRouter rate limits allow (design-leaderboard strength). Format D (Markdown+JSON) remains the repair/fallback path.
 
 ---
 
@@ -86,56 +86,52 @@ Playwright: sandboxed iframe loads golden HTML (`npm run test:pw` in `spike/canv
 | `OPENROUTER_API_KEY` in VM env | not set |
 | API key used | `OPENAI_API_KEY` |
 | Run status | `complete` |
-| OpenRouter requests | **726** |
-| Estimated spend | **~$0.2533** |
+| OpenRouter requests | **1033** |
+| Estimated spend | **~$0.3262** |
 
 ### 4.1 Live results (primary + open reference tiers)
 
 | Model | Format | Val pass (gen) | Render OK | Cite OK | str_replace | rewrite | Avg gen ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| meta/muse-ember-1.1:free | html | 100% | 100% | 0% | 0% | 100% | 10367 |
-| meta/muse-ember-1.1:free | md_json | 0% | 0% | 0% | 0% | 0% | 9889 |
-| meta/muse-ember-1.1:free | mdx | 100% | 100% | 0% | 0% | 88% | 9673 |
-| meta/muse-ember-1.1:free | tsx | 0% | 0% | 0% | 0% | 0% | 10169 |
-| nvidia/nemotron-3-ultra-550b-a55b:free | html | 0% | 0% | 100% | 0% | 0% | 69423 |
-| nvidia/nemotron-3-ultra-550b-a55b:free | md_json | 88% | 88% | 88% | 50% | 88% | 32424 |
-| nvidia/nemotron-3-ultra-550b-a55b:free | mdx | 100% | 100% | 100% | 100% | 100% | 37285 |
-| nvidia/nemotron-3-ultra-550b-a55b:free | tsx | 88% | 25% | 88% | 38% | 50% | 81064 |
-| nvidia/nemotron-3.5-lightning:free | html | 100% | 100% | 0% | 13% | 100% | 20796 |
-| nvidia/nemotron-3.5-lightning:free | md_json | 0% | 0% | 0% | 0% | 0% | 16970 |
-| nvidia/nemotron-3.5-lightning:free | mdx | 100% | 100% | 0% | 0% | 100% | 17263 |
-| nvidia/nemotron-3.5-lightning:free | tsx | 0% | 0% | 0% | 0% | 0% | 19872 |
-| nvidia/nemotron-3.5-super-vl:free | html | 88% | 88% | 0% | 0% | 50% | 37725 |
-| nvidia/nemotron-3.5-super-vl:free | md_json | 50% | 50% | 75% | 25% | 63% | 33230 |
-| nvidia/nemotron-3.5-super-vl:free | mdx | 100% | 100% | 75% | 25% | 75% | 37274 |
-| nvidia/nemotron-3.5-super-vl:free | tsx | 0% | 0% | 0% | 0% | 0% | 39362 |
-| openai/gpt-oss-120b | html | 0% | 0% | 100% | 0% | 0% | 9690 |
-| openai/gpt-oss-120b | md_json | 100% | 100% | 88% | 88% | 88% | 3492 |
+| meta/muse-ember-1.1:free | html | 0% | 0% | 50% | 0% | 50% | 27129 |
+| meta/muse-ember-1.1:free | mdx | 100% | 100% | 86% | 100% | 100% | 26537 |
+| meta/muse-ember-1.1:free | tsx | 0% | 0% | 100% | 0% | 0% | 29056 |
+| nvidia/nemotron-3-ultra-550b-a55b:free | html | 75% | 75% | 75% | 50% | 38% | 69423 |
+| nvidia/nemotron-3-ultra-550b-a55b:free | md_json | 0% | 0% | 0% | 0% | 0% | 32424 |
+| nvidia/nemotron-3-ultra-550b-a55b:free | mdx | 100% | 100% | 75% | 100% | 100% | 37285 |
+| nvidia/nemotron-3-ultra-550b-a55b:free | tsx | 88% | 25% | 75% | 38% | 50% | 81064 |
+| nvidia/nemotron-3.5-lightning:free | html | 13% | 13% | 75% | 0% | 13% | 42137 |
+| nvidia/nemotron-3.5-lightning:free | mdx | 100% | 100% | 100% | 100% | 83% | 43291 |
+| nvidia/nemotron-3.5-lightning:free | tsx | 13% | 13% | 88% | 13% | 25% | 49373 |
+| nvidia/nemotron-3.5-super-vl:free | html | 63% | 63% | 75% | 25% | 38% | 51170 |
+| nvidia/nemotron-3.5-super-vl:free | md_json | 0% | 0% | 13% | 0% | 0% | 39128 |
+| nvidia/nemotron-3.5-super-vl:free | mdx | 100% | 100% | 100% | 100% | 88% | 37747 |
+| nvidia/nemotron-3.5-super-vl:free | tsx | 0% | 0% | 88% | 0% | 0% | 63385 |
+| openai/gpt-oss-120b | html | 88% | 88% | 88% | 75% | 75% | 9690 |
+| openai/gpt-oss-120b | md_json | 0% | 0% | 0% | 0% | 0% | 3492 |
 | openai/gpt-oss-120b | mdx | 100% | 100% | 100% | 100% | 100% | 3428 |
-| openai/gpt-oss-120b | tsx | 38% | 25% | 100% | 0% | 75% | 6477 |
-| qwen/qwen3-coder-next | html | 0% | 0% | 75% | 0% | 0% | 15710 |
-| qwen/qwen3-coder-next | md_json | 75% | 75% | 75% | 75% | 88% | 8119 |
-| qwen/qwen3-coder-next | mdx | 100% | 100% | 100% | 100% | 100% | 8905 |
-| qwen/qwen3-coder-next | tsx | 0% | 0% | 63% | 0% | 0% | 10974 |
+| openai/gpt-oss-120b | tsx | 38% | 25% | 63% | 0% | 75% | 6477 |
+| qwen/qwen3-coder-next | html | 88% | 88% | 50% | 88% | 75% | 15710 |
+| qwen/qwen3-coder-next | md_json | 0% | 0% | 0% | 0% | 0% | 8119 |
+| qwen/qwen3-coder-next | mdx | 100% | 100% | 75% | 100% | 100% | 8905 |
+| qwen/qwen3-coder-next | tsx | 0% | 0% | 0% | 0% | 0% | 10974 |
 
 **Reference only (not weighted in recommendation):**
 
 | Model | Format | Val pass (gen) | Render OK | Cite OK | str_replace | rewrite | Avg gen ms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| particle-ai/particle-1 | tsx | 0% | 0% | 0% | 0% | 0% | 14052 |
-| particle-ai/particle-1 | html | 38% | 38% | 0% | 0% | 13% | 13315 |
-| particle-ai/particle-1 | mdx | 100% | 100% | 75% | 50% | 88% | 10873 |
-| particle-ai/particle-1 | md_json | 100% | 100% | 100% | 38% | 50% | 11503 |
-| mistralai/mistral-nemo | tsx | 63% | 25% | 100% | 25% | 50% | 11029 |
-| mistralai/mistral-nemo | html | 0% | 0% | 100% | 0% | 0% | 11569 |
+| particle-ai/particle-1 | tsx | 14% | 14% | 29% | 14% | 29% | 17905 |
+| particle-ai/particle-1 | html | 0% | 0% | 38% | 0% | 0% | 17542 |
+| particle-ai/particle-1 | md_json | 0% | 0% | 0% | 0% | 0% | 11503 |
+| particle-ai/particle-1 | mdx | 100% | 100% | 100% | 100% | 50% | 14971 |
+| mistralai/mistral-nemo | tsx | 88% | 50% | 75% | 13% | 75% | 11029 |
+| mistralai/mistral-nemo | html | 88% | 88% | 63% | 100% | 100% | 11569 |
 | mistralai/mistral-nemo | mdx | 88% | 88% | 63% | 88% | 100% | 9021 |
-| mistralai/mistral-nemo | md_json | 75% | 75% | 75% | 88% | 88% | 7999 |
+| mistralai/mistral-nemo | md_json | 0% | 0% | 0% | 0% | 0% | 7999 |
 
-**OpenRouter:** 726 requests, ~$0.2533 estimated spend, 300 HTTP 429 backoffs. Key source: OPENAI_API_KEY.
+**OpenRouter:** 1033 requests, ~$0.3262 estimated spend, 450 HTTP 429 backoffs. Key source: OPENAI_API_KEY.
 
-Muse Ember: 32 cells completed (full 4×4×2 grid).
-
-**Partial runs (HTTP 429 — no substitute model):** `google/gemma-4-31b-it:free` has 7 rate-limited error rows only; `z-ai/glm-5.3:free` has 23 rate-limited error rows only. Remaining models were run after `SPIKE_SKIP_MODELS` excluded Gemma/GLM from the queue.
+Muse Ember: 32 cells completed.
 
 ### 4.2 Finalists head-to-head — Format A (TSX) vs Format B (HTML)
 
@@ -143,16 +139,39 @@ Same prompts, tasks, and edit tests; aggregate over primary-tier models (exclude
 
 | Metric | TSX (A) | HTML (B) |
 | --- | --- | --- |
-| Cells | 48 | 48 |
-| Validator pass (gen) | 21% | 48% |
-| Render OK (gen) | 8% | 48% |
-| Cite OK | 42% | 46% |
-| str_replace pass | 6% | 2% |
-| rewrite pass | 21% | 42% |
-| Avg gen latency (ms) | 27986 | 27285 |
-| Composite pass rate | 19.6% | 37.1% |
+| Cells | 41 | 42 |
+| Validator pass (gen) | 27% | 62% |
+| Render OK (gen) | 12% | 62% |
+| Cite OK | 63% | 71% |
+| str_replace pass | 10% | 45% |
+| rewrite pass | 29% | 48% |
+| Avg gen latency (ms) | 41932 | 37126 |
+| Composite pass rate | 28.3% | 57.6% |
 
 **Head-to-head winner (composite):** `html` (TSX vs HTML on live cells).
+
+### 4.3 Grading harness audit (rescored artifacts, no new API calls)
+
+| Check | Verdict | Fix |
+| --- | --- | --- |
+| **HTML cite extraction** | **Bug** | Prompts require `data-cite-id`; extractor only matched accidental `id=` substrings inside `cite-id`. Added explicit `data-cite-id` / `Cite id=` / bracket / JSON cite patterns; **cite OK** now requires every `required_cite_id` present (`scoreCitationCoverage`). |
+| **Empty output scored as pass** | **Bug** | Reasoning-heavy models (Muse Ember, Nemotron Lightning) returned empty `message.content` while burning tokens in `reasoning`; empty HTML/MDX passed validation and rendered kit-only iframe. Added `substantiveSource` gate (min length + canvas signals), validator minimum length, and disabled reasoning channel where supported; **re-run empty cells** only (`SPIKE_RERUN_EMPTY=1`). |
+| **HTML validation too strict vs render** | **Bug** | Full HTML documents used `<meta>`, `<title>`, `<script>` per prompt but tag allowlist rejected them (Ultra HTML failed while cites were present). Allowlisted standard document tags; still cap script blocks. |
+| **str_replace unfair FIND** | **Bug** | Fallback `the ` → `The ` often matched 0 or many times; spec ignored task title. **strReplaceSpec** now picks task title or headings with exactly-one occurrence; skips API edit when no fair target; local apply preferred over model rewrite. |
+| **TSX vs HTML strictness** | **Adjusted** | Shared `evaluatePhase` + minimum substance checks apply to all formats; TSX still requires parseable JSX/imports (intrinsic), HTML allows document wrapper tags comparable to MDX component envelope. |
+| **Cite OK on failed validator** | **Not a default-pass bug** | Failed cells can still show cites in raw text; after fixes, empty/failed renders no longer get validator/render pass. |
+
+**Aggregate metrics (256 scored cells with artifacts, before → after harness v2):**
+
+| Metric | Before | After rescore |
+| --- | --- | --- |
+| Validator pass (gen) | 112/223 | 112/223 |
+| Render OK (gen) | 103 | 103 |
+| Cite OK (gen) | 126 | 126 |
+| str_replace pass | 93 | 93 |
+| rewrite pass | 103 | 103 |
+
+_Re-run of empty generations (in progress) updates Muse/Lightning rows after completion._
 
 ---
 

@@ -1,25 +1,25 @@
 {
   "tsx": {
     "format": "tsx",
-    "n": 48,
-    "validatorPass": 10,
-    "renderOk": 4,
-    "citeOk": 20,
-    "strReplace": 3,
-    "rewrite": 10,
-    "avgGenMs": 27986
+    "n": 41,
+    "validatorPass": 11,
+    "renderOk": 5,
+    "citeOk": 26,
+    "strReplace": 4,
+    "rewrite": 12,
+    "avgGenMs": 41932
   },
   "html": {
     "format": "html",
-    "n": 48,
-    "validatorPass": 23,
-    "renderOk": 23,
-    "citeOk": 22,
-    "strReplace": 1,
+    "n": 42,
+    "validatorPass": 26,
+    "renderOk": 26,
+    "citeOk": 30,
+    "strReplace": 19,
     "rewrite": 20,
-    "avgGenMs": 27285
+    "avgGenMs": 37126
   },
-  "tsxPassRate": 0.19583333333333333,
-  "htmlPassRate": 0.37083333333333335,
+  "tsxPassRate": 0.28292682926829266,
+  "htmlPassRate": 0.5761904761904761,
   "winner": "html"
 }

@@ -46,6 +46,7 @@ export function buildUserPrompt(task, chunks, formatId) {
     .map((c) => `### ${c.id} (${c.file} p.${c.page})\n${c.text}`)
     .join('\n\n');
   return `Task: ${task.title}
+Include this exact task title string somewhere visible in the canvas (heading or <title>): "${task.title}"
 ${task.instruction}
 
 Allowed citation ids (only these): ${task.required_cite_ids.join(', ')}
