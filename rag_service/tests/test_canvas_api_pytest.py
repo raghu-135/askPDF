@@ -17,25 +17,21 @@ class TestCanvasApi:
     @staticmethod
     def spec(title="Research canvas"):
         return {
-            "schema_version": 1,
+            "schema_version": 2,
+            "format": "mdx",
             "title": title,
-            "sections": [
+            "source": (
+                "# Findings\n\n"
+                "Summary with enough characters to satisfy canvas v2 validation gates in API tests. "
+                '<Cite id="src_doc1"/>'
+            ),
+            "citations": [
                 {
-                    "title": "Findings",
-                    "blocks": [
-                        {"type": "stat", "value": "2", "label": "Sources"},
-                        {
-                            "type": "sources",
-                            "citations": [
-                                {
-                                    "kind": "document",
-                                    "label": "Attached PDF",
-                                    "file_hash": "doc1",
-                                    "sentence_id": 4,
-                                }
-                            ],
-                        },
-                    ],
+                    "cite_id": "src_doc1",
+                    "kind": "document",
+                    "label": "Attached PDF",
+                    "file_hash": "d" * 32,
+                    "sentence_id": 4,
                 }
             ],
         }
@@ -70,7 +66,8 @@ class TestCanvasApi:
 
         fetched = await client.get(f"/api/threads/{thread_id}/canvases/{canvas_id}")
         assert fetched.status_code == 200
-        assert fetched.json()["spec"]["sections"][0]["blocks"][0]["type"] == "stat"
+        assert fetched.json()["spec"]["schema_version"] == 2
+        assert fetched.json()["spec"]["format"] == "mdx"
 
         async with connection_sqlmodel.async_session_maker() as session:
             artifact = (

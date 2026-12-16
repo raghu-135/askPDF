@@ -13,7 +13,7 @@ from app.services.content_store import get_content_store, thread_artifact_conten
 async def test_get_canvas_returns_typed_invalid_payload(async_api_client, sample_thread, test_session_maker):
     thread_id = sample_thread.id
     canvas_id = str(uuid.uuid4())
-    body = json.dumps({"schema_version": 99, "title": "Broken", "sections": []}).encode("utf-8")
+    body = json.dumps({"schema_version": 1, "title": "Legacy", "sections": []}).encode("utf-8")
     store = get_content_store()
     object_key = thread_artifact_content_key(thread_id, canvas_id)
     await store.put(object_key, body)

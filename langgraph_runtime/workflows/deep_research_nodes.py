@@ -1959,8 +1959,8 @@ Do not end the report with promises to continue extraction later; describe only 
         prompt += (
             "\n\n"
             + layout
-            + "\nCall publish_canvas with a draft (layout, title, summary, claims with source_ids from the Citation menu). "
-            "The draft is captured for publication after evidence review; do not write publish_canvas(...) in the chat summary text."
+            + "\nCall research_canvas with operation create (title, MDX/TSX source, <Cite id=\"…\"/> from the Citation menu). "
+            "The draft is captured for publication after evidence review; do not write research_canvas(...) in the chat summary text."
         )
     synthesis_error: Dict[str, Any] | None = None
     canvas_draft: dict[str, Any] | None = None

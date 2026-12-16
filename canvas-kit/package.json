@@ -1,0 +1,8 @@
+{
+  "name": "@askpdf/canvas-kit",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "sucrase": "^3.35.0"
+  }
+}

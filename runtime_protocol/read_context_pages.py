@@ -103,3 +103,50 @@ def page_coverage_gap_lines(coverage: Mapping[str, Any]) -> list[str]:
             "continue with read_context pages mode and the continuation cursor."
         )
     return lines
+
+
+def chunk_page_numbers(chunk: Any) -> list[int]:
+    """Inclusive page span for a manifest chunk row."""
+
+    start = int(getattr(chunk, "page_start", 0) or 0)
+    end = int(getattr(chunk, "page_end", 0) or start or 0)
+    if start <= 0:
+        return []
+    if end < start:
+        end = start
+    return list(range(start, min(end, start + 999) + 1))
+
+
+def dedupe_chunks_by_id(chunks: list[Any]) -> list[Any]:
+    seen: set[str] = set()
+    ordered: list[Any] = []
+    for chunk in chunks:
+        chunk_id = str(getattr(chunk, "chunk_id", "") or "")
+        if chunk_id and chunk_id in seen:
+            continue
+        if chunk_id:
+            seen.add(chunk_id)
+        ordered.append(chunk)
+    return ordered
+
+
+def printed_page_labels(pages: list[int], parsed: Mapping[str, Any] | None) -> dict[int, str]:
+    labels: dict[int, str] = {}
+    sentences = (parsed or {}).get("sentences") if isinstance(parsed, dict) else None
+    if not isinstance(sentences, list):
+        return labels
+    page_set = set(pages)
+    for item in sentences:
+        if not isinstance(item, dict):
+            continue
+        page = item.get("page") or item.get("page_number")
+        try:
+            page_no = int(page)
+        except (TypeError, ValueError):
+            continue
+        if page_no not in page_set:
+            continue
+        printed = item.get("printed_page") or item.get("printed_page_label") or item.get("page_label")
+        if printed is not None and str(printed).strip():
+            labels.setdefault(page_no, str(printed).strip())
+    return labels

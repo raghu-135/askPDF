@@ -18,6 +18,16 @@ def classify_canvas_parse_error(exc: Exception) -> Literal["invalid_canvas", "un
     return CANVAS_RESULT_INVALID
 
 
+def canvas_schema_version(raw: Any) -> int | None:
+    if not isinstance(raw, dict):
+        return None
+    version = raw.get("schema_version")
+    try:
+        return int(version)
+    except (TypeError, ValueError):
+        return None
+
+
 def load_canvas_spec_safe(
     raw: Any,
     parse_fn: CanvasParseFn,
@@ -37,3 +47,29 @@ def load_canvas_spec_safe(
     except Exception as exc:
         code = classify_canvas_parse_error(exc)
         return code, None, {"code": code, "message": str(exc)}
+
+
+def load_canvas_artifact_safe(
+    raw: Any,
+    *,
+    parse_v2_fn: CanvasParseFn,
+) -> tuple[Literal["ok", "invalid_canvas", "unsupported_canvas"], dict[str, Any] | None, dict[str, Any] | None]:
+    """Dispatch v2 parsing; v1 and unknown versions are unsupported (no legacy renderer)."""
+
+    version = canvas_schema_version(raw)
+    if version is None:
+        return CANVAS_RESULT_INVALID, None, {
+            "code": CANVAS_RESULT_INVALID,
+            "message": "Canvas payload must include schema_version",
+        }
+    if version < 2:
+        return CANVAS_RESULT_UNSUPPORTED, None, {
+            "code": CANVAS_RESULT_UNSUPPORTED,
+            "message": f"unsupported canvas schema_version {version}",
+        }
+    if version > 2:
+        return CANVAS_RESULT_UNSUPPORTED, None, {
+            "code": CANVAS_RESULT_UNSUPPORTED,
+            "message": f"unsupported canvas schema_version {version}",
+        }
+    return load_canvas_spec_safe(raw, parse_v2_fn)

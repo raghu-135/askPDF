@@ -278,6 +278,7 @@ export interface ThreadSettings {
   custom_instructions: string;
   hitl_web_approval: boolean;
   hitl_canvas_publish: boolean;
+  canvas_format: 'mdx' | 'tsx';
   use_reranker: boolean;
   agent_workflow?: {
     workflow_id: string;

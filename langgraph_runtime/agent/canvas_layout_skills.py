@@ -1,4 +1,4 @@
-"""Prompt-only canvas layout skills. Not separate runtimes."""
+"""Prompt-only canvas v2 authoring when research_canvas is admitted."""
 
 from __future__ import annotations
 
@@ -8,12 +8,7 @@ from langgraph_runtime.prompts.loaders import load_runtime_prompt
 from runtime_protocol.canvas_reference import extract_canvas_references
 
 
-CANVAS_LAYOUT_SKILL_IDS = (
-    "canvas_compare_papers",
-    "canvas_evidence_matrix",
-    "canvas_timeline",
-)
-CANVAS_PUBLISH_TOOL_IDS = frozenset({"research_canvas_publish", "publish_canvas"})
+CANVAS_PUBLISH_TOOL_IDS = frozenset({"research_canvas_publish"})
 
 
 def canvas_emit_enabled(allowed_tool_ids: Iterable[Any] | None) -> bool:
@@ -26,12 +21,10 @@ def canvas_emit_enabled(allowed_tool_ids: Iterable[Any] | None) -> bool:
 def canvas_layout_skills_section(allowed_tool_ids: Iterable[Any] | None) -> str:
     if not canvas_emit_enabled(allowed_tool_ids):
         return ""
-    return load_runtime_prompt("canvas_layout_skills.md").strip()
+    return load_runtime_prompt("canvas_v2_authoring.md").strip()
 
 
 def canvas_publish_synthesis_enabled(state: Mapping[str, Any]) -> bool:
-    """Bind publish_canvas at synthesis only when the objective asks for a canvas artifact."""
-
     if not canvas_emit_enabled(state.get("allowed_tool_ids")):
         return False
     orchestration = state.get("task_orchestration") if isinstance(state.get("task_orchestration"), Mapping) else {}
@@ -43,12 +36,5 @@ def canvas_publish_synthesis_enabled(state: Mapping[str, Any]) -> bool:
         return True
     if extract_canvas_references(text):
         return True
-    markers = (
-        "canvas",
-        "comparison",
-        "compare papers",
-        "timeline",
-        "evidence map",
-        "evidence matrix",
-    )
+    markers = ("canvas", "comparison", "compare papers", "timeline", "evidence map", "evidence matrix")
     return any(marker in text for marker in markers)

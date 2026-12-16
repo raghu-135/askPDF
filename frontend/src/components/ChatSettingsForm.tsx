@@ -25,6 +25,7 @@ export interface ChatSettingsFormProps {
   replansLimit: number | null;
   useReranker: boolean;
   hitlCanvasPublish: boolean;
+  canvasFormat: 'mdx' | 'tsx';
   useMemory: boolean;
   useThreadMemory: boolean;
   useProjectMemory: boolean;
@@ -45,6 +46,7 @@ export interface ChatSettingsFormProps {
   onReplansChange: (value: number) => void;
   onRerankerChange: (checked: boolean) => void;
   onHitlCanvasPublishChange: (checked: boolean) => void;
+  onCanvasFormatChange: (value: 'mdx' | 'tsx') => void;
   onMemoryChange: (checked: boolean) => void;
   onThreadMemoryChange: (checked: boolean) => void;
   onProjectMemoryChange: (checked: boolean) => void;
@@ -72,6 +74,7 @@ const ChatSettingsForm: React.FC<ChatSettingsFormProps> = ({
   replansLimit,
   useReranker,
   hitlCanvasPublish,
+  canvasFormat,
   useMemory,
   useThreadMemory,
   useProjectMemory,
@@ -91,6 +94,7 @@ const ChatSettingsForm: React.FC<ChatSettingsFormProps> = ({
   onReplansChange,
   onRerankerChange,
   onHitlCanvasPublishChange,
+  onCanvasFormatChange,
   onMemoryChange,
   onThreadMemoryChange,
   onProjectMemoryChange,
@@ -358,7 +362,23 @@ const ChatSettingsForm: React.FC<ChatSettingsFormProps> = ({
           }
         />
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 0.5, mt: 0.25 }}>
-          Pause the agent so you can approve or skip publish_canvas before it writes a durable research canvas.
+          Pause the agent so you can approve or skip research_canvas before it writes a durable research canvas.
+        </Typography>
+      </Box>
+      <Box>
+        <TextField
+          select
+          fullWidth
+          label="Canvas authoring format"
+          value={canvasFormat}
+          onChange={(e) => onCanvasFormatChange(e.target.value as 'mdx' | 'tsx')}
+          size="small"
+        >
+          <MenuItem value="mdx">MDX (recommended)</MenuItem>
+          <MenuItem value="tsx">TSX</MenuItem>
+        </TextField>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          Controls how the agent authors research canvases for this thread.
         </Typography>
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>

@@ -202,23 +202,20 @@ class _TimelineArguments(_QueryArguments):
     max_results: int = Field(default=10, ge=1, le=30)
 
 
-class _CanvasDraftClaimArguments(BaseModel):
+class _ResearchCanvasArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1, max_length=600)
-    source_ids: list[str] = Field(min_length=1, max_length=8)
-    time: str | None = Field(default=None, max_length=80)
-    tone: str | None = None
-    group: str | None = Field(default=None, max_length=120)
-
-
-class _PublishCanvasArguments(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    layout: str = Field(description="compare, matrix, or timeline")
-    title: str = Field(min_length=1, max_length=160, description=CANVAS_PUBLISH_DRAFT_HINT)
-    summary: str | None = Field(default=None, max_length=400)
-    claims: list[_CanvasDraftClaimArguments] = Field(min_length=1, max_length=30)
+    operation: str = Field(default="create")
+    title: str | None = Field(default=None, max_length=160)
+    format: str | None = Field(default=None, pattern="^(mdx|tsx)$")
+    source: str | None = None
+    canvas_id: str | None = None
+    old_string: str | None = None
+    new_string: str | None = None
+    allowed_cite_ids: list[str] = Field(default_factory=list, max_length=200)
+    citation_catalog: dict[str, dict[str, Any]] = Field(default_factory=dict)
     supersedes_id: str | None = None
     idempotency_key: str | None = None
+    version: int | None = Field(default=None, ge=1)
 
 
 _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
@@ -229,7 +226,7 @@ _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
     "search_durable_memory": _SearchArguments,
     "search_thread_events": _TimelineArguments,
     "search_web": _QueryArguments,
-    "publish_canvas": _PublishCanvasArguments,
+    "research_canvas": _ResearchCanvasArguments,
     "wikipedia": _QueryArguments,
     "wikidata": _QueryArguments,
     "arxiv": _QueryArguments,

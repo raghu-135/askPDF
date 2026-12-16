@@ -90,7 +90,7 @@ def test_canvas_layout_skills_gate_on_publish_admission():
     assert "canvas_compare_papers" not in off
     assert "canvas_evidence_matrix" not in off
     assert "canvas_timeline" not in off
-    assert "publish_canvas" not in off
+    assert "research_canvas" not in off
 
     on_router = build_router_prompt(
         {
@@ -101,7 +101,7 @@ def test_canvas_layout_skills_gate_on_publish_admission():
         }
     )
     assert "canvas_compare_papers" not in on_router
-    assert "publish_canvas" not in on_router
+    assert "research_canvas" not in on_router
 
     on_answer = build_final_answer_messages(
         {
@@ -116,7 +116,7 @@ def test_canvas_layout_skills_gate_on_publish_admission():
     assert "canvas_compare_papers" in combined
     assert "canvas_evidence_matrix" in combined
     assert "canvas_timeline" in combined
-    assert "publish_canvas" in combined
+    assert "research_canvas" in combined
 
 
 def test_runtime_graph_prompt_builders_include_datetime_context():

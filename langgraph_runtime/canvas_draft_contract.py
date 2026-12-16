@@ -1,9 +1,11 @@
-"""Agent-facing publish_canvas draft shape (no rag_service import)."""
+"""Agent-facing research_canvas create shape (no rag_service import)."""
 
-CANVAS_PUBLISH_DRAFT_HINT = (
-    "publish_canvas draft: layout compare|matrix|timeline, title, optional summary, "
-    "claims[{text, source_ids[], optional time (timeline), tone supported|contradicted|partial|absent, "
-    "optional group (source column name)}]. "
-    "Copy source_id values exactly from the Citation menu in the prompt. "
+RESEARCH_CANVAS_CREATE_HINT = (
+    "research_canvas create: title, source (MDX or TSX per thread canvas_format), "
+    "optional format override, allowed_cite_ids and citation_catalog for <Cite id=\"src_…\"/>. "
+    "Copy cite ids exactly from the Citation menu. "
     "Optional supersedes_id only when superseding a canvas id from Current canvases on this thread."
 )
+
+# Legacy name used by tests importing CANVAS_PUBLISH_DRAFT_HINT
+CANVAS_PUBLISH_DRAFT_HINT = RESEARCH_CANVAS_CREATE_HINT

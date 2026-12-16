@@ -22,6 +22,11 @@ from app.tools.contracts import InspectDocumentRequest, ReadContextRequest, Sear
 from app.tools.context import ToolInvocationContext
 from app.tools.services import DefaultToolServices, get_tool_services
 from app.services.embedding_tokenizer import EmbeddingTokenizerUnavailableError, resolve_embedding_tokenizer
+from runtime_protocol.read_context_pages import (
+    chunk_page_numbers,
+    dedupe_chunks_by_id,
+    printed_page_labels,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -613,29 +618,6 @@ async def inspect_document(request: InspectDocumentRequest, context: ToolInvocat
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=f"Error inspecting document: {exc}")
 
 
-def _chunk_page_numbers(chunk: Any) -> list[int]:
-    start = int(getattr(chunk, "page_start", 0) or 0)
-    end = int(getattr(chunk, "page_end", 0) or start or 0)
-    if start <= 0:
-        return []
-    if end < start:
-        end = start
-    return list(range(start, min(end, start + 999) + 1))
-
-
-def _dedupe_chunks_by_id(chunks: list[Any]) -> list[Any]:
-    seen: set[str] = set()
-    ordered: list[Any] = []
-    for chunk in chunks:
-        chunk_id = str(getattr(chunk, "chunk_id", "") or "")
-        if chunk_id and chunk_id in seen:
-            continue
-        if chunk_id:
-            seen.add(chunk_id)
-        ordered.append(chunk)
-    return ordered
-
-
 async def _read_context_for_pages(
     request: ReadContextRequest,
     context: ToolInvocationContext,
@@ -700,24 +682,24 @@ async def _read_context_for_pages(
         context.embedding_model,
         manifest_id=str(manifest.manifest_id),
     )
-    overlapping = _dedupe_chunks_by_id(
+    overlapping = dedupe_chunks_by_id(
         sorted(
             [
                 item
                 for item in chunks
-                if page_set.intersection(_chunk_page_numbers(item))
+                if page_set.intersection(chunk_page_numbers(item))
             ],
             key=lambda item: int(item.chunk_order or 0),
         )
     )
     parsed = await get_file_parsed_sentences(document_id)
-    printed = _printed_page_labels(requested_pages, parsed)
+    printed = printed_page_labels(requested_pages, parsed)
     pages_with_text = sorted(
         {
             page
             for page in requested_pages
             for chunk in overlapping
-            if page in _chunk_page_numbers(chunk) and str(chunk.body_text or "").strip()
+            if page in chunk_page_numbers(chunk) and str(chunk.body_text or "").strip()
         }
     )
     pages_missing = [page for page in requested_pages if page not in pages_with_text]
@@ -726,7 +708,7 @@ async def _read_context_for_pages(
     for page in requested_pages:
         parts: list[str] = []
         for chunk in overlapping:
-            if page not in _chunk_page_numbers(chunk):
+            if page not in chunk_page_numbers(chunk):
                 continue
             body = str(chunk.body_text or "").strip()
             if body:
@@ -752,7 +734,7 @@ async def _read_context_for_pages(
         body_text = page_bodies.get(page)
         if not body_text:
             continue
-        matching = [chunk for chunk in overlapping if page in _chunk_page_numbers(chunk)]
+        matching = [chunk for chunk in overlapping if page in chunk_page_numbers(chunk)]
         anchor = matching[0] if matching else None
         splits = counter.split(body_text, token_budget)
         if splits:
@@ -817,7 +799,7 @@ async def _read_context_for_pages(
     pages_partial: list[int] = []
     if truncated:
         for page in pages_with_text:
-            page_chunks = [item for item in overlapping if page in _chunk_page_numbers(item)]
+            page_chunks = [item for item in overlapping if page in chunk_page_numbers(item)]
             included = {str(item.chunk_id) for item in page_chunks if str(item.chunk_id) in seen_chunk_ids}
             if page in pages_touched and len(included) < len({str(item.chunk_id) for item in page_chunks}):
                 pages_partial.append(page)
@@ -881,28 +863,6 @@ async def _read_context_for_pages(
         artifacts=artifacts,
         warnings=warnings,
     )
-
-
-def _printed_page_labels(pages: list[int], parsed: dict[str, Any] | None) -> dict[int, str]:
-    labels: dict[int, str] = {}
-    sentences = (parsed or {}).get("sentences") if isinstance(parsed, dict) else None
-    if not isinstance(sentences, list):
-        return labels
-    page_set = set(pages)
-    for item in sentences:
-        if not isinstance(item, dict):
-            continue
-        page = item.get("page") or item.get("page_number")
-        try:
-            page_no = int(page)
-        except (TypeError, ValueError):
-            continue
-        if page_no not in page_set:
-            continue
-        printed = item.get("printed_page") or item.get("printed_page_label") or item.get("page_label")
-        if printed is not None and str(printed).strip():
-            labels.setdefault(page_no, str(printed).strip())
-    return labels
 
 
 async def read_context(request: ReadContextRequest, context: ToolInvocationContext, *, services: DefaultToolServices | None = None):

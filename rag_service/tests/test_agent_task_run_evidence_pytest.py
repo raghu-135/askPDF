@@ -85,7 +85,7 @@ def _run_with_tool_events(tool_events: list[dict]) -> SimpleNamespace:
     ("tool_name", "result_count"),
     [
         ("get_thread_shape", 1),
-        ("publish_canvas", 1),
+        ("research_canvas", 1),
         ("search_knowledge", 0),
     ],
 )

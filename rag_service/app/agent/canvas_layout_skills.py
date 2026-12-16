@@ -1,4 +1,4 @@
-"""Prompt-only canvas layout skills. Not separate runtimes."""
+"""Prompt-only canvas v2 authoring hints when research_canvas is admitted."""
 
 from __future__ import annotations
 
@@ -7,12 +7,7 @@ from typing import Any, Iterable, Mapping
 from app.prompts.loaders import load_prompt
 
 
-CANVAS_LAYOUT_SKILL_IDS = (
-    "canvas_compare_papers",
-    "canvas_evidence_matrix",
-    "canvas_timeline",
-)
-CANVAS_PUBLISH_TOOL_IDS = frozenset({"research_canvas_publish", "publish_canvas"})
+CANVAS_PUBLISH_TOOL_IDS = frozenset({"research_canvas_publish"})
 
 
 def canvas_emit_enabled(allowed_tool_ids: Iterable[Any] | None) -> bool:
@@ -22,31 +17,22 @@ def canvas_emit_enabled(allowed_tool_ids: Iterable[Any] | None) -> bool:
     return bool(allowed & CANVAS_PUBLISH_TOOL_IDS)
 
 
-def canvas_layout_skills_markdown() -> str:
-    return load_prompt("product_orchestration/canvas_layout_skills.md").strip()
+def canvas_v2_authoring_markdown() -> str:
+    return load_prompt("product_orchestration/canvas_v2_authoring.md").strip()
 
 
 def canvas_layout_skills_section(allowed_tool_ids: Iterable[Any] | None) -> str:
     if not canvas_emit_enabled(allowed_tool_ids):
         return ""
-    return canvas_layout_skills_markdown()
+    return canvas_v2_authoring_markdown()
 
 
 def apply_canvas_layout_skills(config: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Attach layout skill ids and prompt text only when publish_canvas is admitted."""
-
     updated = dict(config or {})
-    allowed = updated.get("allowed_tool_ids")
-    skills = [str(item) for item in (updated.get("skills") or []) if str(item).strip()]
-    if not canvas_emit_enabled(allowed):
-        updated["skills"] = [item for item in skills if item not in CANVAS_LAYOUT_SKILL_IDS]
+    if not canvas_emit_enabled(updated.get("allowed_tool_ids")):
         return updated
-    for skill_id in CANVAS_LAYOUT_SKILL_IDS:
-        if skill_id not in skills:
-            skills.append(skill_id)
-    updated["skills"] = skills
     prompt = str(updated.get("system_prompt") or "").strip()
-    body = canvas_layout_skills_markdown()
+    body = canvas_v2_authoring_markdown()
     if body and body not in prompt:
         updated["system_prompt"] = f"{prompt}\n\n{body}".strip() if prompt else body
     return updated

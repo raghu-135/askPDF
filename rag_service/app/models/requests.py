@@ -418,6 +418,7 @@ class ThreadSettingsResponse(BaseModel):
     )
     hitl_web_approval: bool = False
     hitl_canvas_publish: bool = False
+    canvas_format: str = "mdx"
     use_reranker: bool = False
     agent_workflow: Dict[str, str] = Field(default_factory=lambda: {"workflow_id": default_agent_workflow_key()})
     agent_workflow_validation: Optional[Dict[str, Any]] = None
@@ -439,6 +440,7 @@ class ThreadSettingsUpdateRequest(BaseModel):
     )
     hitl_web_approval: Optional[bool] = None
     hitl_canvas_publish: Optional[bool] = None
+    canvas_format: Optional[str] = None
     use_reranker: Optional[bool] = None
     agent_workflow: Optional[Dict[str, str]] = None
     memory: Optional[ThreadMemorySettings] = None
@@ -466,6 +468,7 @@ class PromptDefaults(BaseModel):
     custom_instructions: str
     hitl_web_approval: bool = False
     hitl_canvas_publish: bool = False
+    canvas_format: str = "mdx"
     use_reranker: bool = False
 
 

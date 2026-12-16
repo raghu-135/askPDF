@@ -120,23 +120,23 @@ def test_tool_call_validation_enforces_allowed_caller_nodes():
     validate_tool_call_allowed("search_web", "web_worker")
     validate_tool_call_allowed("search_web", "context_loader")
     validate_tool_call_allowed("search_knowledge", "deep_research_subagent")
-    validate_tool_call_allowed("publish_canvas", "synthesizer")
-    validate_tool_call_allowed("publish_canvas", "direct_answer")
-    validate_tool_call_allowed("publish_canvas", "answer_reviser")
-    validate_tool_call_allowed("publish_canvas", "deep_task_synthesizer")
-    validate_tool_call_allowed("publish_canvas", "finalizer")
+    validate_tool_call_allowed("research_canvas", "synthesizer")
+    validate_tool_call_allowed("research_canvas", "direct_answer")
+    validate_tool_call_allowed("research_canvas", "answer_reviser")
+    validate_tool_call_allowed("research_canvas", "deep_task_synthesizer")
+    validate_tool_call_allowed("research_canvas", "finalizer")
 
     try:
-        validate_tool_call_allowed("publish_canvas", "retrieval_worker")
+        validate_tool_call_allowed("research_canvas", "retrieval_worker")
     except ValueError as exc:
-        assert "publish_canvas is not allowed from caller node retrieval_worker" in str(exc)
+        assert "research_canvas is not allowed from caller node retrieval_worker" in str(exc)
     else:
         raise AssertionError("Expected disallowed caller node to raise")
 
     try:
-        validate_tool_call_allowed("publish_canvas", "deep_research_subagent")
+        validate_tool_call_allowed("research_canvas", "deep_research_subagent")
     except ValueError as exc:
-        assert "publish_canvas is not allowed from caller node deep_research_subagent" in str(exc)
+        assert "research_canvas is not allowed from caller node deep_research_subagent" in str(exc)
     else:
         raise AssertionError("Expected disallowed caller node to raise")
 

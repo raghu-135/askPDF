@@ -16,7 +16,7 @@ test('toolApprovalSummaryLine uses catalog display name and query', () => {
 });
 
 test('toolApprovalDisplayName falls back to humanized tool id', () => {
-  assert.equal(toolApprovalDisplayName('publish_canvas', {}), 'Publish Canvas');
+  assert.equal(toolApprovalDisplayName('research_canvas', {}), 'Publish Canvas');
 });
 
 test('toolApprovalTitle uses catalog wording for web search', () => {

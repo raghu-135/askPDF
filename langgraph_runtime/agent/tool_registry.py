@@ -666,18 +666,17 @@ TOOL_FRIENDLY_CONFIG = {
     },
     TOOL_NAME_PUBLISH_CANVAS: {
         "id": TOOL_RESEARCH_CANVAS_PUBLISH,
-        "display_name": "Publish Canvas",
-        "description": "Publish a durable research canvas draft for this thread; the server compiles it to canvas_spec_v1.",
+        "display_name": "Research Canvas",
+        "description": "Create or update a sandboxed MDX/TSX research canvas (schema v2) on this thread.",
         "default_prompt": (
-            "Call publish_canvas when a structured comparison, timeline, or evidence map would help more than prose. "
-            "Pass layout compare|matrix|timeline, title, and claims with source_ids from the Citation menu. "
-            "Map canvas_compare_papers to compare, canvas_evidence_matrix to matrix, canvas_timeline to timeline. "
-            "After a successful publish, mention the canvas title in the answer."
+            "Use research_canvas to author durable canvases in the thread canvas_format (mdx or tsx). "
+            "Operations: create (title + source), rewrite (canvas_id + source), str_replace (exact-once edit), view. "
+            "Include <Cite id=\"src_…\"/> for every citation; only use cite ids from allowed_cite_ids / citation_catalog. "
+            "After a successful create, mention the canvas title in the answer."
         ),
         "mcp_server": "first_party_context",
-        "mcp_tool": "publish_canvas",
         "mcp_enabled": True,
-        "contract_version": "1",
+        "contract_version": "2",
     },
     TOOL_NAME_ASK_FOR_CLARIFICATION: {
         "id": TOOL_CLARIFY_INTENT,

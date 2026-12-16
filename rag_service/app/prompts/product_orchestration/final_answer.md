@@ -41,7 +41,7 @@ Never fabricate citations.
 
 {CANVAS_LAYOUT_SKILLS_SECTION}
 
-When the canvas layout skills section is present, call the `publish_canvas` tool with a `canvas_spec_v1` spec. Do not write a `publish_canvas(...)` call in the answer.
+When the research canvas authoring section is present, call the `research_canvas` tool (MDX/TSX per thread format). Do not write a `research_canvas(...)` call in the answer.
 
 ### Documents
 

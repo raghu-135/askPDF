@@ -42,7 +42,7 @@ def test_provider_compatible_function_tools_sanitizes_parameters():
         {
             "type": "function",
             "function": {
-                "name": "publish_canvas",
+                "name": "research_canvas",
                 "parameters": {
                     "$defs": {"Node": {"type": "object"}},
                     "properties": {"node": {"$ref": "#/$defs/Node"}},

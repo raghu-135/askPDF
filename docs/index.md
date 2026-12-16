@@ -11,7 +11,8 @@ This directory contains the canonical human-facing documentation for askPDF.
 ## Product and API
 
 - [API overview](api.md): endpoint groups and request-flow behavior
-- [Research canvases](research-canvases.md): chat-native `canvas_spec_v1` documents, persistence, and agent emit
+- [Deep Research canvas v2](deep-research-canvas-v2.md): MDX/TSX authoring, sandboxed iframe, `research_canvas` tool
+- [Research canvases](research-canvases.md): legacy v1 `canvas_spec_v1` (unsupported in UI after phase 2)
 - [Data model](data-model.md): PostgreSQL, Weaviate, files, runs, tasks, and memory
 - [Security and tool approval](security/tool-approval.md): authentication boundaries and human-gated tools
 

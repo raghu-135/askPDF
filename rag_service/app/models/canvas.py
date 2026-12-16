@@ -251,7 +251,7 @@ class CanvasSpec(CanvasModel):
 
 
 class CanvasCreateRequest(CanvasModel):
-    spec: CanvasSpec
+    spec: CanvasSpec | Any  # CanvasSpec v1 or CanvasSpecV2; v1 rejected at persist for new writes
     chat_turn_id: Optional[str] = Field(default=None, max_length=64)
     supersedes_id: Optional[str] = Field(default=None, max_length=64)
     idempotency_key: Optional[str] = Field(default=None, min_length=8, max_length=128)

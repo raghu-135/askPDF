@@ -120,8 +120,9 @@ def invocation_policies(
         if name in TOOL_CONTRACT_METADATA:
             if browser_mode is ApprovalMode.DENY or name not in rules:
                 rules[name] = ToolApprovalPolicy(browser_mode, scope).to_dict()
-    if config.get("hitl_canvas_publish") and "publish_canvas" not in rules:
-        rules["publish_canvas"] = ToolApprovalPolicy(ApprovalMode.ASK, scope).to_dict()
+    if config.get("hitl_canvas_publish"):
+        if "research_canvas" not in rules:
+            rules["research_canvas"] = ToolApprovalPolicy(ApprovalMode.ASK, scope).to_dict()
     return rules
 
 
