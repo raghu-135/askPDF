@@ -130,8 +130,8 @@ async def test_hermes_resolution_inherits_thread_model_through_deployment_provid
     assert "# askPDF Deep Research Policy (v1)" in resolved["config"]["system_prompt"]
     assert "Hermes MCP execution protocol" in resolved["config"]["system_prompt"]
     assert resolved["config"]["research_policy_id"] == "deep_research_v1"
-    assert "Research canvas (MDX/TSX)" in resolved["config"]["system_prompt"]
     assert "research_canvas" in resolved["config"]["system_prompt"]
+    assert "canvas_format (mdx or tsx)" in resolved["config"]["system_prompt"]
     assert resolved["config"]["skills"] == []
     assert resolved["managed_profile"]["skills"]["enabled"] == []
 

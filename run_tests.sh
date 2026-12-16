@@ -58,6 +58,11 @@ COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.integration.yml)
 if [ "${ASKPDF_USE_CLOUD_AGENT_OVERRIDE:-}" = "1" ] && [ -f docker-compose.cloud-agent.override.yml ]; then
     COMPOSE_FILES+=(-f docker-compose.cloud-agent.override.yml)
 fi
+# Prebuilt local test-runner images bake dependencies but not the working tree; bind-mount
+# app/tests when we skip the test-runner rebuild (common on Cloud Agent VMs).
+if [ "${ASKPDF_SKIP_TEST_RUNNER_BUILD:-}" = "1" ] && [ -f docker-compose.test-runner-image.override.yml ]; then
+    COMPOSE_FILES+=(-f docker-compose.test-runner-image.override.yml)
+fi
 TEST_COMPOSE_PROFILES="${ASKPDF_TEST_COMPOSE_PROFILES:-test}"
 COMPOSE_ARGS=(-p "$TEST_PROJECT_NAME" "${COMPOSE_FILES[@]}")
 EXTERNAL_RUNTIME_PROJECT_NAME="${ASKPDF_RUNTIME_TEST_PROJECT_NAME:-${ASKPDF_EXTERNAL_RUNTIME_PROJECT_NAME:-askpdf-runtime-integration-test-$$}}"
