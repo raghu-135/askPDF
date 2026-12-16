@@ -24,7 +24,7 @@ from app.models.canvas import (
     parse_canvas_spec,
     resolve_quote_blocks,
 )
-from app.models.canvas_v2 import CANVAS_V2_SPEC_VERSION, CanvasSpecV2, parse_canvas_v2_spec
+from app.models.canvas_v2 import CANVAS_V2_SPEC_VERSION, CanvasSpecV2, enrich_canvas_v2_spec_raw, parse_canvas_v2_spec
 from app.services.content_store import get_content_store, thread_artifact_content_key
 from app.services.task_artifact_service import MAX_SINGLE_ARTIFACT_BYTES
 from app.time_utils import iso_utc_z
@@ -443,7 +443,7 @@ def validate_canvas_payload(payload: Any) -> CanvasCreateRequest:
         if isinstance(spec_raw, dict):
             version = int(spec_raw.get("schema_version") or 0)
             if version == CANVAS_V2_SPEC_VERSION:
-                spec: Any = parse_canvas_v2_spec(spec_raw)
+                spec: Any = parse_canvas_v2_spec(enrich_canvas_v2_spec_raw(spec_raw))
             elif version == 1:
                 raise CanvasValidationError(
                     "canvas_spec_v1 is no longer supported; use research_canvas with MDX or TSX"

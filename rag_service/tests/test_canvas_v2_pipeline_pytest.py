@@ -43,6 +43,7 @@ async def test_pipeline_accepts_valid_mdx_without_repair():
     )
     assert result.spec is not None
     assert result.spec.format == "mdx"
+    assert result.spec.compiled_script
 
 
 @pytest.mark.asyncio

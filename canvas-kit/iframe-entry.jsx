@@ -1,8 +1,13 @@
 import React, { Component } from 'react';
 import { createRoot } from 'react-dom/client';
-import { compileCanvasComponent } from './compile-browser.mjs';
+import * as jsxRuntime from 'react/jsx-runtime';
+import { ASKPDF_CANVAS_KIT } from './kit.jsx';
 
 const ERROR_TYPE = 'askpdf-canvas-error';
+
+window.__ASKPDF_REACT__ = React;
+window.__ASKPDF_JSX__ = jsxRuntime;
+window.__ASKPDF_KIT__ = ASKPDF_CANVAS_KIT;
 
 function emit(msg) {
   try {
@@ -38,33 +43,21 @@ class CanvasErrorBoundary extends Component {
   }
 }
 
-function Fatal({ message }) {
-  return (
-    <div role="alert" className="askpdf-canvas-fatal">
-      {message}
-    </div>
+let root;
+
+function renderComponent(CanvasComponent) {
+  const rootEl = document.getElementById('root');
+  if (!rootEl) throw new Error('missing #root');
+  if (!root) root = createRoot(rootEl);
+  if (typeof CanvasComponent !== 'function') {
+    throw new Error('canvas component is invalid');
+  }
+  root.render(
+    React.createElement(CanvasErrorBoundary, null, React.createElement(CanvasComponent)),
   );
 }
 
-function mount(payload) {
-  const rootEl = document.getElementById('root');
-  if (!rootEl) throw new Error('missing #root');
-  const root = createRoot(rootEl);
-  let element;
-  try {
-    const format = payload?.format;
-    const source = payload?.source;
-    if (!format || !source) throw new Error('missing canvas payload');
-    const Component = compileCanvasComponent(format, source);
-    element = React.createElement(Component);
-  } catch (err) {
-    element = React.createElement(Fatal, { message: err.message || String(err) });
-    emit({ type: ERROR_TYPE, message: err.message || String(err) });
-  }
-  root.render(React.createElement(CanvasErrorBoundary, null, element));
-}
-
-window.__ASKPDF_CANVAS__ = { mount };
+window.__ASKPDF_CANVAS__ = { renderComponent };
 
 window.addEventListener('error', (ev) => {
   emit({ type: ERROR_TYPE, message: ev.message || 'unknown error' });

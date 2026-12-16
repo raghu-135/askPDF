@@ -9,6 +9,7 @@ CanvasAuthoringFormat = Literal["mdx", "tsx"]
 
 MAX_CANVAS_V2_TITLE_CHARS = 160
 MAX_CANVAS_V2_SOURCE_CHARS = 500_000
+MAX_CANVAS_V2_COMPILED_SCRIPT_CHARS = 2_000_000
 
 
 class CanvasCitationV2(BaseModel):
@@ -31,6 +32,7 @@ class CanvasSpecV2(BaseModel):
     format: CanvasAuthoringFormat
     title: str = Field(min_length=1, max_length=MAX_CANVAS_V2_TITLE_CHARS)
     source: str = Field(min_length=1, max_length=MAX_CANVAS_V2_SOURCE_CHARS)
+    compiled_script: str = Field(min_length=1, max_length=MAX_CANVAS_V2_COMPILED_SCRIPT_CHARS)
     citations: list[CanvasCitationV2] = Field(default_factory=list, max_length=200)
 
     @field_validator("schema_version")
@@ -39,6 +41,26 @@ class CanvasSpecV2(BaseModel):
         if value != CANVAS_V2_SPEC_VERSION:
             raise ValueError(f"unsupported schema_version {value}")
         return value
+
+
+def enrich_canvas_v2_spec_raw(raw: dict[str, Any]) -> dict[str, Any]:
+    """Fill compiled_script on API ingest when only source is provided."""
+    if int(raw.get("schema_version") or 0) != CANVAS_V2_SPEC_VERSION:
+        return raw
+    if str(raw.get("compiled_script") or "").strip():
+        return raw
+    from app.services.canvas_v2_compile import compile_canvas_iframe_script
+
+    fmt = str(raw.get("format") or "")
+    source = str(raw.get("source") or "")
+    if not fmt or not source.strip():
+        return raw
+    compiled = compile_canvas_iframe_script(format=fmt, source=source)
+    if not compiled.ok or not compiled.compiled_script:
+        raise ValueError(compiled.error or "canvas compile failed")
+    enriched = dict(raw)
+    enriched["compiled_script"] = compiled.compiled_script
+    return enriched
 
 
 def parse_canvas_v2_spec(raw: Any) -> CanvasSpecV2:

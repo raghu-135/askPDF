@@ -1,6 +1,9 @@
 import { extractCitationIds } from './shared.mjs';
-import { compileCanvasComponent, KIT_NAMES } from './compile.mjs';
+import { compileCanvasComponent } from './compile.mjs';
+import { ASKPDF_CANVAS_KIT } from './kit.jsx';
 import { transform } from 'sucrase';
+
+const KIT_NAMES = new Set(Object.keys(ASKPDF_CANVAS_KIT));
 
 const MIN_BODY_CHARS = 80;
 

@@ -5,6 +5,7 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from app.models.canvas_v2 import CanvasAuthoringFormat, CanvasSpecV2
 from app.services.canvas_v2_citations import normalize_citation_catalog, resolve_canvas_citations
+from app.services.canvas_v2_compile import compile_canvas_iframe_script
 from app.services.canvas_v2_validator import CanvasValidationResult, validate_canvas_source
 
 RepairFn = Callable[..., Awaitable[str | None]]
@@ -49,10 +50,22 @@ async def compile_canvas_v2_source(
                 error_message=str(exc),
                 repaired=repaired,
             )
+        compiled = compile_canvas_iframe_script(format=fmt, source=body)
+        if not compiled.ok or not compiled.compiled_script:
+            compile_err = compiled.error or "canvas compile failed"
+            validation.errors.append(compile_err)
+            return CanvasPipelineResult(
+                spec=None,
+                validation=validation,
+                error_code="invalid_canvas",
+                error_message=compile_err,
+                repaired=repaired,
+            )
         spec = CanvasSpecV2(
             format=fmt,
             title=title.strip(),
             source=body,
+            compiled_script=compiled.compiled_script,
             citations=citations,
         )
         return CanvasPipelineResult(spec=spec, validation=validation, repaired=repaired)

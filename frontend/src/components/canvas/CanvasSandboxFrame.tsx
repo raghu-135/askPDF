@@ -9,10 +9,11 @@ function escapeScriptClose(script: string): string {
   return script.replace(/<\/script/gi, '<\\/script');
 }
 
-function buildBootScript(spec: CanvasSpecV2): string {
-  const payload = JSON.stringify({ format: spec.format, source: spec.source });
+function buildBootScript(spec: CanvasSpecV2): string | null {
+  const compiled = spec.compiled_script?.trim();
+  if (!compiled) return null;
   return escapeScriptClose(
-    `try { window.__ASKPDF_CANVAS__.mount(${payload}); } catch (e) { window.parent.postMessage({ type: '${ERROR_MESSAGE_TYPE}', message: String(e && e.message || e) }, '*'); }`,
+    `try { ${compiled} } catch (e) { window.parent.postMessage({ type: '${ERROR_MESSAGE_TYPE}', message: String(e && e.message || e) }, '*'); }`,
   );
 }
 
@@ -48,14 +49,16 @@ export default function CanvasSandboxFrame({
     };
   }, []);
 
+  const bootScript = useMemo(() => buildBootScript(spec), [spec]);
+
   const srcDoc = useMemo(() => {
-    if (!shellHtml) return null;
-    const boot = `<script>${buildBootScript(spec)}</script>`;
+    if (!shellHtml || !bootScript) return null;
+    const boot = `<script>${bootScript}</script>`;
     if (shellHtml.includes('</body>')) {
       return shellHtml.replace('</body>', `${boot}</body>`);
     }
     return `${shellHtml}${boot}`;
-  }, [shellHtml, spec]);
+  }, [shellHtml, bootScript]);
 
   const onMessage = useCallback(
     (event: MessageEvent) => {
@@ -87,6 +90,14 @@ export default function CanvasSandboxFrame({
     return (
       <Alert severity="error" sx={{ m: 2 }}>
         {loadError}
+      </Alert>
+    );
+  }
+
+  if (!bootScript) {
+    return (
+      <Alert severity="error" sx={{ m: 2 }}>
+        Canvas is missing a compiled render script. Re-create or rewrite this canvas to refresh it.
       </Alert>
     );
   }

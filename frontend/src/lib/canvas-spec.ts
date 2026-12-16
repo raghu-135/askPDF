@@ -135,6 +135,7 @@ export type CanvasSpecV2 = {
   format: CanvasAuthoringFormat;
   title: string;
   source: string;
+  compiled_script: string;
   citations?: CanvasCitationV2[];
 };
 
