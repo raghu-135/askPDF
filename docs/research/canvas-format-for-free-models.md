@@ -135,7 +135,7 @@ Playwright: sandboxed iframe loads golden HTML (`npm run test:pw` in `spike/canv
 
 Muse Ember: 32 cells completed (full 4×4×2 grid).
 
-**Partial runs (HTTP 429 — no substitute model):** `google/gemma-4-31b-it:free` stopped after 7 cells (6 completed, 1 rate-limited error row); `z-ai/glm-5.3:free` has 23 cells, all recorded as rate-limited errors. Remaining models were run after `SPIKE_SKIP_MODELS` excluded Gemma/GLM from the queue.
+**Partial runs (HTTP 429 — no substitute model):** `google/gemma-4-31b-it:free` has 7 rate-limited error rows only; `z-ai/glm-5.3:free` has 23 rate-limited error rows only. Remaining models were run after `SPIKE_SKIP_MODELS` excluded Gemma/GLM from the queue.
 
 ### 4.2 Finalists head-to-head — Format A (TSX) vs Format B (HTML)
 
