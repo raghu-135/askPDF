@@ -431,11 +431,29 @@ class CanvasService:
 
 def validate_canvas_payload(payload: Any) -> CanvasCreateRequest:
     try:
-        if isinstance(payload, dict) and "spec" not in payload:
-            version = payload.get("schema_version")
-            if version == 2:
-                return CanvasCreateRequest(spec=parse_canvas_v2_spec(payload))
-            return CanvasCreateRequest(spec=parse_canvas_spec(payload))
+        if not isinstance(payload, dict):
+            return CanvasCreateRequest.model_validate(payload)
+        envelope = dict(payload)
+        spec_raw = envelope.pop("spec", None)
+        if spec_raw is None and envelope.get("schema_version") is not None:
+            spec_raw = envelope
+            envelope = {}
+        if isinstance(spec_raw, dict):
+            version = int(spec_raw.get("schema_version") or 0)
+            if version == CANVAS_V2_SPEC_VERSION:
+                spec: Any = parse_canvas_v2_spec(spec_raw)
+            elif version == 1:
+                raise CanvasValidationError(
+                    "canvas_spec_v1 is no longer supported; use research_canvas with MDX or TSX"
+                )
+            else:
+                spec = parse_canvas_spec(spec_raw)
+            return CanvasCreateRequest(
+                spec=spec,
+                chat_turn_id=envelope.get("chat_turn_id"),
+                supersedes_id=envelope.get("supersedes_id"),
+                idempotency_key=envelope.get("idempotency_key"),
+            )
         return CanvasCreateRequest.model_validate(payload)
     except ValidationError as exc:
         raise CanvasValidationError(str(exc)) from exc

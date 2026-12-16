@@ -3,47 +3,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from app.models.canvas import admit_canvas_spec, parse_canvas_spec
-from app.services.canvas_service import CanvasService
 from app.services.tool_approval import invocation_policies
 from app.tools.context import ToolInvocationContext
 from app.tools.research_canvas import ResearchCanvasRequest, invoke_research_canvas
 from tests.test_canvas_spec_pytest import valid_spec
-
-
-@pytest.fixture(autouse=True)
-def _mock_research_canvas_db_session(monkeypatch):
-    class FakeResult:
-        def scalar_one_or_none(self):
-            return None
-
-    class BeginCtx:
-        async def __aenter__(self):
-            return None
-
-        async def __aexit__(self, *_args):
-            return None
-
-    class FakeSession:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *_args):
-            return None
-
-        def begin(self):
-            return BeginCtx()
-
-        async def execute(self, *_args, **_kwargs):
-            return FakeResult()
-
-    monkeypatch.setattr(
-        "app.tools.research_canvas.async_session_maker",
-        lambda: FakeSession(),
-    )
-    monkeypatch.setattr(
-        "app.tools.research_canvas.ensure_deep_task_canvas_chat_turn",
-        AsyncMock(),
-    )
 
 
 def test_admit_canvas_spec_rejects_missing_citations():
@@ -95,6 +58,8 @@ async def test_research_canvas_rejects_forbidden_fetch(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_research_canvas_supersedes_quoted_canvas(monkeypatch):
+    from app.services.canvas_service import CanvasService
+
     canvas_id = "41a7cdc2-1234-5678-9abc-def012345678"
     create = AsyncMock(return_value={"id": "canvas-2", "title": "Rev"})
     service = CanvasService()
@@ -126,6 +91,7 @@ async def test_research_canvas_supersedes_quoted_canvas(monkeypatch):
         "app.tools.research_canvas.resolve_publish_supersedes_id",
         AsyncMock(return_value=(canvas_id, [])),
     )
+    monkeypatch.setattr("app.tools.research_canvas.ensure_deep_task_canvas_chat_turn", AsyncMock())
     source = (
         "# Revised\n\n"
         "This paragraph is long enough for validation with grounded citations. "

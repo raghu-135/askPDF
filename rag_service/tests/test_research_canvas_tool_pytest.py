@@ -16,7 +16,7 @@ def _long_mdx(cite_id: str = "src_abc") -> str:
 
 
 @pytest.mark.asyncio
-async def test_research_canvas_create_and_view(async_session_maker, sample_thread):
+async def test_research_canvas_create_and_view(test_session_maker, sample_thread):
     context = ToolInvocationContext(
         thread_id=sample_thread.id,
         embedding_model=sample_thread.embedding_model,

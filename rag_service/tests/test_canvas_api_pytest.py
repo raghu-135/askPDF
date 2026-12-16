@@ -23,11 +23,11 @@ class TestCanvasApi:
             "source": (
                 "# Findings\n\n"
                 "Summary with enough characters to satisfy canvas v2 validation gates in API tests. "
-                '<Cite id="src_doc1"/>'
+                '<Cite id="src_doc1a"/>'
             ),
             "citations": [
                 {
-                    "cite_id": "src_doc1",
+                    "cite_id": "src_doc1a",
                     "kind": "document",
                     "label": "Attached PDF",
                     "file_hash": "d" * 32,

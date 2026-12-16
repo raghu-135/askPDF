@@ -907,6 +907,7 @@ def tool_names_for_contract_id(contract_id: str) -> List[str]:
 WORKFLOW_TOOL_IDENTIFIER_ALIASES: Dict[str, str] = {
     "pub_med": "pubmed",
     "semanticscholar": "semantic_scholar",
+    "publish_canvas": "research_canvas",
 }
 
 

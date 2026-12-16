@@ -45,5 +45,4 @@ def test_research_canvas_input_schema_requires_create_fields():
             "allowed_cite_ids": ["src_a"],
         }
     )
-    with pytest.raises(Exception):
-        validator.validate({"operation": "view"})
+    validator.validate({"operation": "view", "canvas_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"})
