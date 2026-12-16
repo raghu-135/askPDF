@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
+# Single entry to install (npm ci), build iframe runtime into frontend/public, and test.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/canvas-kit"
-if [ ! -d node_modules ]; then
-  npm ci --ignore-scripts
-fi
+npm ci --ignore-scripts
 npm run build
 npm test
