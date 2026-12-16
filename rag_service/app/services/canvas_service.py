@@ -312,6 +312,8 @@ class CanvasService:
 
         if len(body) > MAX_SINGLE_ARTIFACT_BYTES:
             raise CanvasValidationError("canvas exceeds the 10 MB per-object limit")
+        if not task_id and not chat_turn_id:
+            agent_run_id = None
         artifact_id = str(uuid.uuid4())
         object_key = thread_artifact_content_key(thread_id, artifact_id)
         digest = hashlib.sha256(body).hexdigest()
