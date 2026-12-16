@@ -155,7 +155,7 @@ Same prompts, tasks, and edit tests; aggregate over primary-tier models (exclude
 | Check | Verdict | Fix |
 | --- | --- | --- |
 | **HTML cite extraction** | **Bug** | Prompts require `data-cite-id`; extractor only matched accidental `id=` substrings inside `cite-id`. Added explicit `data-cite-id` / `Cite id=` / bracket / JSON cite patterns; **cite OK** now requires every `required_cite_id` present (`scoreCitationCoverage`). |
-| **Empty output scored as pass** | **Bug** | Reasoning-heavy models (Muse Ember, Nemotron Lightning) returned empty `message.content` while burning tokens in `reasoning`; empty HTML/MDX passed validation and rendered kit-only iframe. Added `substantiveSource` gate (min length + canvas signals), validator minimum length, and disabled reasoning channel where supported; **re-run empty cells** only (`SPIKE_RERUN_EMPTY=1`). |
+| **Empty output scored as pass** | **Bug** | Muse/Lightning often returned empty `message.content` (reasoning tokens only at low `max_tokens`); empty HTML/MDX passed validation and rendered kit-only iframe. Raised `max_tokens`, added `substantiveSource` + minimum length, `extractCanvasBody`, and one retry; **re-ran only zero-byte** `generate.txt` cells (`SPIKE_RERUN_EMPTY=1`). |
 | **HTML validation too strict vs render** | **Bug** | Full HTML documents used `<meta>`, `<title>`, `<script>` per prompt but tag allowlist rejected them (Ultra HTML failed while cites were present). Allowlisted standard document tags; still cap script blocks. |
 | **str_replace unfair FIND** | **Bug** | Fallback `the ` → `The ` often matched 0 or many times; spec ignored task title. **strReplaceSpec** now picks task title or headings with exactly-one occurrence; skips API edit when no fair target; local apply preferred over model rewrite. |
 | **TSX vs HTML strictness** | **Adjusted** | Shared `evaluatePhase` + minimum substance checks apply to all formats; TSX still requires parseable JSX/imports (intrinsic), HTML allows document wrapper tags comparable to MDX component envelope. |
@@ -171,7 +171,7 @@ Same prompts, tasks, and edit tests; aggregate over primary-tier models (exclude
 | str_replace pass | 93 | 93 |
 | rewrite pass | 103 | 103 |
 
-_Re-run of empty generations (in progress) updates Muse/Lightning rows after completion._
+**Empty-generation re-run:** 1033 total OpenRouter requests after re-filling 89 initially empty `generate.txt` files (Muse/Lightning/particle; Gemma/GLM skipped). Muse Ember: 10/32 cells now have substantive canvas text (strongest on **MDX**); remaining failures recorded as `empty or non-canvas model output`, not substituted.
 
 ---
 
