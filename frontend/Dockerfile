@@ -45,6 +45,7 @@ ENV NEXT_PUBLIC_AGENT_SSE_RECONNECT_INTERVAL_MS=${NEXT_PUBLIC_AGENT_SSE_RECONNEC
 COPY next.config.mjs ./
 COPY next-env.d.ts ./
 COPY tsconfig.json ./
+COPY public ./public
 COPY src ./src
 COPY scripts ./scripts
 
@@ -74,6 +75,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /models /models
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
 
 EXPOSE 3000
 

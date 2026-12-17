@@ -27,9 +27,16 @@ RUN if [ "$DOWNLOAD_LOCAL_MODELS" = "true" ]; then \
       python scripts/download_embedding_tokenizers.py; \
     fi
 COPY canvas-kit /workspace/canvas-kit
-COPY scripts/canvas-v2-validate.mjs /workspace/scripts/canvas-v2-validate.mjs
-COPY scripts/canvas-v2-render.mjs /workspace/scripts/canvas-v2-render.mjs
-RUN cd /workspace/canvas-kit && npm install --ignore-scripts && npm test
+COPY scripts/build-canvas-kit.sh \
+  scripts/docker_install_canvas_v2_runtime.sh \
+  scripts/canvas-v2-validate.mjs \
+  scripts/canvas-v2-render.mjs \
+  scripts/canvas-v2-compile.mjs \
+  /workspace/scripts/
+RUN chmod +x /workspace/scripts/docker_install_canvas_v2_runtime.sh \
+  && mkdir -p /workspace/frontend/public \
+  && CANVAS_KIT_NPM_CI_FLAGS="--ignore-scripts" bash /workspace/scripts/docker_install_canvas_v2_runtime.sh \
+  && CANVAS_KIT_SKIP_NPM_CI=1 bash /workspace/scripts/build-canvas-kit.sh
 COPY rag_service/tests tests
 COPY rag_service/alembic.ini rag_service/main.py ./
 COPY hermes_runtime /workspace/hermes_runtime

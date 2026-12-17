@@ -65,3 +65,37 @@ identity = sentence_pipeline_identity()
 assert identity == 'en_core_web_sm:loaded', identity
 print('rag_service_sentence_pipeline_smoke: ok')
 "
+
+echo "Running canvas v2 validate+compile smoke inside image (network isolated)..."
+docker run --rm --network none "${ENV_FILE_ARGS[@]}" "${SMOKE_ENV[@]}" "${IMAGE}" python -c "
+from app.services.canvas_v2_compile import compile_canvas_iframe_script
+from app.services.canvas_v2_validator import validate_canvas_source
+
+_PADDING = ' '.join(['word'] * 12)
+_ALLOWED = {'src_doc_a'}
+_samples = {
+    'mdx': (
+        f'# Findings\\n\\nEvidence supports the benchmark claim with enough detail. {_PADDING}\\n'
+        '<Cite id=\"src_doc_a\" />\\n'
+    ),
+    'tsx': f'''import React from 'react';
+import {{ Cite }} from '@askpdf/kit';
+
+export default function Canvas() {{
+  return (
+    <article>
+      <h1>Findings</h1>
+      <p>Evidence summary with enough characters for validation. {_PADDING}</p>
+      <Cite id=\"src_doc_a\" />
+    </article>
+  );
+}}''',
+}
+for fmt, source in _samples.items():
+    validation = validate_canvas_source(format=fmt, source=source, allowed_cite_ids=_ALLOWED)
+    assert validation.ok, validation.errors
+    compiled = compile_canvas_iframe_script(format=fmt, source=source)
+    assert compiled.ok, compiled.error
+    assert compiled.compiled_script and 'renderComponent' in compiled.compiled_script
+print('rag_service_canvas_v2_runtime_smoke: ok')
+"
