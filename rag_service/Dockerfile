@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     HF_HOME=/models/hf \
     TRANSFORMERS_CACHE=/models/hf \
-    SENTENCE_TRANSFORMERS_HOME=/models/hf
+    SENTENCE_TRANSFORMERS_HOME=/models/hf \
+    ASKPDF_REPO_DIR=/workspace
 
 WORKDIR /app
 
@@ -20,6 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     espeak-ng \
     curl \
     g++ \
+    nodejs \
+    npm \
     && rm -rf /var/lib/apt/lists/*
 
 COPY rag_service/requirements.txt requirements.txt
@@ -51,6 +54,14 @@ COPY scripts/docker_compose_db_migrate.sh scripts/docker_compose_rag_start.sh \
   scripts/docker_load_env_secrets.sh /opt/askpdf/
 RUN chmod +x /opt/askpdf/docker_compose_db_migrate.sh /opt/askpdf/docker_compose_rag_start.sh \
   /opt/askpdf/docker_load_env_secrets.sh
+
+COPY canvas-kit /workspace/canvas-kit
+COPY scripts/docker_install_canvas_v2_runtime.sh \
+  scripts/canvas-v2-validate.mjs \
+  scripts/canvas-v2-compile.mjs \
+  /workspace/scripts/
+RUN chmod +x /workspace/scripts/docker_install_canvas_v2_runtime.sh \
+  && bash /workspace/scripts/docker_install_canvas_v2_runtime.sh
 
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
