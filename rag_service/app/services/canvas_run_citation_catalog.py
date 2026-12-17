@@ -73,6 +73,15 @@ def _sources_from_runtime_projection(metadata: Mapping[str, Any] | None) -> list
     return rows
 
 
+async def _persisted_run_id(run_id: str | None) -> str | None:
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        return None
+    async with async_session_maker() as session:
+        exists = await session.get(AgentRun, run_key)
+    return run_key if exists is not None else None
+
+
 async def load_retrieval_source_rows(
     *,
     run_id: str | None,
@@ -81,7 +90,7 @@ async def load_retrieval_source_rows(
     """Collect retrieval source dicts for a run from tool replay payloads and projection."""
 
     rows: list[Mapping[str, Any]] = []
-    run_key = str(run_id or "").strip()
+    run_key = await _persisted_run_id(run_id)
     if not run_key:
         return rows
     async with async_session_maker() as session:

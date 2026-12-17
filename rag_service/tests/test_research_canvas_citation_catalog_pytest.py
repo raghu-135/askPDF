@@ -26,6 +26,10 @@ async def test_research_canvas_resolves_catalog_from_run_tool_invocations(
     sample_thread,
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        "app.services.canvas_run_citation_catalog.async_session_maker",
+        test_session_maker,
+    )
     workflow_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     async with test_session_maker() as session:
@@ -101,6 +105,10 @@ async def test_research_canvas_repair_receives_merged_allowed_from_catalog_only(
     sample_thread,
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        "app.services.canvas_run_citation_catalog.async_session_maker",
+        test_session_maker,
+    )
     workflow_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     async with test_session_maker() as session:
@@ -160,6 +168,10 @@ async def test_research_canvas_web_citation_from_run_without_manual_catalog(
     sample_thread,
     monkeypatch,
 ):
+    monkeypatch.setattr(
+        "app.services.canvas_run_citation_catalog.async_session_maker",
+        test_session_maker,
+    )
     workflow_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     web_id = "web:https://example.com/article"
