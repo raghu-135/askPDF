@@ -86,6 +86,10 @@ def citation_catalog_entry_from_retrieval_source(
     cite_id = cite_id_for_retrieval_source(source)
     if not cite_id:
         return None
+    url = _normalized_http_url(source.get("url") or source.get("source_url") or source.get("link"))
+    if cite_id.startswith("src_") and url:
+        label = str(source.get("title") or source.get("file_name") or url)[:160]
+        return cite_id, {"kind": "web", "label": label, "url": url}
     if cite_id.startswith("web:"):
         url = _normalized_http_url(source.get("url")) or cite_id[4:]
         label = str(source.get("title") or source.get("file_name") or url or "Web source")[:160]

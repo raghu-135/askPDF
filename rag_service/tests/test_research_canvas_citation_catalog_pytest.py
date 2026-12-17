@@ -174,7 +174,7 @@ async def test_research_canvas_web_citation_from_run_without_manual_catalog(
     )
     workflow_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
-    web_id = "web:https://example.com/article"
+    web_id = "src_web_article"
     async with test_session_maker() as session:
         async with session.begin():
             session.add(AgentWorkflow(
@@ -198,7 +198,11 @@ async def test_research_canvas_web_citation_from_run_without_manual_catalog(
                     "content": "web",
                     "sources": [{"url": "https://example.com/article", "title": "Article"}],
                     "artifacts": {
-                        "web_sources": [{"url": "https://example.com/article", "title": "Article"}],
+                        "web_sources": [{
+                            "source_id": web_id,
+                            "url": "https://example.com/article",
+                            "title": "Article",
+                        }],
                     },
                 },
             ))
