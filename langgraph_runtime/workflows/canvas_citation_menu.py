@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, Mapping
 
+from runtime_protocol.canvas_citation_catalog import (
+    cite_id_for_retrieval_source,
+    citation_catalog_from_citation_menu,
+)
 from runtime_protocol.canvas_revision_context import format_quoted_canvas_revisions_for_prompt
 
 
@@ -72,9 +75,7 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
         for source in state.get(collection_key) or []:
             if not isinstance(source, Mapping):
                 continue
-            from langgraph_runtime.agent.evidence_contract import canonical_source_id
-
-            source_id = canonical_source_id(source)
+            source_id = cite_id_for_retrieval_source(source)
             if not source_id:
                 continue
             label = str(source.get("title") or source.get("file_name") or source.get("label") or "Source")[:160]
@@ -92,9 +93,7 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
     for source in bundle.get("document_sources") or []:
         if not isinstance(source, Mapping):
             continue
-        from langgraph_runtime.agent.evidence_contract import canonical_source_id
-
-        source_id = canonical_source_id(source)
+        source_id = cite_id_for_retrieval_source(source)
         if not source_id:
             continue
         label = str(source.get("title") or source.get("file_name") or "Document")[:160]
@@ -113,30 +112,7 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
 def citation_catalog_from_state(state: Mapping[str, Any], *, limit: int = 40) -> dict[str, dict[str, Any]]:
     """Build research_canvas citation_catalog entries from synthesis evidence."""
 
-    catalog: dict[str, dict[str, Any]] = {}
-    for item in citation_menu_from_state(state, limit=limit):
-        source_id = str(item.get("source_id") or "").strip().lower()
-        if not source_id:
-            continue
-        entry: dict[str, Any] = {
-            "kind": "document",
-            "label": str(item.get("label") or "Source")[:160],
-        }
-        sentence_ids = item.get("sentence_ids") or []
-        if sentence_ids:
-            try:
-                entry["sentence_id"] = int(sentence_ids[0])
-            except (TypeError, ValueError):
-                pass
-        page = item.get("page")
-        if page not in (None, ""):
-            entry["page"] = page
-        if source_id.startswith("doc:"):
-            file_hash = source_id.removeprefix("doc:").strip()
-            if len(file_hash) == 32:
-                entry["file_hash"] = file_hash
-        catalog[source_id] = entry
-    return catalog
+    return citation_catalog_from_citation_menu(citation_menu_from_state(state, limit=limit), limit=limit)
 
 
 def format_citation_menu_section(state: Mapping[str, Any]) -> str:
