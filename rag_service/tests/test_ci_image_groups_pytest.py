@@ -2,10 +2,30 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+
+def _repository_root() -> Path:
+    for candidate in (
+        os.environ.get("ASKPDF_REPO_DIR"),
+        "/workspace",
+    ):
+        if not candidate:
+            continue
+        root = Path(candidate)
+        if (root / "scripts" / "ci_common.sh").is_file():
+            return root
+    here = Path(__file__).resolve()
+    # Host checkout: repo_root/rag_service/tests/...
+    host_root = here.parents[2]
+    if (host_root / "scripts" / "ci_common.sh").is_file():
+        return host_root
+    raise RuntimeError("cannot locate repository root for CI script tests")
+
+
+REPOSITORY_ROOT = _repository_root()
 CI_COMMON = REPOSITORY_ROOT / "scripts" / "ci_common.sh"
 
 
