@@ -91,6 +91,7 @@ UNIT_TEST_FILES = [
     "test_table_row_highlight_boxes_pytest.py",
     "test_table_row_projection_pytest.py",
     "test_hermes_builder_provider_pytest.py",
+    "test_ci_image_groups_pytest.py",
     "test_hermes_compose_profile_pytest.py",
     "test_hermes_profile_pytest.py",
     "test_agent_retry_behavior.py",

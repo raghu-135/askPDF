@@ -141,10 +141,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Reclaim runner disk before loading images
+        run: bash scripts/ci_reclaim_disk.sh --runner-only
+
       - name: Load pre-built CI images
         run: |
           cp /tmp/askpdf-ci-artifact/askpdf-ci-images.txt "${ASKPDF_CI_IMAGE_MANIFEST}"
-          bash scripts/ci_docker_load.sh
+          bash scripts/ci_docker_load.sh --group test-suite
 
       - name: Create clean CI environment
         run: cp .env.ci .env
@@ -156,7 +159,7 @@ jobs:
         run: ./run_tests.sh
 
       - name: Reclaim disk before LangGraph runtime proof
-        run: bash scripts/ci_reclaim_disk.sh
+        run: bash scripts/ci_reclaim_disk.sh --docker-only
 
       - name: Run mandatory LangGraph runtime proof
         timeout-minutes: 35
@@ -192,10 +195,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Reclaim runner disk before loading images
+        run: bash scripts/ci_reclaim_disk.sh --runner-only
+
       - name: Load pre-built CI images
         run: |
           cp /tmp/askpdf-ci-artifact/askpdf-ci-images.txt "${ASKPDF_CI_IMAGE_MANIFEST}"
-          bash scripts/ci_docker_load.sh
+          bash scripts/ci_docker_load.sh --group hermes-runtime
 
       - name: Create clean CI environment
         run: cp .env.ci .env

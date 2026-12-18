@@ -20,4 +20,6 @@ cd "${KIT}"
 NPM_CI_FLAGS="${CANVAS_KIT_NPM_CI_FLAGS:---ignore-scripts --omit=dev}"
 # shellcheck disable=SC2086
 npm ci ${NPM_CI_FLAGS}
+# Drop npm download cache from the image layer (canvas-kit node_modules remain).
+rm -rf "${HOME}/.npm" /root/.npm 2>/dev/null || true
 echo "docker_install_canvas_v2_runtime: ok (${NPM_CI_FLAGS})"
