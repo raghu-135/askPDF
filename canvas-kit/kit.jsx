@@ -1,11 +1,39 @@
 /** Fixed askPDF research canvas component kit (iframe + validation allowlist). */
 import React from 'react';
+import katex from 'katex';
 
 const CITE_MESSAGE_TYPE = 'askpdf-canvas-cite';
+export const OPEN_URL_MESSAGE_TYPE = 'askpdf-canvas-open-url';
+
+function postToHost(type, payload) {
+  try {
+    window.parent.postMessage({ type, ...payload }, '*');
+  } catch {
+    /* ignore */
+  }
+}
 
 function postCite(citeId) {
   if (!citeId) return;
-  window.parent.postMessage({ type: CITE_MESSAGE_TYPE, citeId }, '*');
+  postToHost(CITE_MESSAGE_TYPE, { citeId });
+}
+
+export function WebLink({ href, children, className }) {
+  const onClick = (e) => {
+    e.preventDefault();
+    const url = String(href || '').trim();
+    if (!/^https?:\/\//i.test(url)) return;
+    postToHost(OPEN_URL_MESSAGE_TYPE, { url });
+  };
+  return (
+    <button
+      type="button"
+      className={className ? `askpdf-weblink ${className}` : 'askpdf-weblink'}
+      onClick={onClick}
+    >
+      {children ?? href}
+    </button>
+  );
 }
 
 export function Cite({ id, children }) {
@@ -25,56 +53,353 @@ export function Callout({ tone = 'info', children }) {
   );
 }
 
-export function Table({ columns, rows, sortable }) {
+export function Badge({ tone = 'neutral', children }) {
   return (
-    <table className="askpdf-table" data-sortable={sortable ? 'true' : 'false'}>
-      <thead>
-        <tr>
-          {columns.map((col) => (
-            <th key={col}>{col}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row, i) => (
-          <tr key={i}>
-            {row.map((cell, j) => (
-              <td key={j}>{cell}</td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <span className={`askpdf-badge askpdf-badge-${tone}`} data-tone={tone}>
+      {children}
+    </span>
   );
 }
 
-export function BarChart({ data, xKey, yKey, title }) {
-  const max = Math.max(...data.map((d) => Number(d[yKey]) || 0), 1);
+function cellText(value) {
+  if (value == null) return '';
+  return String(value);
+}
+
+function compareValues(a, b) {
+  const na = Number(a);
+  const nb = Number(b);
+  if (!Number.isNaN(na) && !Number.isNaN(nb) && String(a).trim() !== '' && String(b).trim() !== '') {
+    return na - nb;
+  }
+  return cellText(a).localeCompare(cellText(b), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+const TABLE_SEARCH_ROW_THRESHOLD = 8;
+
+export function Table({ columns, rows, sortable, searchable }) {
+  const [sortCol, setSortCol] = React.useState(null);
+  const [sortDir, setSortDir] = React.useState('asc');
+  const [query, setQuery] = React.useState('');
+  const cols = columns || [];
+  const allRows = rows || [];
+  const showSearch =
+    Boolean(searchable) || (searchable !== false && allRows.length > TABLE_SEARCH_ROW_THRESHOLD);
+
+  const onHeaderClick = (index) => {
+    if (!sortable) return;
+    if (sortCol === index) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortCol(index);
+      setSortDir('asc');
+    }
+  };
+
+  const filtered = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allRows;
+    return allRows.filter((row) =>
+      row.some((cell) => cellText(cell).toLowerCase().includes(q)),
+    );
+  }, [allRows, query]);
+
+  const sorted = React.useMemo(() => {
+    if (!sortable || sortCol == null) return filtered;
+    const dir = sortDir === 'desc' ? -1 : 1;
+    return [...filtered].sort((ra, rb) => dir * compareValues(ra[sortCol], rb[sortCol]));
+  }, [filtered, sortCol, sortDir, sortable]);
+
   return (
-    <figure className="askpdf-barchart" aria-label={title || 'Bar chart'}>
+    <div className="askpdf-table-wrap" data-sortable={sortable ? 'true' : 'false'}>
+      {showSearch ? (
+        <label className="askpdf-table-search">
+          <span className="askpdf-sr-only">Filter table</span>
+          <input
+            type="search"
+            placeholder="Filter rows…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      ) : null}
+      <table className="askpdf-table">
+        <thead>
+          <tr>
+            {cols.map((col, index) => {
+              const active = sortCol === index;
+              const indicator = active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : sortable ? ' ⇅' : '';
+              return (
+                <th key={`${col}-${index}`} scope="col">
+                  {sortable ? (
+                    <button
+                      type="button"
+                      className="askpdf-table-sort"
+                      onClick={() => onHeaderClick(index)}
+                    >
+                      {col}
+                      <span aria-hidden="true">{indicator}</span>
+                    </button>
+                  ) : (
+                    col
+                  )}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((row, i) => (
+            <tr key={i}>
+              {row.map((cell, j) => (
+                <td key={j}>{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const CHART_PAD = { top: 16, right: 12, bottom: 36, left: 40 };
+
+function chartRows(data) {
+  return Array.isArray(data) ? data : [];
+}
+
+function ChartTooltip({ active, x, y, label, value }) {
+  if (!active) return null;
+  return (
+    <g className="askpdf-chart-tooltip" transform={`translate(${x}, ${y})`}>
+      <rect x={-4} y={-22} width={globalThis.Math.max(60, label.length * 6 + 24)} height={20} rx={4} />
+      <text x={4} y={-8}>
+        {label}: {value}
+      </text>
+    </g>
+  );
+}
+
+export function BarChart({ data = [], xKey, yKey, title, height = 200 }) {
+  const [hover, setHover] = React.useState(null);
+  const width = 420;
+  const rows = chartRows(data);
+  const innerW = width - CHART_PAD.left - CHART_PAD.right;
+  const innerH = height - CHART_PAD.top - CHART_PAD.bottom;
+  const values = rows.map((d) => Number(d[yKey]) || 0);
+  const maxY = values.length ? globalThis.Math.max(...values, 1) : 1;
+  const step = innerW / globalThis.Math.max(rows.length, 1);
+  const barW = globalThis.Math.max(8, step * 0.65);
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => ({ f, v: globalThis.Math.round(maxY * f) }));
+
+  return (
+    <figure className="askpdf-chart askpdf-barchart" aria-label={title || 'Bar chart'}>
       {title ? <figcaption>{title}</figcaption> : null}
-      <div className="askpdf-barchart-bars" role="img">
-        {data.map((d, i) => {
-          const h = Math.round((Number(d[yKey]) / max) * 100);
-          return (
-            <div key={i} className="askpdf-barchart-bar" style={{ height: `${h}%` }} title={`${d[xKey]}: ${d[yKey]}`} />
-          );
-        })}
-      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" className="askpdf-chart-svg">
+        <g transform={`translate(${CHART_PAD.left}, ${CHART_PAD.top})`}>
+          {yTicks.map(({ f, v }) => {
+            const y = innerH - f * innerH;
+            return (
+              <g key={f}>
+                <line x1={0} x2={innerW} y1={y} y2={y} className="askpdf-chart-grid" />
+                <text x={-6} y={y + 4} textAnchor="end" className="askpdf-chart-tick">
+                  {v}
+                </text>
+              </g>
+            );
+          })}
+          {rows.map((d, i) => {
+            const val = Number(d[yKey]) || 0;
+            const h = (val / maxY) * innerH;
+            const x = i * step + (step - barW) / 2;
+            const y = innerH - h;
+            const label = cellText(d[xKey]);
+            const active = hover === i;
+            return (
+              <g
+                key={i}
+                onMouseEnter={() => setHover(i)}
+                onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
+                tabIndex={0}
+              >
+                <rect x={x} y={y} width={barW} height={h} className="askpdf-chart-bar" rx={3} />
+                <text
+                  x={x + barW / 2}
+                  y={innerH + 16}
+                  textAnchor="middle"
+                  className="askpdf-chart-tick"
+                >
+                  {label}
+                </text>
+                <text x={x + barW / 2} y={y - 4} textAnchor="middle" className="askpdf-chart-value">
+                  {val}
+                </text>
+                {active ? <ChartTooltip active x={x + barW / 2} y={y - 8} label={label} value={val} /> : null}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
     </figure>
   );
 }
 
-export function Tabs({ children }) {
-  return <div className="askpdf-tabs">{children}</div>;
+export function LineChart({ data = [], xKey, yKey, yKeys, title, height = 200 }) {
+  const [hover, setHover] = React.useState(null);
+  const width = 420;
+  const seriesKeys = yKeys?.length ? yKeys : yKey ? [yKey] : [];
+  const points = chartRows(data);
+  const keys = seriesKeys;
+  const allY = points.flatMap((d) => keys.map((k) => Number(d[k]) || 0));
+  const maxY = globalThis.Math.max(...allY, 1);
+  const innerW = width - CHART_PAD.left - CHART_PAD.right;
+  const innerH = height - CHART_PAD.top - CHART_PAD.bottom;
+  const step = innerW / globalThis.Math.max(points.length - 1, 1);
+  const palette = ['#4c6ef5', '#12b886', '#fa5252', '#fab005'];
+
+  const lines = keys.map((key, sIdx) => {
+    const coords = points.map((d, i) => {
+      const val = Number(d[key]) || 0;
+      const x = i * step;
+      const y = innerH - (val / maxY) * innerH;
+      return { x, y, val, label: cellText(d[xKey]), key };
+    });
+    const path = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
+    const area = `${path} L${coords[coords.length - 1]?.x ?? 0},${innerH} L0,${innerH} Z`;
+    return { key, coords, path, area, color: palette[sIdx % palette.length] };
+  });
+
+  return (
+    <figure className="askpdf-chart askpdf-linechart" aria-label={title || 'Line chart'}>
+      {title ? <figcaption>{title}</figcaption> : null}
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" className="askpdf-chart-svg">
+        <g transform={`translate(${CHART_PAD.left}, ${CHART_PAD.top})`}>
+          {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+            const y = innerH - f * innerH;
+            return (
+              <line key={f} x1={0} x2={innerW} y1={y} y2={y} className="askpdf-chart-grid" />
+            );
+          })}
+          {lines.map((line) => (
+            <g key={line.key}>
+              <path d={line.area} fill={line.color} fillOpacity={0.12} stroke="none" />
+              <path d={line.path} fill="none" stroke={line.color} strokeWidth={2} />
+              {line.coords.map((c, i) => (
+                <circle
+                  key={i}
+                  cx={c.x}
+                  cy={c.y}
+                  r={hover === i ? 5 : 3}
+                  fill={line.color}
+                  onMouseEnter={() => setHover(i)}
+                  onMouseLeave={() => setHover(null)}
+                />
+              ))}
+            </g>
+          ))}
+          {points.map((d, i) => (
+            <text
+              key={i}
+              x={i * step}
+              y={innerH + 16}
+              textAnchor="middle"
+              className="askpdf-chart-tick"
+            >
+              {cellText(d[xKey])}
+            </text>
+          ))}
+        </g>
+      </svg>
+    </figure>
+  );
+}
+
+export function MetricCard({ label, value, delta, tone = 'neutral', detail }) {
+  const deltaClass =
+    delta == null ? '' : String(delta).trim().startsWith('-') ? 'down' : 'up';
+  return (
+    <div className={`askpdf-metric-card askpdf-metric-${tone}`}>
+      <div className="askpdf-metric-label">{label}</div>
+      <div className="askpdf-metric-value">{value}</div>
+      {delta != null ? (
+        <div className={`askpdf-metric-delta askpdf-metric-delta-${deltaClass}`}>{delta}</div>
+      ) : null}
+      {detail ? <div className="askpdf-metric-detail">{detail}</div> : null}
+    </div>
+  );
+}
+
+export function MetricGrid({ children }) {
+  return <div className="askpdf-metric-grid">{children}</div>;
+}
+
+export function Tabs({ children, defaultIndex = 0 }) {
+  const items = React.useMemo(
+    () =>
+      React.Children.toArray(children)
+        .filter(Boolean)
+        .map((child, index) => ({
+          index,
+          label: child.props?.label ?? `Tab ${index + 1}`,
+          body: child.props?.children,
+        })),
+    [children],
+  );
+  const [active, setActive] = React.useState(defaultIndex);
+
+  const onKeyDown = (e, index) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActive((index + 1) % items.length);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActive((index - 1 + items.length) % items.length);
+    }
+  };
+
+  return (
+    <div className="askpdf-tabs">
+      <div role="tablist" aria-label="Sections" className="askpdf-tablist">
+        {items.map((item) => (
+          <button
+            key={item.index}
+            type="button"
+            role="tab"
+            id={`askpdf-tab-${item.index}`}
+            aria-selected={active === item.index}
+            aria-controls={`askpdf-panel-${item.index}`}
+            tabIndex={active === item.index ? 0 : -1}
+            className={active === item.index ? 'askpdf-tab-active' : 'askpdf-tab'}
+            onClick={() => setActive(item.index)}
+            onKeyDown={(e) => onKeyDown(e, item.index)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {items.map((item) => (
+        <section
+          key={item.index}
+          role="tabpanel"
+          id={`askpdf-panel-${item.index}`}
+          aria-labelledby={`askpdf-tab-${item.index}`}
+          hidden={active !== item.index}
+          className="askpdf-tabpanel"
+        >
+          {item.body}
+        </section>
+      ))}
+    </div>
+  );
 }
 
 export function Tab({ label, children }) {
   return (
-    <section className="askpdf-tab" data-label={label}>
-      <h3 className="askpdf-tab-label">{label}</h3>
-      <div>{children}</div>
-    </section>
+    <div data-askpdf-tab={label} className="askpdf-tab-slot">
+      {children}
+    </div>
   );
 }
 
@@ -105,15 +430,76 @@ export function ResearchCanvas({ children }) {
   return <article className="askpdf-research-canvas">{children}</article>;
 }
 
+/** Compile-time placeholder; source is rewritten to MermaidFigure before boot compile. */
+export function Mermaid({ chart, children }) {
+  const fallback = chart ?? children;
+  return (
+    <div className="askpdf-mermaid-pending" role="status">
+      Mermaid diagram pending compile: {String(fallback || '').slice(0, 40)}
+    </div>
+  );
+}
+
+export function MermaidFigure({ svg, error }) {
+  if (error) {
+    return (
+      <figure className="askpdf-mermaid askpdf-mermaid-error" role="alert">
+        <figcaption>Diagram could not be rendered</figcaption>
+        <pre>{error}</pre>
+      </figure>
+    );
+  }
+  if (!svg) return null;
+  return (
+    <figure
+      className="askpdf-mermaid"
+      aria-label="Diagram"
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+}
+
+export function MathBlock({ children, display }) {
+  const text = String(children || '').trim();
+  if (!text) return null;
+  let html = text;
+  try {
+    html = katex.renderToString(text, {
+      throwOnError: false,
+      displayMode: Boolean(display),
+      output: 'mathml',
+      strict: 'ignore',
+    });
+  } catch {
+    html = text;
+  }
+  return (
+    <div
+      className={display ? 'askpdf-math askpdf-math-display' : 'askpdf-math askpdf-math-inline'}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
 export const ASKPDF_CANVAS_KIT = {
   Cite,
   Callout,
   Table,
   BarChart,
+  LineChart,
+  MetricCard,
+  MetricGrid,
+  Badge,
   Tabs,
   Tab,
   Collapsible,
   ComparisonView,
   ComparisonColumn,
   ResearchCanvas,
+  Mermaid,
+  MermaidFigure,
+  MathBlock,
+  Math: MathBlock,
+  WebLink,
+  a: WebLink,
 };

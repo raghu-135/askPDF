@@ -27,5 +27,5 @@ try {
   process.stdout.write(JSON.stringify({ ok: false, errors: [`invalid json: ${e.message}`], warnings: [], citeIds: [] }));
   process.exit(1);
 }
-const result = validateCanvasSource(payload.format, payload.source || '', payload.allowedCiteIds || []);
+const result = await validateCanvasSource(payload.format, payload.source || '', payload.allowedCiteIds || []);
 process.stdout.write(JSON.stringify(result));

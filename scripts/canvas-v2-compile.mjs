@@ -28,7 +28,7 @@ try {
   process.exit(1);
 }
 try {
-  const compiledScript = compileCanvasIframeBootScript(payload.format, payload.source || '');
+  const compiledScript = await compileCanvasIframeBootScript(payload.format, payload.source || '');
   assertBootScriptCspSafe(compiledScript);
   process.stdout.write(JSON.stringify({ ok: true, compiledScript }));
 } catch (e) {

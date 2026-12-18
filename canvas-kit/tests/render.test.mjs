@@ -27,26 +27,26 @@ export default function Canvas() {
 }
 `;
 
-test('validate and render MDX with inline Cite', () => {
-  const v = validateCanvasSource('mdx', MDX_SAMPLE, ALLOWED);
+test('validate and render MDX with inline Cite', async () => {
+  const v = await validateCanvasSource('mdx', MDX_SAMPLE, ALLOWED);
   assert.equal(v.ok, true, v.errors.join('; '));
-  const html = renderCanvasMarkup('mdx', MDX_SAMPLE);
+  const html = await renderCanvasMarkup('mdx', MDX_SAMPLE);
   assert.match(html, /askpdf-cite/);
   assert.match(html, /data-cite-id="src_doc_a"/);
   assert.doesNotMatch(html, /<footer/);
 });
 
-test('validate and render TSX with inline Cite', () => {
-  const v = validateCanvasSource('tsx', TSX_SAMPLE, ALLOWED);
+test('validate and render TSX with inline Cite', async () => {
+  const v = await validateCanvasSource('tsx', TSX_SAMPLE, ALLOWED);
   assert.equal(v.ok, true, v.errors.join('; '));
-  const html = renderCanvasMarkup('tsx', TSX_SAMPLE);
+  const html = await renderCanvasMarkup('tsx', TSX_SAMPLE);
   assert.match(html, /askpdf-cite/);
   assert.match(html, /data-cite-id="src_doc_a"/);
 });
 
-test('validator surfaces compile errors for broken TSX', () => {
+test('validator surfaces compile errors for broken TSX', async () => {
   const broken = `export default function X() { return <unclosed`; 
-  const v = validateCanvasSource('tsx', broken + 'x'.repeat(80), ALLOWED);
+  const v = await validateCanvasSource('tsx', broken + 'x'.repeat(80), ALLOWED);
   assert.equal(v.ok, false);
   assert.ok(v.errors.some((e) => e.includes('parse') || e.includes('compile')));
 });

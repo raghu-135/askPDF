@@ -14,13 +14,28 @@ _CITE_EXTRACTORS = (
     re.compile(r"""\bid\s*=\s*["'](src_[^"']+)["']""", re.IGNORECASE),
 )
 
-FORBIDDEN_CANVAS_PATTERNS = (
+NETWORK_EXEC_PATTERNS = (
     re.compile(r"\bfetch\s*\("),
     re.compile(r"\bXMLHttpRequest\b"),
+    re.compile(r"\bWebSocket\b"),
+    re.compile(r"\bEventSource\b"),
+    re.compile(r"\bnavigator\.sendBeacon\s*\("),
     re.compile(r"\bimport\s*\("),
-    re.compile(r"https?://", re.IGNORECASE),
     re.compile(r"dangerouslySetInnerHTML"),
     re.compile(r"<script[\s>]", re.IGNORECASE),
+    re.compile(r"javascript\s*:", re.IGNORECASE),
+)
+
+REMOTE_RESOURCE_PATTERNS = (
+    re.compile(r"<img\b[^>]*\bsrc\s*=\s*['\"]https?://", re.IGNORECASE),
+    re.compile(r"<iframe\b", re.IGNORECASE),
+    re.compile(r"<object\b", re.IGNORECASE),
+    re.compile(r"<embed\b", re.IGNORECASE),
+    re.compile(r"<link\b[^>]*\bhref\s*=\s*['\"]https?://", re.IGNORECASE),
+    re.compile(r"<audio\b[^>]*\bsrc\s*=\s*['\"]https?://", re.IGNORECASE),
+    re.compile(r"<video\b[^>]*\bsrc\s*=\s*['\"]https?://", re.IGNORECASE),
+    re.compile(r"<source\b[^>]*\bsrc\s*=\s*['\"]https?://", re.IGNORECASE),
+    re.compile(r"url\s*\(\s*['\"]?https?://", re.IGNORECASE),
 )
 
 MDX_ALLOWED_COMPONENTS = frozenset(
@@ -29,17 +44,26 @@ MDX_ALLOWED_COMPONENTS = frozenset(
         "Callout",
         "Table",
         "BarChart",
+        "LineChart",
+        "MetricCard",
+        "MetricGrid",
+        "Badge",
         "ResearchCanvas",
         "Tabs",
         "Tab",
         "Collapsible",
         "ComparisonView",
         "ComparisonColumn",
+        "Mermaid",
+        "MermaidFigure",
+        "MathBlock",
+        "Math",
+        "WebLink",
     }
 )
 
 TSX_ALLOWED_IMPORTS = frozenset(
-    {"react", "./askpdf-canvas-kit.tsx", "./askpdf-kit", "askpdf/canvas-kit"}
+    {"react", "./askpdf-canvas-kit.tsx", "./askpdf-kit", "askpdf/canvas-kit", "@askpdf/kit"}
 )
 
 MIN_CANVAS_SOURCE_CHARS = 80
@@ -57,8 +81,13 @@ def extract_citation_ids(text: str) -> list[str]:
 
 
 def forbidden_canvas_pattern(text: str) -> str | None:
-    for pattern in FORBIDDEN_CANVAS_PATTERNS:
-        hit = pattern.search(text or "")
+    body = text or ""
+    for pattern in NETWORK_EXEC_PATTERNS:
+        hit = pattern.search(body)
+        if hit:
+            return hit.group(0)
+    for pattern in REMOTE_RESOURCE_PATTERNS:
+        hit = pattern.search(body)
         if hit:
             return hit.group(0)
     return None

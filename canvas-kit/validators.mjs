@@ -1,20 +1,12 @@
 import { extractCitationIds } from './shared.mjs';
+import { transform } from 'sucrase';
 import { compileCanvasComponent } from './compile.mjs';
 import { ASKPDF_CANVAS_KIT } from './kit.jsx';
-import { transform } from 'sucrase';
+import { findSecurityViolation } from './security-patterns.mjs';
 
 const KIT_NAMES = new Set(Object.keys(ASKPDF_CANVAS_KIT));
 
 const MIN_BODY_CHARS = 80;
-
-const FORBIDDEN_PATTERNS = [
-  [/\bfetch\s*\(/, 'fetch'],
-  [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
-  [/\bimport\s*\(/, 'dynamic import'],
-  [/https?:\/\//i, 'http url'],
-  [/dangerouslySetInnerHTML/, 'dangerouslySetInnerHTML'],
-  [/<script[\s>]/i, 'script tag'],
-];
 
 const TSX_ALLOWED_IMPORTS = new Set([
   'react',
@@ -26,13 +18,6 @@ const TSX_ALLOWED_IMPORTS = new Set([
 
 function structured(code, message) {
   return { code, message };
-}
-
-function hasForbidden(text) {
-  for (const [re, label] of FORBIDDEN_PATTERNS) {
-    if (re.test(text)) return structured('forbidden_pattern', `forbidden pattern: ${label}`);
-  }
-  return null;
 }
 
 function checkCites(text, allowedIds) {
@@ -50,6 +35,9 @@ function validateTsxSyntax(text) {
     const spec = m[1];
     if (!TSX_ALLOWED_IMPORTS.has(spec) && !spec.startsWith('@askpdf/kit')) {
       errors.push(structured('import_not_allowed', `import not allowlisted: ${spec}`));
+    }
+    if (/^import\s+type\s+/m.test(m[0])) {
+      continue;
     }
   }
   if (!/export\s+default/.test(text)) {
@@ -78,12 +66,12 @@ function validateMdxSurface(text) {
   return errors;
 }
 
-export function validateCanvasSource(format, source, allowedCiteIds) {
+export async function validateCanvasSource(format, source, allowedCiteIds) {
   const errors = [];
   const warnings = [];
   const text = String(source || '').trim();
 
-  const forbid = hasForbidden(text);
+  const forbid = findSecurityViolation(text);
   if (forbid) errors.push(forbid);
 
   if (text.length < MIN_BODY_CHARS) {
@@ -109,7 +97,7 @@ export function validateCanvasSource(format, source, allowedCiteIds) {
 
   if (errors.length === 0) {
     try {
-      compileCanvasComponent(format, text);
+      await compileCanvasComponent(format, text);
     } catch (e) {
       errors.push(structured('compile_error', `compile error: ${e.message}`));
     }

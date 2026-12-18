@@ -50,16 +50,16 @@ test('built iframe runtime has no eval, Function ctor, or MDX/TSX compilers', ()
   }
 });
 
-test('server-compiled MDX boot renders inline Cite via kit', () => {
-  const boot = compileCanvasIframeBootScript('mdx', MDX_SAMPLE);
+test('server-compiled MDX boot renders inline Cite via kit', async () => {
+  const boot = await compileCanvasIframeBootScript('mdx', MDX_SAMPLE);
   assertBootScriptCspSafe(boot);
   const html = renderBootScriptToStaticMarkup(boot);
   assert.match(html, /askpdf-cite/);
   assert.match(html, /data-cite-id="src_doc_a"/);
 });
 
-test('server-compiled TSX boot renders inline Cite via kit', () => {
-  const boot = compileCanvasIframeBootScript('tsx', TSX_SAMPLE);
+test('server-compiled TSX boot renders inline Cite via kit', async () => {
+  const boot = await compileCanvasIframeBootScript('tsx', TSX_SAMPLE);
   assertBootScriptCspSafe(boot);
   const html = renderBootScriptToStaticMarkup(boot);
   assert.match(html, /askpdf-cite/);

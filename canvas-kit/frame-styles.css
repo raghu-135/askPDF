@@ -4,7 +4,18 @@ body {
   color: #1a1a1a;
   line-height: 1.5;
 }
-.askpdf-cite {
+.askpdf-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+.askpdf-cite,
+.askpdf-weblink {
   background: #e8f0fe;
   border: none;
   color: #1a56db;
@@ -13,6 +24,9 @@ body {
   font: inherit;
   margin: 0 2px;
   padding: 0 2px;
+}
+.askpdf-weblink {
+  display: inline;
 }
 .askpdf-callout {
   border-radius: 8px;
@@ -23,16 +37,192 @@ body {
 .askpdf-callout-warning {
   background: #fff8e1;
 }
+.askpdf-badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+.askpdf-badge-neutral {
+  background: #eef2f7;
+  color: #334155;
+}
+.askpdf-badge-success {
+  background: #d3f9d8;
+  color: #2b8a3e;
+}
+.askpdf-badge-warning {
+  background: #fff3bf;
+  color: #e67700;
+}
+.askpdf-badge-danger {
+  background: #ffe3e3;
+  color: #c92a2a;
+}
+.askpdf-table-wrap {
+  margin: 12px 0;
+}
+.askpdf-table-search input {
+  width: 100%;
+  max-width: 280px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  font: inherit;
+}
 .askpdf-table {
   border-collapse: collapse;
   width: 100%;
-  margin: 12px 0;
 }
 .askpdf-table th,
 .askpdf-table td {
   border: 1px solid #ddd;
   padding: 6px 8px;
   text-align: left;
+}
+.askpdf-table-sort {
+  background: none;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  color: inherit;
+}
+.askpdf-tabs {
+  margin: 12px 0;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.askpdf-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f8fafc;
+}
+.askpdf-tab,
+.askpdf-tab-active {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: #475569;
+}
+.askpdf-tab-active {
+  background: #fff;
+  color: #1e40af;
+  box-shadow: inset 0 -2px 0 #2563eb;
+}
+.askpdf-tabpanel {
+  padding: 12px 16px;
+}
+.askpdf-tab-slot {
+  display: none;
+}
+.askpdf-chart {
+  margin: 12px 0;
+}
+.askpdf-chart-svg {
+  width: 100%;
+  height: auto;
+  max-width: 480px;
+}
+.askpdf-chart-grid {
+  stroke: #e5e7eb;
+  stroke-width: 1;
+}
+.askpdf-chart-bar {
+  fill: #4c6ef5;
+}
+.askpdf-chart-tick {
+  font-size: 10px;
+  fill: #64748b;
+}
+.askpdf-chart-value {
+  font-size: 10px;
+  fill: #1e293b;
+  font-weight: 600;
+}
+.askpdf-chart-tooltip rect {
+  fill: rgba(15, 23, 42, 0.92);
+}
+.askpdf-chart-tooltip text {
+  fill: #fff;
+  font-size: 10px;
+}
+.askpdf-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.askpdf-metric-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: #fff;
+}
+.askpdf-metric-label {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+.askpdf-metric-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin-top: 4px;
+}
+.askpdf-metric-delta {
+  font-size: 0.8rem;
+  margin-top: 4px;
+}
+.askpdf-metric-delta-up {
+  color: #2b8a3e;
+}
+.askpdf-metric-delta-down {
+  color: #c92a2a;
+}
+.askpdf-metric-detail {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  margin-top: 6px;
+}
+.askpdf-math {
+  margin: 8px 0;
+}
+.askpdf-math-display {
+  display: block;
+  text-align: center;
+}
+.askpdf-mermaid {
+  margin: 12px 0;
+  overflow-x: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 8px;
+  background: #fafafa;
+}
+.askpdf-mermaid-error {
+  border-color: #f5c2c7;
+  background: #fff5f5;
+}
+.askpdf-mermaid-error pre {
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+  color: #842029;
+}
+.askpdf-mermaid svg {
+  max-width: 100%;
+  height: auto;
 }
 .askpdf-canvas-fatal {
   border: 1px solid #f5c2c7;
@@ -46,14 +236,8 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-.askpdf-barchart-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 120px;
-}
-.askpdf-barchart-bar {
-  flex: 1;
-  background: #4c6ef5;
-  min-width: 8px;
+@media (max-width: 640px) {
+  .askpdf-comparison {
+    grid-template-columns: 1fr;
+  }
 }
