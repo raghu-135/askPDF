@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, CircularProgress } from '@mui/material';
 import type { CanvasSpecV2 } from '../../lib/canvas-spec';
-
-const CITE_MESSAGE_TYPE = 'askpdf-canvas-cite';
-const ERROR_MESSAGE_TYPE = 'askpdf-canvas-error';
+import {
+  CANVAS_ERROR_MESSAGE_TYPE,
+  handleCanvasIframeMessage,
+  openExternalCanvasUrl,
+} from '../../lib/canvas-iframe-bridge';
 
 function escapeScriptClose(script: string): string {
   return script.replace(/<\/script/gi, '<\\/script');
@@ -13,7 +15,7 @@ function buildBootScript(spec: CanvasSpecV2): string | null {
   const compiled = spec.compiled_script?.trim();
   if (!compiled) return null;
   return escapeScriptClose(
-    `try { ${compiled} } catch (e) { window.parent.postMessage({ type: '${ERROR_MESSAGE_TYPE}', message: String(e && e.message || e) }, '*'); }`,
+    `try { ${compiled} } catch (e) { window.parent.postMessage({ type: '${CANVAS_ERROR_MESSAGE_TYPE}', message: String(e && e.message || e) }, '*'); }`,
   );
 }
 
@@ -62,13 +64,10 @@ export default function CanvasSandboxFrame({
 
   const onMessage = useCallback(
     (event: MessageEvent) => {
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame || event.source !== frame) return;
-      const data = event.data;
-      if (!data || typeof data !== 'object') return;
-      if (data.type === CITE_MESSAGE_TYPE && typeof data.citeId === 'string') {
-        onCiteClick?.(data.citeId);
-      }
+      handleCanvasIframeMessage(event, iframeRef.current?.contentWindow, {
+        onCiteClick,
+        onOpenUrl: openExternalCanvasUrl,
+      });
     },
     [onCiteClick],
   );

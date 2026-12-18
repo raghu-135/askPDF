@@ -37,3 +37,22 @@ def test_validate_rejects_fetch_in_tsx():
     )
     result = validate_canvas_source(format="tsx", source=source, allowed_cite_ids=_allowed())
     assert not result.ok
+
+
+def test_validate_allows_https_in_prose_rejects_remote_img():
+    source = (
+        "# Sources\n\n"
+        "A cited summary referencing https://example.com/paper and benchmark notes for reviewers. "
+        "<Cite id=\"src_doc_a\"/>"
+    )
+    ok = validate_canvas_source(format="mdx", source=source, allowed_cite_ids=_allowed())
+    assert ok.ok
+
+    bad = (
+        "# Bad\n\n"
+        "Enough padding text to satisfy the canvas minimum length gate for MDX validation tests. "
+        "<img src=\"https://evil.test/x.png\" /> "
+        "<Cite id=\"src_doc_a\"/>"
+    )
+    blocked = validate_canvas_source(format="mdx", source=bad, allowed_cite_ids=_allowed())
+    assert not blocked.ok

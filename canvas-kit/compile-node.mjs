@@ -6,8 +6,8 @@ import { compileCanvasComponentBody, KIT_NAMES } from './compile-core.mjs';
 
 export { KIT_NAMES } from './compile-core.mjs';
 
-export function compileCanvasComponent(format, source) {
-  const body = compileCanvasComponentBody(format, source);
+export async function compileCanvasComponent(format, source) {
+  const body = await compileCanvasComponentBody(format, source);
   const factory = new Function(
     'React',
     'Fragment',

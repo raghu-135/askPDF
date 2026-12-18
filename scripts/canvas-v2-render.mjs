@@ -28,7 +28,7 @@ try {
   process.exit(1);
 }
 try {
-  const html = renderCanvasMarkup(payload.format, payload.source || '');
+  const html = await renderCanvasMarkup(payload.format, payload.source || '');
   process.stdout.write(JSON.stringify({ ok: true, html }));
 } catch (e) {
   process.stdout.write(JSON.stringify({ ok: false, error: e.message }));

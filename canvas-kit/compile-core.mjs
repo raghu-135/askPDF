@@ -1,26 +1,45 @@
 import { compileSync } from '@mdx-js/mdx';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import { transform } from 'sucrase';
+import { remarkMathToMathBlock } from './mdx-plugins.mjs';
+import { transformCanvasSource } from './source-transform.mjs';
+import { ASKPDF_CANVAS_KIT } from './kit.jsx';
 
-export const KIT_NAMES = [
-  'Cite',
-  'Callout',
-  'Table',
-  'BarChart',
-  'Tabs',
-  'Tab',
-  'Collapsible',
-  'ComparisonView',
-  'ComparisonColumn',
-  'ResearchCanvas',
-];
+export const KIT_NAMES = Object.keys(ASKPDF_CANVAS_KIT).filter((name) => name !== 'Math');
 
 const KIT_DESTRUCTURE = `var { ${KIT_NAMES.join(', ')} } = kit;`;
 
+const TSX_KIT_IMPORT_RES =
+  /import\s+(?:type\s+)?(?:\{[^}]+\}|\w+)\s+from\s+['"](?:\.\/askpdf-canvas-kit\.tsx|\.\/askpdf-kit|askpdf\/canvas-kit|@askpdf\/kit)['"]\s*;?\s*\n?/g;
+
+const REACT_IMPORT_LINE =
+  /^import\s+(?:(type)\s+)?(?:React(?:\s*,\s*\{([^}]*)\})?|\{([^}]*)\}|\*\s+as\s+(\w+))\s+from\s+['"]react['"]\s*;?\s*$/gm;
+
 function preprocessTsx(source) {
-  return String(source || '')
-    .replace(/import\s+React[^;]*from\s+['"]react['"]\s*;?\n?/g, '')
-    .replace(/import\s+\{[^}]+\}\s+from\s+['"]@askpdf\/kit['"]\s*;?\n?/g, '')
-    .replace(/import\s+\{[^}]+\}\s+from\s+['"]askpdf\/canvas-kit['"]\s*;?\n?/g, '');
+  const reactBindings = new Set();
+  let text = String(source || '');
+  text = text.replace(REACT_IMPORT_LINE, (line, typeKw, namedWithReact, namedOnly, namespace) => {
+    if (typeKw === 'type') return '';
+    if (namespace) {
+      reactBindings.add(namespace);
+      return '';
+    }
+    const named = (namedWithReact || namedOnly || '').trim();
+    if (!named) return '';
+    for (const part of named.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const [orig] = trimmed.split(/\s+as\s+/);
+      if (orig && orig !== 'type') reactBindings.add(orig.trim());
+    }
+    return '';
+  });
+  text = text.replace(TSX_KIT_IMPORT_RES, '');
+  if (reactBindings.size) {
+    text = `const { ${[...reactBindings].join(', ')} } = React;\n${text}`;
+  }
+  return text;
 }
 
 export function compileTsxComponentBody(source) {
@@ -41,6 +60,7 @@ export function compileMdxComponentBody(source) {
   const compiled = compileSync(String(source || ''), {
     outputFormat: 'function-body',
     development: false,
+    remarkPlugins: [remarkGfm, remarkMath, remarkMathToMathBlock],
   });
   let body = String(compiled.value || compiled);
   body = body.replace(/^import\s+[^;]+from\s+['"]react\/jsx-runtime['"];?\s*/gm, '');
@@ -61,9 +81,10 @@ export function compileMdxComponentBody(source) {
   return `${body}\nreturn MDXContent;`;
 }
 
-export function compileCanvasComponentBody(format, source) {
-  if (format === 'tsx') return compileTsxComponentBody(source);
-  if (format === 'mdx') return compileMdxComponentBody(source);
+export async function compileCanvasComponentBody(format, source) {
+  const transformed = await transformCanvasSource(format, source);
+  if (format === 'tsx') return compileTsxComponentBody(transformed);
+  if (format === 'mdx') return compileMdxComponentBody(transformed);
   throw new Error(`unsupported canvas format: ${format}`);
 }
 
@@ -86,8 +107,8 @@ export function buildIframeBootScript(componentBody) {
   );
 }
 
-export function compileCanvasIframeBootScript(format, source) {
-  const body = compileCanvasComponentBody(format, source);
+export async function compileCanvasIframeBootScript(format, source) {
+  const body = await compileCanvasComponentBody(format, source);
   return buildIframeBootScript(body);
 }
 
