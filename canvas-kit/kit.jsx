@@ -246,11 +246,6 @@ export function BarChart({ data = [], xKey, yKey, title, height = 200 }) {
   );
 }
 
-function normalizeSeries(data, xKey, yKeys) {
-  const keys = yKeys?.length ? yKeys : [];
-  return { points: data || [], keys };
-}
-
 export function LineChart({ data = [], xKey, yKey, yKeys, title, height = 200 }) {
   const [hover, setHover] = React.useState(null);
   const width = 420;
