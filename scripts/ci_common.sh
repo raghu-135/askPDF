@@ -11,8 +11,9 @@ export COMPOSE_PROFILES="${ASKPDF_CI_COMPOSE_PROFILES:-}"
 export ASKPDF_BUILDKIT_CACHE_REF="${ASKPDF_BUILDKIT_CACHE_REF:-}"
 
 COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.integration.yml)
-# Images that downstream jobs must load (local tags).
-ASKPDF_CI_IMAGE_TAGS=(
+
+# Authoritative list of local image tags built and published for CI.
+ASKPDF_CI_IMAGE_TAGS_ALL=(
   askpdf-rag-service
   askpdf-runtime-control-plane
   askpdf-langgraph-runtime
@@ -24,6 +25,61 @@ ASKPDF_CI_IMAGE_TAGS=(
   askpdf-hermes-gateway:ci
   askpdf-hermes-runtime:ci
 )
+
+# Default: full set (docker-build / publish / verify).
+ASKPDF_CI_IMAGE_TAGS=("${ASKPDF_CI_IMAGE_TAGS_ALL[@]}")
+
+# Per-downstream-job subsets (must stay in sync with run_tests.sh compose image checks).
+ASKPDF_CI_IMAGE_GROUP_test_suite=(
+  askpdf-rag-service
+  askpdf-runtime-control-plane
+  askpdf-langgraph-runtime
+  askpdf-langgraph-runtime-tests
+  askpdf-test-runner:ci
+  askpdf-fake-llm:ci
+)
+
+ASKPDF_CI_IMAGE_GROUP_hermes_runtime=(
+  askpdf-rag-service
+  askpdf-langgraph-runtime
+  askpdf-test-runner:ci
+  askpdf-fake-llm:ci
+  askpdf-hermes-gateway:ci
+  askpdf-hermes-runtime:ci
+)
+
+askpdf_ci_tag_in_list() {
+  local needle="$1"
+  shift
+  local item
+  for item in "$@"; do
+    if [ "$item" = "$needle" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Set ASKPDF_CI_IMAGE_TAGS to the tags required for a downstream job group.
+# Group names: all (default), test-suite, hermes-runtime.
+askpdf_ci_apply_image_group() {
+  local group="${1:-all}"
+  case "$group" in
+    all)
+      ASKPDF_CI_IMAGE_TAGS=("${ASKPDF_CI_IMAGE_TAGS_ALL[@]}")
+      ;;
+    test-suite)
+      ASKPDF_CI_IMAGE_TAGS=("${ASKPDF_CI_IMAGE_GROUP_test_suite[@]}")
+      ;;
+    hermes-runtime)
+      ASKPDF_CI_IMAGE_TAGS=("${ASKPDF_CI_IMAGE_GROUP_hermes_runtime[@]}")
+      ;;
+    *)
+      echo "unknown ASKPDF CI image group: $group" >&2
+      return 1
+      ;;
+  esac
+}
 
 compose_env() {
   docker compose --env-file .env.ci "${COMPOSE_FILES[@]}" "$@"
