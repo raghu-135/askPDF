@@ -18,6 +18,7 @@ from app.services.agent_task_canvas_chat import (
 )
 from app.services.canvas_format_settings import normalize_canvas_format
 from app.services.canvas_service import CanvasService, CanvasValidationError
+from app.services.canvas_run_citation_catalog import resolve_research_canvas_citation_context
 from app.services.canvas_v2_pipeline import apply_str_replace, compile_canvas_v2_source
 from app.services.canvas_v2_repair import (
     canvas_repair_model_name,
@@ -132,7 +133,12 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
 
         settings = await _thread_settings(thread_id)
         repair_model = canvas_repair_model_name(settings.get("llm_model"))
-        merged_allowed = set(request.allowed_cite_ids)
+        citation_catalog, merged_allowed = await resolve_research_canvas_citation_context(
+            run_id=context.run_id,
+            thread_id=thread_id,
+            request_catalog=request.citation_catalog,
+            request_allowed=request.allowed_cite_ids,
+        )
 
         async def _repair(*, format: CanvasAuthoringFormat, source: str, errors: list[str]) -> str | None:
             return await repair_canvas_source_via_llm(
@@ -157,7 +163,7 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
             format=canvas_format,
             source=source,
             allowed_cite_ids=merged_allowed,
-            citation_catalog=request.citation_catalog,
+            citation_catalog=citation_catalog,
             repair_fn=_repair,
             mdx_fallback_fn=_mdx_fallback,
         )

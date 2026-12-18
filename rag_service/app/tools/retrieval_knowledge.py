@@ -7,6 +7,7 @@ import json
 import logging
 import re
 from collections import defaultdict
+from dataclasses import replace
 from typing import Any, Mapping
 
 from app.agent.evidence_contract import evidence_segment
@@ -21,6 +22,7 @@ from app.rag.retrieval import (
 from app.tools.contracts import InspectDocumentRequest, ReadContextRequest, SearchKnowledgeRequest
 from app.tools.context import ToolInvocationContext
 from app.tools.services import DefaultToolServices, get_tool_services
+from app.services.embedding_model_service import EmbeddingModelResolutionError, resolve_thread_embedding_context
 from app.services.embedding_tokenizer import EmbeddingTokenizerUnavailableError, resolve_embedding_tokenizer
 from runtime_protocol.read_context_pages import (
     chunk_page_numbers,
@@ -29,6 +31,18 @@ from runtime_protocol.read_context_pages import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _with_thread_embedding(context: ToolInvocationContext) -> ToolInvocationContext | None:
+    if not context.thread_id:
+        return None
+    if context.embedding_model:
+        return context
+    try:
+        thread_ctx = await resolve_thread_embedding_context(context.thread_id)
+    except EmbeddingModelResolutionError:
+        return None
+    return replace(context, embedding_model=thread_ctx.embedding_model)
 
 
 def _cursor_offset(value: str | None) -> int:
@@ -297,6 +311,7 @@ async def search_knowledge(request: SearchKnowledgeRequest, context: ToolInvocat
     tool_name = "search_knowledge"
     services = services or get_tool_services()
     try:
+        context = await _with_thread_embedding(context) or context
         if not context.thread_id or not context.embedding_model:
             return make_tool_result(tool_name=tool_name, content="No thread context found.", context=context, started=started, warnings=[ToolWarningCode.MISSING_THREAD_CONTEXT])
         lookup, file_hashes = await _scoped_files(context, request.document_id, services)
@@ -870,6 +885,7 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
     tool_name = "read_context"
     services = services or get_tool_services()
     try:
+        context = await _with_thread_embedding(context) or context
         if not context.thread_id or not context.embedding_model:
             return make_tool_result(tool_name=tool_name, content="No thread context found.", context=context, started=started, warnings=[ToolWarningCode.MISSING_THREAD_CONTEXT])
         from runtime_protocol.read_context_pages import parse_pages_spec, page_coverage_gap_lines
