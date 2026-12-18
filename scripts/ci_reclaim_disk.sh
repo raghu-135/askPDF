@@ -43,8 +43,16 @@ if [ "$mode" = "all" ] || [ "$mode" = "docker" ]; then
   for project in askpdf-runtime-integration-test askpdf-hermes-ci askpdf-ci-prefetch; do
     COMPOSE_PROFILES=integration docker compose "${COMPOSE_FILES[@]}" -p "$project" down --volumes --remove-orphans 2>/dev/null || true
   done
-  docker image prune -af 2>/dev/null || true
+  # Dangling layers only; never `prune -af` (would delete pre-built CI tags with no
+  # running containers after compose down).
+  docker image prune -f 2>/dev/null || true
   docker builder prune -af 2>/dev/null || true
+  for disposable_tag in \
+    askpdf-rag-service-smoke:local \
+    askpdf-runtime-control-plane \
+    askpdf-langgraph-runtime-tests; do
+    docker image rm -f "$disposable_tag" 2>/dev/null || true
+  done
   echo "ci_reclaim_disk: docker cleanup after"
   df -h / || true
 fi

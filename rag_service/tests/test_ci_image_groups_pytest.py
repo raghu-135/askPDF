@@ -27,6 +27,7 @@ def _repository_root() -> Path:
 
 REPOSITORY_ROOT = _repository_root()
 CI_COMMON = REPOSITORY_ROOT / "scripts" / "ci_common.sh"
+CI_RECLAIM_DISK = REPOSITORY_ROOT / "scripts" / "ci_reclaim_disk.sh"
 
 
 def _group_tags(group: str) -> list[str]:
@@ -54,6 +55,18 @@ def test_test_suite_group_matches_main_ci_job() -> None:
     assert "askpdf-runtime-control-plane" in tags
     assert "askpdf-hermes-gateway:ci" not in tags
     assert "askpdf-hermes-runtime:ci" not in tags
+
+
+def test_ci_reclaim_disk_never_prunes_all_images() -> None:
+    script = CI_RECLAIM_DISK.read_text()
+    forbidden = (
+        "image prune -af",
+        "image prune -a ",
+        "image prune --all",
+        "image prune -a --force",
+    )
+    for pattern in forbidden:
+        assert pattern not in script, f"ci_reclaim_disk.sh must not use {pattern!r}"
 
 
 def test_hermes_runtime_group_matches_hermes_proof_job() -> None:
