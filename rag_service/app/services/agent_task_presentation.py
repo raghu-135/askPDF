@@ -322,6 +322,7 @@ def _manifest_from_tool_events(
     *,
     run_events: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
+    from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
     """Synthesize manifest entries from persisted tool telemetry when artifacts were not staged."""
 
     entries: list[dict[str, Any]] = []
@@ -336,7 +337,7 @@ def _manifest_from_tool_events(
         if payload:
             candidates.append(payload)
     for payload in candidates:
-        tool_name = str(payload.get("tool_name") or "").strip()
+        tool_name = canonical_askpdf_tool_name(str(payload.get("tool_name") or "").strip())
         if not tool_name or tool_name not in MANIFEST_EVIDENCE_TOOLS:
             continue
         if payload.get("ok") is not True:
@@ -478,3 +479,39 @@ def resolve_run_evidence_manifest(
         + _gap_lines((dict(getattr(final_report, "provenance_json", None) or {})).get("evidence_gaps"))
     ))
     return manifest, gaps
+
+
+async def merge_delivery_evidence_into_gap_context(
+    context: Mapping[str, Any],
+    *,
+    task: Any,
+    run: Any,
+    artifacts: list[Any] | None = None,
+    run_events: list[Any] | None = None,
+) -> dict[str, Any]:
+    """Align Result Review delivery gates with resolve_run_evidence_manifest (MCP tool audits, canvases)."""
+
+    from runtime_protocol.research_gaps import manifest_has_document_evidence
+
+    from app.services.agent_task_research_canvases import list_research_canvas_refs_for_task_ids
+
+    merged = dict(context)
+    manifest, _ = resolve_run_evidence_manifest(run, artifacts=artifacts, run_events=run_events)
+    existing = merged.get("task_evidence_manifest")
+    if manifest:
+        if not isinstance(existing, list) or not manifest_has_document_evidence(existing):
+            merged["task_evidence_manifest"] = manifest
+    if not merged.get("task_canvas_published") and task is not None:
+        thread_id = str(getattr(task, "thread_id", "") or "")
+        task_id = str(getattr(task, "id", "") or "")
+        if thread_id and task_id:
+            refs = await list_research_canvas_refs_for_task_ids(thread_id, [task_id])
+            canvas_refs = refs.get(task_id) or []
+            if canvas_refs:
+                merged["task_canvas_published"] = True
+                lead = canvas_refs[0]
+                merged.setdefault(
+                    "task_canvas_ref",
+                    {"id": lead.get("id"), "title": lead.get("title")},
+                )
+    return merged

@@ -1,0 +1,57 @@
+import uuid
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.models.canvas_v2 import CanvasSpecV2
+from app.services.canvas_v2_pipeline import CanvasPipelineResult
+from app.tools.context import ToolInvocationContext
+from app.tools.research_canvas import ResearchCanvasRequest, invoke_research_canvas
+
+
+def _mdx() -> str:
+    return (
+        "# Report\n\n"
+        "Findings with enough length to satisfy canvas validation in the automated test harness. "
+        "<Cite id=\"src_doc_a\"/>"
+    )
+
+
+@pytest.mark.asyncio
+async def test_research_canvas_links_task_from_mcp_task_id_extension(sample_thread, monkeypatch):
+    task_id = str(uuid.uuid4())
+    run_id = str(uuid.uuid4())
+    mock_service = AsyncMock()
+    mock_service.create = AsyncMock(return_value={"id": "canvas-linked", "title": "Linked"})
+
+    spec = CanvasSpecV2(
+        format="mdx",
+        title="Linked",
+        source=_mdx(),
+        compiled_script="/* compiled */",
+        citations=[],
+    )
+    monkeypatch.setattr(
+        "app.tools.research_canvas.compile_canvas_v2_source",
+        AsyncMock(return_value=CanvasPipelineResult(spec=spec, validation=None)),
+    )
+    monkeypatch.setattr("app.tools.research_canvas.CanvasService", lambda: mock_service)
+    monkeypatch.setattr("app.tools.research_canvas.ensure_deep_task_canvas_chat_turn", AsyncMock())
+    monkeypatch.setattr("app.tools.research_canvas._thread_canvas_format", AsyncMock(return_value="mdx"))
+    monkeypatch.setattr("app.tools.research_canvas._thread_settings", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        "app.tools.research_canvas.resolve_research_canvas_citation_context",
+        AsyncMock(return_value=({}, {"src_doc_a"})),
+    )
+
+    context = ToolInvocationContext(
+        thread_id=sample_thread.id,
+        run_id=run_id,
+        extensions={"task_id": task_id},
+    )
+    result = await invoke_research_canvas(
+        ResearchCanvasRequest(operation="create", title="Linked", source=_mdx()),
+        context,
+    )
+    assert result.ok is True
+    assert mock_service.create.await_args.kwargs["task_id"] == task_id

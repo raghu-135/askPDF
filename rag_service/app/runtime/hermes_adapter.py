@@ -89,7 +89,7 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
             profile.get("context_window")
             or config.get("context_window")
             or data.get("context_window")
-            or 32_768
+            or 65_536
         )
         user_question = str((dict(request.input or {})).get("question") or data.get("question") or "").strip()
         extensions = {

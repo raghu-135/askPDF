@@ -29,6 +29,30 @@ def test_validate_rejects_unknown_cite():
     assert any("unknown cite" in err for err in result.errors)
 
 
+def test_validate_rejects_tabs_dot_tab_member_expression():
+    source = (
+        "# Title\n\n"
+        "Enough body text here to pass the minimum length gate for validation in tests. "
+        "<Tabs><Tabs.Tab label=\"A\">x</Tabs.Tab></Tabs> "
+        "<Cite id=\"src_doc_a\"/>"
+    )
+    result = validate_canvas_source(format="mdx", source=source, allowed_cite_ids=_allowed())
+    assert not result.ok
+    assert any("Tabs.Tab" in err for err in result.errors)
+
+
+def test_validate_rejects_unknown_component():
+    source = (
+        "# Title\n\n"
+        "Enough body text here to pass the minimum length gate for validation in tests. "
+        "<UnknownWidget /> "
+        "<Cite id=\"src_doc_a\"/>"
+    )
+    result = validate_canvas_source(format="mdx", source=source, allowed_cite_ids=_allowed())
+    assert not result.ok
+    assert any("UnknownWidget" in err for err in result.errors)
+
+
 def test_validate_rejects_fetch_in_tsx():
     pad = " ".join(["word"] * 12)
     source = (

@@ -380,7 +380,7 @@ def test_hermes_tool_events_are_normalized_and_argument_values_are_removed():
     assert payload["tool_name"] == "search_document_by_id"
     assert payload["tool_call_id"] is None
     assert payload["duration_ms"] == 250
-    assert "result_count" not in payload
+    assert payload["result_count"] == 55
     assert payload["ok"] is True
     assert "arguments" not in payload
 

@@ -36,6 +36,7 @@ from runtime_protocol.research_gaps import (
     guidance_waives_web_benchmarks,
     limitation_topic_keys,
 )
+from app.services.agent_task_presentation import merge_delivery_evidence_into_gap_context
 from app.runtime.budgets import configured_budget_value
 
 
@@ -460,6 +461,37 @@ def _drop_waived_web_gaps(gaps: list[str], guidance_texts: list[str]) -> list[st
     ]
 
 
+async def _resolved_delivery_gap_context(
+    session,
+    task: AgentTask,
+    task_result: Mapping[str, Any],
+    run: AgentRun,
+    *,
+    result_envelope: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    from app.product_orchestration.repository import AgentWorkflowRepository
+
+    base = _delivery_gap_context(task, task_result, result_envelope=result_envelope)
+    run_events = await AgentWorkflowRepository().list_run_events(run.id)
+    artifacts = list(
+        (
+            await session.execute(
+                select(AgentTaskArtifact).where(
+                    AgentTaskArtifact.task_id == task.id,
+                    AgentTaskArtifact.deleted_at.is_(None),
+                )
+            )
+        ).scalars().all()
+    )
+    return await merge_delivery_evidence_into_gap_context(
+        base,
+        task=task,
+        run=run,
+        artifacts=artifacts,
+        run_events=run_events,
+    )
+
+
 def _delivery_gap_context(
     task: AgentTask,
     task_result: Mapping[str, Any],
@@ -732,13 +764,16 @@ async def apply_neutral_task_completion(
                 for value in task_result.get("gaps") or []
                 if gap_display_line(value)
             ))
+            delivery_context = await _resolved_delivery_gap_context(
+                session, task, task_result, run,
+            )
             gaps = _filter_interrupt_gaps(
                 _enrich_result_gaps(
                     budget,
                     raw_gaps,
                     task_result,
                     guidance_texts=guidance_texts,
-                    delivery_context=_delivery_gap_context(task, task_result),
+                    delivery_context=delivery_context,
                 ),
                 provisional_text,
                 task_result,
@@ -1209,15 +1244,20 @@ async def apply_runtime_task_delta(
                     ]
                     interrupt_gaps = _canonical_gap_lines(interrupt_value.get("gaps") or [])
                     if task_result:
+                        delivery_context = await _resolved_delivery_gap_context(
+                            session,
+                            task,
+                            task_result,
+                            run,
+                            result_envelope=result_envelope,
+                        )
                         enriched_gaps = _filter_interrupt_gaps(
                             _enrich_result_gaps(
                                 task.budgets_json if isinstance(task.budgets_json, Mapping) else {},
                                 _canonical_gap_lines(task_result.get("gaps") or []),
                                 task_result,
                                 guidance_texts=_task_guidance_texts(task.config_json),
-                                delivery_context=_delivery_gap_context(
-                                    task, task_result, result_envelope=result_envelope,
-                                ),
+                                delivery_context=delivery_context,
                             ),
                             str(task_result.get("text") or ""),
                             task_result,
@@ -1277,15 +1317,20 @@ async def apply_runtime_task_delta(
                         for value in task_result.get("gaps") or []
                         if gap_display_line(value)
                     ))
+                    delivery_context = await _resolved_delivery_gap_context(
+                        session,
+                        task,
+                        task_result,
+                        run,
+                        result_envelope=result_envelope,
+                    )
                     gaps = _filter_interrupt_gaps(
                         _enrich_result_gaps(
                             task.budgets_json if isinstance(task.budgets_json, Mapping) else {},
                             raw_gaps,
                             task_result,
                             guidance_texts=guidance_texts,
-                            delivery_context=_delivery_gap_context(
-                                task, task_result, result_envelope=result_envelope,
-                            ),
+                            delivery_context=delivery_context,
                         ),
                         provisional_text,
                         task_result,

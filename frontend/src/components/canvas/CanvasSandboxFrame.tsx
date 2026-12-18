@@ -53,14 +53,21 @@ export default function CanvasSandboxFrame({
 
   const bootScript = useMemo(() => buildBootScript(spec), [spec]);
 
+  const citeCatalogScript = useMemo(() => {
+    const catalog = Object.fromEntries(
+      (spec.citations ?? []).map((cite) => [cite.cite_id, { label: cite.label, title: cite.label }]),
+    );
+  return `<script>window.__ASKPDF_CITE_CATALOG__=${JSON.stringify(catalog)};</script>`;
+  }, [spec.citations]);
+
   const srcDoc = useMemo(() => {
     if (!shellHtml || !bootScript) return null;
-    const boot = `<script>${bootScript}</script>`;
+    const boot = `${citeCatalogScript}<script>${bootScript}</script>`;
     if (shellHtml.includes('</body>')) {
       return shellHtml.replace('</body>', `${boot}</body>`);
     }
     return `${shellHtml}${boot}`;
-  }, [shellHtml, bootScript]);
+  }, [shellHtml, bootScript, citeCatalogScript]);
 
   const onMessage = useCallback(
     (event: MessageEvent) => {

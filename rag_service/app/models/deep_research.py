@@ -106,7 +106,7 @@ class AgentTaskCreateRequest(BaseModel):
     definition_id: str = Field(min_length=1, max_length=200)
     objective: str = Field(min_length=1, max_length=20_000)
     llm_model: str = Field(min_length=1, max_length=300)
-    context_window: int = Field(default=32_768, ge=2_048, le=2_000_000)
+    context_window: int = Field(default=65_536, ge=2_048, le=2_000_000)
     context_budget: Optional[ContextBudgetOverride] = None
     web_search_mode: Literal["off", "ask", "on"] = "off"
     browser_access_mode: Literal["off", "ask", "on"] = "off"
