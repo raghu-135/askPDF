@@ -43,6 +43,18 @@ async def test_research_canvas_links_task_from_mcp_task_id_extension(sample_thre
         "app.tools.research_canvas.resolve_research_canvas_citation_context",
         AsyncMock(return_value=({}, {"src_doc_a"})),
     )
+    monkeypatch.setattr(
+        "app.tools.research_canvas.resolve_task_canvas_supersedes_id",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        "app.tools.research_canvas.resolve_quoted_canvas_supersedes_id",
+        AsyncMock(return_value=(None, False)),
+    )
+    monkeypatch.setattr(
+        "app.tools.research_canvas.resolve_publish_supersedes_id",
+        AsyncMock(return_value=(None, False)),
+    )
 
     context = ToolInvocationContext(
         thread_id=sample_thread.id,
