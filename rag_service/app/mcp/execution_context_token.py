@@ -14,6 +14,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from app.tools.context import ToolInvocationContext
+from runtime_protocol.execution_task_context import bind_task_id_extensions
 from app.runtime.hermes_config import HermesConfigurationError, hermes_model_context_length
 
 
@@ -88,8 +89,7 @@ def issue_execution_context_token(
     canonical_allowed_tools = sorted({value.strip() for value in allowed_tools})
     issued_at = int(time.time())
     context_data = context.as_dict()
-    extensions = dict(context_data.get("extensions") or {})
-    extensions["task_id"] = task_id
+    extensions = bind_task_id_extensions(context_data.get("extensions") or {}, task_id)
     context_data["extensions"] = extensions
     payload = {
         "v": 1,

@@ -1,5 +1,6 @@
 /** Fixed askPDF research canvas component kit (iframe + validation allowlist). */
 import React from 'react';
+import { resolveChartKeys } from './chart-keys.mjs';
 import katex from 'katex';
 
 const CITE_MESSAGE_TYPE = 'askpdf-canvas-cite';
@@ -11,6 +12,28 @@ function postToHost(type, payload) {
   } catch {
     /* ignore */
   }
+}
+
+function citeCatalog() {
+  const root = globalThis.window;
+  return root && root.__ASKPDF_CITE_CATALOG__ ? root.__ASKPDF_CITE_CATALOG__ : {};
+}
+
+function citeDisplayLabel(id, children) {
+  if (children != null && String(children).trim() !== '') {
+    return children;
+  }
+  const raw = String(id || '');
+  const entry = citeCatalog()[raw] || citeCatalog()[raw.toLowerCase()];
+  if (entry && entry.label) return entry.label;
+  if (entry && entry.title) return String(entry.title);
+  if (entry && entry.file_name) {
+    const page = entry.page_start ?? entry.page;
+    if (page != null && page !== '') return `${entry.file_name} p. ${page}`;
+    return String(entry.file_name);
+  }
+  if (/^src_[0-9a-f]{8,}/i.test(raw)) return 'Source';
+  return raw || 'Source';
 }
 
 function postCite(citeId) {
@@ -37,9 +60,16 @@ export function WebLink({ href, children, className }) {
 }
 
 export function Cite({ id, children }) {
-  const label = children ?? id;
+  const label = citeDisplayLabel(id, children);
+  const title = citeCatalog()[String(id || '').toLowerCase()]?.label || label;
   return (
-    <button type="button" className="askpdf-cite" data-cite-id={id} onClick={() => postCite(id)}>
+    <button
+      type="button"
+      className="askpdf-cite"
+      data-cite-id={id}
+      title={typeof title === 'string' ? title : undefined}
+      onClick={() => postCite(id)}
+    >
       {label}
     </button>
   );
@@ -184,9 +214,10 @@ export function BarChart({ data = [], xKey, yKey, title, height = 200 }) {
   const [hover, setHover] = React.useState(null);
   const width = 420;
   const rows = chartRows(data);
+  const { xKey: xResolved, yKey: yResolved } = resolveChartKeys(rows, xKey, yKey);
   const innerW = width - CHART_PAD.left - CHART_PAD.right;
   const innerH = height - CHART_PAD.top - CHART_PAD.bottom;
-  const values = rows.map((d) => Number(d[yKey]) || 0);
+  const values = rows.map((d) => Number(d[yResolved]) || 0);
   const maxY = values.length ? globalThis.Math.max(...values, 1) : 1;
   const step = innerW / globalThis.Math.max(rows.length, 1);
   const barW = globalThis.Math.max(8, step * 0.65);
@@ -209,11 +240,11 @@ export function BarChart({ data = [], xKey, yKey, title, height = 200 }) {
             );
           })}
           {rows.map((d, i) => {
-            const val = Number(d[yKey]) || 0;
+            const val = Number(d[yResolved]) || 0;
             const h = (val / maxY) * innerH;
             const x = i * step + (step - barW) / 2;
             const y = innerH - h;
-            const label = cellText(d[xKey]);
+            const label = cellText(d[xResolved]);
             const active = hover === i;
             return (
               <g
@@ -249,8 +280,9 @@ export function BarChart({ data = [], xKey, yKey, title, height = 200 }) {
 export function LineChart({ data = [], xKey, yKey, yKeys, title, height = 200 }) {
   const [hover, setHover] = React.useState(null);
   const width = 420;
-  const seriesKeys = yKeys?.length ? yKeys : yKey ? [yKey] : [];
   const points = chartRows(data);
+  const { xKey: xResolved, yKey: yResolved } = resolveChartKeys(points, xKey, yKey);
+  const seriesKeys = yKeys?.length ? yKeys : yKey ? [yKey] : yResolved ? [yResolved] : [];
   const keys = seriesKeys;
   const allY = points.flatMap((d) => keys.map((k) => Number(d[k]) || 0));
   const maxY = globalThis.Math.max(...allY, 1);
@@ -264,7 +296,7 @@ export function LineChart({ data = [], xKey, yKey, yKeys, title, height = 200 })
       const val = Number(d[key]) || 0;
       const x = i * step;
       const y = innerH - (val / maxY) * innerH;
-      return { x, y, val, label: cellText(d[xKey]), key };
+      return { x, y, val, label: cellText(d[xResolved]), key };
     });
     const path = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
     const area = `${path} L${coords[coords.length - 1]?.x ?? 0},${innerH} L0,${innerH} Z`;
@@ -307,7 +339,7 @@ export function LineChart({ data = [], xKey, yKey, yKeys, title, height = 200 })
               textAnchor="middle"
               className="askpdf-chart-tick"
             >
-              {cellText(d[xKey])}
+              {cellText(d[xResolved])}
             </text>
           ))}
         </g>

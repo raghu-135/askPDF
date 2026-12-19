@@ -468,10 +468,16 @@ def _hermes_event_kind(event_name: str, payload: Mapping[str, Any]) -> str:
 
 def _normalized_tool_payload(kind: str, payload: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     """Translate the pinned Hermes tool callback without inventing evidence."""
+    from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
+
     tool_name = payload.get("tool")
     if not isinstance(tool_name, str) or not tool_name.strip():
         raise ValueError("Hermes tool event requires the pinned tool field")
-    normalized = {"tool_name": tool_name, "tool_call_id": None, "source": "hermes"}
+    normalized = {
+        "tool_name": canonical_askpdf_tool_name(tool_name),
+        "tool_call_id": None,
+        "source": "hermes",
+    }
     if kind == "tool.completed":
         error = payload.get("error")
         duration = payload.get("duration")
@@ -481,6 +487,12 @@ def _normalized_tool_payload(kind: str, payload: Mapping[str, Any]) -> tuple[str
             raise ValueError("Hermes tool completion requires a nonnegative finite duration")
         kind = "tool.failed" if error else kind
         normalized.update(ok=not error, error=error, duration_ms=duration * 1000)
+        source_count = payload.get("source_count")
+        result_count = payload.get("result_count")
+        if isinstance(result_count, int) and result_count >= 0:
+            normalized["result_count"] = int(result_count)
+        elif isinstance(source_count, int) and source_count >= 0:
+            normalized["result_count"] = int(source_count)
     normalized["event"] = kind
     return kind, normalized
 

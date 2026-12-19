@@ -62,9 +62,14 @@ def limitation_topic_keys(text: str) -> set[str]:
     return topics
 
 
+_DOCUMENT_EVIDENCE_TOOLS = frozenset({"search_knowledge", "read_context"})
+
+
 def manifest_has_document_evidence(manifest: Any) -> bool:
     if not isinstance(manifest, list):
         return False
+    from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
+
     for entry in manifest:
         if not isinstance(entry, Mapping):
             continue
@@ -74,6 +79,12 @@ def manifest_has_document_evidence(manifest: Any) -> bool:
                 return True
         if entry.get("file_hash") or entry.get("document_id"):
             return True
+        tool_name = canonical_askpdf_tool_name(str(entry.get("tool_name") or ""))
+        if tool_name in _DOCUMENT_EVIDENCE_TOOLS:
+            if int(entry.get("result_count") or 0) > 0:
+                return True
+            if str(entry.get("evidence_type") or "").strip().lower() == "document":
+                return True
     return False
 
 

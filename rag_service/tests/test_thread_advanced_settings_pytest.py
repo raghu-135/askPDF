@@ -20,7 +20,7 @@ def _ratio_env() -> dict[str, str]:
         "CONTEXT_PLAN_SECTION_RATIO": "0.20",
         "CONTEXT_PLAN_TOTAL_RATIO": "0.50",
         "CONTEXT_PLAN_MEMORY_RATIO": "0.12",
-        "DEFAULT_TOKEN_BUDGET": "8192",
+        "DEFAULT_TOKEN_BUDGET": "65536",
         "MAX_ITERATIONS_SUFFICIENT_COVERAGE": "2",
         "MAX_ITERATIONS_PROBABLY_SUFFICIENT_COVERAGE": "4",
         "WEB_SEARCH_ITERATION_BONUS": "1",
@@ -35,8 +35,8 @@ def test_thread_override_changes_prefetch_budget():
     baseline = resolve_thread_advanced_settings({}, environ=_ratio_env())
     assert resolved["context_budget"]["recent_ratio"] == 0.40
     assert resolved["context_budget"]["recent_ratio"] != baseline["context_budget"]["recent_ratio"]
-    base_budget = compute_prefetch_budget(8192, baseline["context_budget"])
-    overridden = compute_prefetch_budget(8192, resolved["context_budget"])
+    base_budget = compute_prefetch_budget(65536, baseline["context_budget"])
+    overridden = compute_prefetch_budget(65536, resolved["context_budget"])
     assert overridden["recent_history_chars"] > base_budget["recent_history_chars"]
 
 

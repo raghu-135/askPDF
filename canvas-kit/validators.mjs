@@ -6,6 +6,8 @@ import { findSecurityViolation } from './security-patterns.mjs';
 
 const KIT_NAMES = new Set(Object.keys(ASKPDF_CANVAS_KIT));
 
+const FLAT_KIT_COMPONENTS = [...KIT_NAMES].sort().join(', ');
+
 const MIN_BODY_CHARS = 80;
 
 const TSX_ALLOWED_IMPORTS = new Set([
@@ -51,18 +53,43 @@ function validateTsxSyntax(text) {
   return errors;
 }
 
+function validateJsxMemberComponents(text, errors) {
+  const memberRe = /<([A-Z][A-Za-z0-9]*)\.([A-Z][A-Za-z0-9]*)\b/g;
+  let match;
+  while ((match = memberRe.exec(text))) {
+    const parent = match[1];
+    const child = match[2];
+    errors.push(
+      structured(
+        'kit_flat_api_required',
+        `Invalid JSX tag <${parent}.${child}>. Use flat kit components only (e.g. <Tab> inside <Tabs>, <Table columns={...} rows={...} />). Allowed: ${FLAT_KIT_COMPONENTS}`,
+      ),
+    );
+  }
+}
+
+function validateUppercaseComponents(text, errors) {
+  const compRe = /<([A-Z][A-Za-z0-9]*)\b/g;
+  let m;
+  while ((m = compRe.exec(text))) {
+    const name = m[1];
+    if (KIT_NAMES.has(name)) continue;
+    errors.push(
+      structured(
+        'component_not_allowed',
+        `Unknown component <${name}>. Use only askpdf canvas-kit components: ${FLAT_KIT_COMPONENTS}`,
+      ),
+    );
+  }
+}
+
 function validateMdxSurface(text) {
   const errors = [];
   if (/^import\s/m.test(text)) {
     errors.push(structured('mdx_import_forbidden', 'MDX forbids import statements'));
   }
-  const compRe = /<([A-Z][A-Za-z0-9]*)\b/g;
-  let m;
-  while ((m = compRe.exec(text))) {
-    if (!KIT_NAMES.has(m[1])) {
-      errors.push(structured('component_not_allowed', `component not allowed: ${m[1]}`));
-    }
-  }
+  validateJsxMemberComponents(text, errors);
+  validateUppercaseComponents(text, errors);
   return errors;
 }
 
@@ -86,6 +113,8 @@ export async function validateCanvasSource(format, source, allowedCiteIds) {
 
   if (format === 'tsx') {
     errors.push(...validateTsxSyntax(text));
+    validateJsxMemberComponents(text, errors);
+    validateUppercaseComponents(text, errors);
   } else if (format === 'mdx') {
     errors.push(...validateMdxSurface(text));
     if (!/#\s+/.test(text)) {

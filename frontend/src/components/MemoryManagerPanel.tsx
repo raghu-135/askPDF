@@ -58,7 +58,7 @@ import {
   memoryWorkspaceTitle,
 } from '../lib/memory-ui';
 
-const defaultContextWindow = 8192;
+const defaultContextWindow = 65536;
 
 const initialPrompt = (intent: MemoryManagerIntent) => {
   if (intent.mode === 'memory_review') {

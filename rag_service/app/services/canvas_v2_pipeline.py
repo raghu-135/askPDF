@@ -6,6 +6,7 @@ from typing import Any, Awaitable, Callable, Mapping
 from app.models.canvas_v2 import CanvasAuthoringFormat, CanvasSpecV2
 from app.services.canvas_v2_citations import normalize_citation_catalog, resolve_canvas_citations
 from app.services.canvas_v2_compile import compile_canvas_iframe_script
+from app.services.canvas_v2_text import normalize_canvas_title
 from app.services.canvas_v2_validator import CanvasValidationResult, validate_canvas_source
 
 RepairFn = Callable[..., Awaitable[str | None]]
@@ -32,6 +33,7 @@ async def compile_canvas_v2_source(
     repair_fn: RepairFn | None = None,
     mdx_fallback_fn: MdxFallbackFn | None = None,
 ) -> CanvasPipelineResult:
+    title = normalize_canvas_title(title)
     catalog = normalize_citation_catalog(citation_catalog)
     merged_allowed = set(allowed_cite_ids) | set(catalog.keys())
 

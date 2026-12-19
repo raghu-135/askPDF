@@ -130,7 +130,7 @@ class HttpLangGraphRuntimeAdapter(AgentRuntimeAdapter):
                 context_window=int(
                     request_payload.get("context_window")
                     or config.get("context_window")
-                    or 32_768
+                    or 65_536
                 ),
                 context_budget=budget_dict,
                 use_web_search=bool(config.get("use_web_search")),
