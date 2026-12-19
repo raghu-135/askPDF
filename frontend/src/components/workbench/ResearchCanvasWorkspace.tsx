@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useRef } from 'react';
-import { Box, CircularProgress, Typography } from '@mui/material';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import { getThreadCanvas } from '../../lib/canvas-api';
 import type { DocumentCanvasCitationTarget } from '../../lib/canvas-spec';
 import { buildCanvasWorkspaceDeepLink } from '../../lib/workspace-deep-link.ts';
@@ -10,6 +12,8 @@ import NestedInstanceTabs from './NestedInstanceTabs';
 import InstanceTabCloseLabel from './InstanceTabCloseLabel';
 import WorkspaceEmptyState from './WorkspaceEmptyState';
 import type { CanvasRunTab } from './useCanvasTabs';
+import { dispatchCanvasComposerSeed, formatCanvasSectionFollowUpPrompt } from '../../lib/canvas-composer-bridge';
+import { exportCanvasMarkdown, exportCanvasPdfFromHtml } from '../../lib/canvas-export';
 
 const copyTextToClipboard = async (text: string) => {
   try {
@@ -42,8 +46,12 @@ export default function ResearchCanvasWorkspace({
   refreshVersion?: number;
   darkMode?: boolean;
 }) {
+  const [printRequestId, setPrintRequestId] = useState(0);
+  const hydratingIds = useRef(new Set<string>());
+
   const hydrateTab = useCallback(async (canvasId: string) => {
-    if (!threadId) return;
+    if (!threadId || hydratingIds.current.has(canvasId)) return;
+    hydratingIds.current.add(canvasId);
     onCanvasTabUpdate(canvasId, { loading: true, error: null });
     try {
       const record = await getThreadCanvas(threadId, canvasId);
@@ -58,29 +66,67 @@ export default function ResearchCanvasWorkspace({
         loading: false,
         error: err instanceof Error ? err.message : 'Unable to load canvas',
       });
+    } finally {
+      hydratingIds.current.delete(canvasId);
     }
   }, [onCanvasTabUpdate, threadId]);
 
-  const canvasTabsRef = useRef(canvasTabs);
-  canvasTabsRef.current = canvasTabs;
+  const tabsNeedingHydration = canvasTabs
+    .filter((tab) => !tab.record && !tab.loading)
+    .map((tab) => tab.id)
+    .join('\0');
 
   useEffect(() => {
-    if (!threadId) return;
-    for (const tab of canvasTabs) {
-      if (!tab.record && !tab.loading) {
-        void hydrateTab(tab.id);
-      }
+    if (!threadId || !tabsNeedingHydration) return;
+    for (const tabId of tabsNeedingHydration.split('\0')) {
+      if (tabId) void hydrateTab(tabId);
     }
-  }, [canvasTabs, hydrateTab, threadId]);
+  }, [hydrateTab, tabsNeedingHydration, threadId]);
+
+  const canvasTabIds = canvasTabs.map((tab) => tab.id).join('\0');
 
   useEffect(() => {
     if (!threadId || refreshVersion <= 0) return;
-    for (const tab of canvasTabsRef.current) {
-      void hydrateTab(tab.id);
+    hydratingIds.current.clear();
+    for (const tabId of canvasTabIds.split('\0')) {
+      if (tabId) void hydrateTab(tabId);
     }
-  }, [hydrateTab, refreshVersion, threadId]);
+  }, [canvasTabIds, hydrateTab, refreshVersion, threadId]);
 
   const activeTab = canvasTabs.find((tab) => tab.id === activeCanvasId) || canvasTabs[0] || null;
+  const activeSpec = activeTab?.record && isCanvasSpecV2(activeTab.record.spec)
+    ? activeTab.record.spec
+    : null;
+
+  const handleFollowUp = useCallback((payload: { sectionTitle: string; excerpt: string }) => {
+    dispatchCanvasComposerSeed(formatCanvasSectionFollowUpPrompt(payload.sectionTitle, payload.excerpt));
+  }, []);
+
+  const handleExportMarkdown = useCallback(() => {
+    if (!activeSpec) return;
+    exportCanvasMarkdown(activeSpec);
+  }, [activeSpec]);
+
+  const handleExportPdf = useCallback(() => {
+    if (!activeSpec) return;
+    const requestPrint = () => setPrintRequestId((value) => value + 1);
+    requestPrint();
+  }, [activeSpec]);
+
+  const handlePrintHtml = useCallback((payload: { title: string; html: string }) => {
+    exportCanvasPdfFromHtml(payload.title || activeSpec?.title || 'Research canvas', payload.html);
+  }, [activeSpec?.title]);
+
+  const onCiteClick = useCallback((citeId: string) => {
+    if (!activeTab?.record || !isCanvasSpecV2(activeTab.record.spec) || !onOpenDocumentCitation) return;
+    const cite = activeTab.record.spec.citations?.find((item) => item.cite_id === citeId);
+    if (cite?.kind === 'document' && cite.file_hash) {
+      onOpenDocumentCitation({
+        fileHash: cite.file_hash,
+        sentenceId: cite.sentence_id ?? null,
+      });
+    }
+  }, [activeTab?.record, onOpenDocumentCitation]);
 
   if (!threadId) {
     return (
@@ -110,6 +156,17 @@ export default function ResearchCanvasWorkspace({
     ),
   }));
 
+  const exportActions = activeSpec ? (
+    <>
+      <Button size="small" startIcon={<ArticleOutlinedIcon />} onClick={handleExportMarkdown}>
+        Export Markdown
+      </Button>
+      <Button size="small" startIcon={<PictureAsPdfOutlinedIcon />} onClick={handleExportPdf}>
+        Export PDF
+      </Button>
+    </>
+  ) : null;
+
   return (
     <Box sx={{ height: '100%', minHeight: 0, display: 'grid', bgcolor: darkMode ? '#222' : 'grey.50', gridTemplateRows: canvasTabs.length > 0 ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
       {canvasTabs.length > 0 ? (
@@ -118,6 +175,7 @@ export default function ResearchCanvasWorkspace({
           activeId={activeTab?.id || null}
           onActiveChange={onActiveCanvasChange}
           ariaLabel="Open canvases"
+          trailingAction={exportActions}
         />
       ) : null}
       <Box sx={{ minHeight: 0, overflow: 'auto', bgcolor: darkMode ? '#222' : 'grey.50' }}>
@@ -135,17 +193,11 @@ export default function ResearchCanvasWorkspace({
           ) : isCanvasSpecV2(activeTab.record.spec) ? (
             <CanvasSandboxFrame
               spec={activeTab.record.spec}
-              onCiteClick={(citeId) => {
-                const cite = activeTab.record?.spec && isCanvasSpecV2(activeTab.record.spec)
-                  ? activeTab.record.spec.citations?.find((item) => item.cite_id === citeId)
-                  : null;
-                if (cite?.kind === 'document' && cite.file_hash && onOpenDocumentCitation) {
-                  onOpenDocumentCitation({
-                    fileHash: cite.file_hash,
-                    sentenceId: cite.sentence_id ?? null,
-                  });
-                }
-              }}
+              themeMode={darkMode ? 'dark' : 'light'}
+              onCiteClick={onCiteClick}
+              onFollowUp={handleFollowUp}
+              onPrintHtml={handlePrintHtml}
+              printRequestId={printRequestId}
             />
           ) : (
             <Typography color="error" sx={{ p: 2 }}>Unsupported canvas payload.</Typography>

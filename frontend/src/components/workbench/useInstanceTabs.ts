@@ -4,27 +4,42 @@ import {
   type IdentifiedInstanceTab,
 } from '../../lib/instance-tabs.ts';
 
+type InstanceTabState<T extends IdentifiedInstanceTab> = {
+  tabs: T[];
+  activeId: string | null;
+};
+
 export default function useInstanceTabs<T extends IdentifiedInstanceTab>() {
-  const [tabs, setTabs] = useState<T[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [state, setState] = useState<InstanceTabState<T>>({ tabs: [], activeId: null });
+
+  const setTabs = useCallback((
+    updater: T[] | ((current: T[]) => T[]),
+  ) => {
+    setState((current) => ({
+      ...current,
+      tabs: typeof updater === 'function' ? updater(current.tabs) : updater,
+    }));
+  }, []);
+
+  const setActiveId = useCallback((activeId: string | null) => {
+    setState((current) => ({ ...current, activeId }));
+  }, []);
 
   const close = useCallback((id: string) => {
-    setTabs((current) => {
-      const result = closeInstanceTab(current, activeId, id);
-      setActiveId(result.activeId);
-      return result.tabs;
+    setState((current) => {
+      const result = closeInstanceTab(current.tabs, current.activeId, id);
+      return { tabs: result.tabs, activeId: result.activeId };
     });
-  }, [activeId]);
+  }, []);
 
   const clear = useCallback(() => {
-    setTabs([]);
-    setActiveId(null);
+    setState({ tabs: [], activeId: null });
   }, []);
 
   return {
-    tabs,
+    tabs: state.tabs,
     setTabs,
-    activeId,
+    activeId: state.activeId,
     setActiveId,
     close,
     clear,

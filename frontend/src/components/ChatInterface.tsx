@@ -27,6 +27,8 @@ import {
     type ConversationSentence,
     type ConversationSentenceCache,
 } from '../lib/chat-sentence-cache';
+import { CANVAS_COMPOSER_SEED_EVENT, type CanvasComposerSeedDetail } from '../lib/canvas-composer-bridge';
+import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { getChatComposerState } from '../lib/chat-composer-state';
 import {
     chatHumanReviewUsesStackedDecisionLayout,
@@ -1018,6 +1020,8 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     const messageListRef = useRef<HTMLDivElement | null>(null);
     const messageRefs = useRef<{ [key: number]: HTMLLIElement | null }>({});
     const sentenceCacheRef = useRef<ConversationSentenceCache>(new Map());
+    const chatSentencesRef = useRef(chatSentences);
+    chatSentencesRef.current = chatSentences;
     const chatRootRef = useRef<HTMLDivElement | null>(null);
     const composerInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
     const humanReviewSubmissionKeyRef = useRef<string | null>(null);
@@ -1078,6 +1082,17 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         setClarificationDismissSeed('');
         setComposerText(text);
         focusComposer();
+    }, [focusComposer, setComposerText]);
+
+    useEffect(() => {
+        const handleCanvasComposerSeed = (event: Event) => {
+            const text = (event as CustomEvent<CanvasComposerSeedDetail>).detail?.text;
+            if (!text) return;
+            setComposerText(text);
+            focusComposer();
+        };
+        window.addEventListener(CANVAS_COMPOSER_SEED_EVENT, handleCanvasComposerSeed);
+        return () => window.removeEventListener(CANVAS_COMPOSER_SEED_EVENT, handleCanvasComposerSeed);
     }, [focusComposer, setComposerText]);
 
     const applyThreadSettingsToState = useCallback((
@@ -1491,7 +1506,8 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     useEffect(() => {
         if (deepResearchOpen) return;
         setChatPlaybackSourceKey(`chat:${activeThread?.id || 'none'}`);
-        setChatSentences(deriveConversationSentences(messages, sentenceCacheRef.current));
+        const nextSentences = deriveConversationSentences(messages, sentenceCacheRef.current);
+        publishConversationSentences(nextSentences, chatSentencesRef.current, setChatSentences);
     }, [activeThread?.id, deepResearchOpen, messages, setChatPlaybackSourceKey, setChatSentences]);
 
     const activeMessageIndex = useMemo(() => {

@@ -133,7 +133,7 @@ export default function NestedInstanceTabs({
           sx={nestedTabsSx(minHeight)}
         >
           {tabs.map((tab) => (
-            <Tab key={tab.id} value={tab.id} label={tab.label} />
+            <Tab key={tab.id} value={tab.id} label={tab.label} component="div" />
           ))}
         </Tabs>
       ) : (
