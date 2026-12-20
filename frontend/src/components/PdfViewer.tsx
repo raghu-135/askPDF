@@ -138,6 +138,7 @@ type Props = {
   sentences: Sentence[] | null;
   currentId: number | null;
   highlightSentenceIds?: number[] | null;
+  scrollToPageNumber?: number | null;
   onJump: (id: number) => void;
   onClearHighlight?: () => void;
   autoScroll: boolean;
@@ -424,6 +425,7 @@ function EmbedPdfDocumentBody({
   sentences,
   currentId,
   highlightSentenceIds = null,
+  scrollToPageNumber = null,
   onJump,
   onClearHighlight,
   autoScroll,
@@ -566,6 +568,16 @@ function EmbedPdfDocumentBody({
     sentences,
     isHistoryProcessingRef,
   ]);
+
+  useEffect(() => {
+    if (isHistoryProcessingRef.current) return;
+    if (!scrollToPageNumber || scrollToPageNumber < 1 || !scrollRef.current) return;
+    scrollRef.current.scrollToPage({
+      pageNumber: scrollToPageNumber,
+      alignY: 20,
+      behavior: layoutReadyTick > 1 ? "auto" : "smooth",
+    });
+  }, [isHistoryProcessingRef, layoutReadyTick, scrollToPageNumber]);
 
   const scrollToAnnotation = useCallback(
     (anno: PdfAnnotationObject) => {
@@ -1075,6 +1087,7 @@ const PdfViewer = React.memo(function PdfViewer({
   sentences,
   currentId,
   highlightSentenceIds = null,
+  scrollToPageNumber = null,
   onJump,
   onClearHighlight,
   autoScroll,
@@ -1148,6 +1161,7 @@ const PdfViewer = React.memo(function PdfViewer({
               sentences={sentences}
               currentId={currentId}
               highlightSentenceIds={highlightSentenceIds}
+              scrollToPageNumber={scrollToPageNumber}
               onJump={onJump}
               onClearHighlight={onClearHighlight}
               autoScroll={autoScroll}

@@ -710,6 +710,7 @@ async def test_inspect_document_keeps_outline_out_of_document_sources(monkeypatc
         ]),
         get_elements=AsyncMock(return_value=[SimpleNamespace(element_id="table-1", element_type="table")]),
         get_descendant_section_ids=AsyncMock(return_value=["section-1"]),
+        get=AsyncMock(return_value=SimpleNamespace(document_json={"docling": {"pages": [{"size": {"width": 612, "height": 792}}]}})),
     )
     monkeypatch.setattr("app.tools.retrieval_knowledge.get_canonical_document_repo", lambda: repo)
     monkeypatch.setattr(

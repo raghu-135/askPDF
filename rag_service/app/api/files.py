@@ -22,7 +22,7 @@ import traceback
 from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 
 from app.db import (
@@ -448,6 +448,128 @@ async def get_pdf_data_endpoint(thread_id: str, file_hash: str, background_tasks
         "file_hash": file_hash,
         "document_processing": await _document_processing_payload(file_hash, thread.embedding_model),
     }
+
+
+async def _render_scoped_pdf_png(
+    *,
+    file_hash: str,
+    embedding_model: str | None,
+    page: int | None,
+    asset_id: str | None,
+    region: str | None,
+    dpi: int | None,
+    pad: float | None,
+) -> Response:
+    from app.db.repositories.canonical_document_repo import get_canonical_document_repo
+    from app.services.document_visual_assets import element_dict_from_db_row
+    from app.services.document_projection_service import evaluate_document_freshness
+    from app.services.pdf_render_service import (
+        clamp_render_dpi,
+        clamp_render_pad,
+        render_pdf_region_png,
+        resolve_render_target,
+    )
+
+    freshness = await evaluate_document_freshness(file_hash, embedding_model)
+    canonical = freshness.get("canonical")
+    if not freshness.get("canonical_ready") or canonical is None:
+        raise HTTPException(status_code=404, detail="Document is not ready for rendering")
+    repo = get_canonical_document_repo()
+    row = await repo.get(file_hash)
+    docling_json = (row.document_json or {}).get("docling") if row and isinstance(row.document_json, dict) else None
+    asset_element = None
+    if asset_id:
+        elements = await repo.get_elements(file_hash, canonical.generation)
+        match = next((item for item in elements if str(item.element_id) == str(asset_id)), None)
+        if match is None:
+            raise HTTPException(status_code=404, detail="Visual asset not found")
+        if str(match.element_type or "") not in {"picture", "table"}:
+            raise HTTPException(status_code=404, detail="Visual asset not found")
+        asset_element = element_dict_from_db_row(match)
+    try:
+        page_number, crop_region = resolve_render_target(
+            page=page,
+            region_text=region,
+            pad=clamp_render_pad(pad),
+            asset_element=asset_element,
+            docling_json=docling_json if isinstance(docling_json, dict) else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store = get_content_store()
+    key = pdf_content_key(file_hash)
+    if not await store.exists(key):
+        raise HTTPException(status_code=404, detail="PDF not found")
+    pdf_bytes = await store.read(key)
+    try:
+        png_bytes, width, height = render_pdf_region_png(
+            pdf_bytes,
+            page_number=page_number,
+            region=crop_region,
+            dpi=clamp_render_dpi(dpi),
+        )
+    except ValueError as exc:
+        message = str(exc)
+        if "out of range" in message:
+            raise HTTPException(status_code=422, detail=message) from exc
+        raise HTTPException(status_code=422, detail=message) from exc
+    headers = {
+        "Cache-Control": "private, max-age=3600",
+        "X-AskPDF-Render-Width": str(width),
+        "X-AskPDF-Render-Height": str(height),
+        "X-AskPDF-Render-Page": str(page_number),
+    }
+    return Response(content=png_bytes, media_type="image/png", headers=headers)
+
+
+@router.get("/threads/{thread_id}/files/{file_hash}/render")
+async def render_thread_pdf_endpoint(
+    thread_id: str,
+    file_hash: str,
+    asset_id: Optional[str] = Query(default=None),
+    page: Optional[int] = Query(default=None, ge=1),
+    region: Optional[str] = Query(default=None),
+    dpi: Optional[int] = Query(default=None),
+    pad: Optional[float] = Query(default=None),
+):
+    thread = await get_thread(thread_id)
+    if not thread:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    if not await is_file_accessible_to_thread(thread_id, file_hash):
+        raise HTTPException(status_code=404, detail="File is not attached to this thread")
+    return await _render_scoped_pdf_png(
+        file_hash=file_hash,
+        embedding_model=thread.embedding_model,
+        page=page,
+        asset_id=asset_id,
+        region=region,
+        dpi=dpi,
+        pad=pad,
+    )
+
+
+@router.get("/projects/{project_id}/files/{file_hash}/render")
+async def render_project_pdf_endpoint(
+    project_id: str,
+    file_hash: str,
+    asset_id: Optional[str] = Query(default=None),
+    page: Optional[int] = Query(default=None, ge=1),
+    region: Optional[str] = Query(default=None),
+    dpi: Optional[int] = Query(default=None),
+    pad: Optional[float] = Query(default=None),
+):
+    project, _file = await _require_project_file(project_id, file_hash)
+    return await _render_scoped_pdf_png(
+        file_hash=file_hash,
+        embedding_model=project.embedding_model,
+        page=page,
+        asset_id=asset_id,
+        region=region,
+        dpi=dpi,
+        pad=pad,
+    )
 
 
 @router.get("/threads/{thread_id}/files/{file_hash}/download")

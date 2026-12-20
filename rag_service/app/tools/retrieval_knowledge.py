@@ -606,17 +606,41 @@ async def inspect_document(request: InspectDocumentRequest, context: ToolInvocat
             )
             return make_tool_result(tool_name=tool_name, content="Document conversion is not ready.", context=context, started=started, artifacts={"readiness": "conversion_in_progress", "repair_scheduled": bool(context.embedding_model)}, warnings=[ToolWarningCode.MISSING_DOCUMENT_VECTORS, ToolWarningCode.INDEXING_IN_PROGRESS])
         sections = await repo.get_sections(request.document_id, canonical.generation)
+        section_filter: set[str] | None = None
         if request.section_id:
-            descendant_ids = set(await repo.get_descendant_section_ids(request.document_id, canonical.generation, request.section_id))
-            sections = [item for item in sections if item.section_id in descendant_ids]
+            section_filter = set(
+                await repo.get_descendant_section_ids(
+                    request.document_id,
+                    canonical.generation,
+                    request.section_id,
+                )
+            )
+            sections = [item for item in sections if item.section_id in section_filter]
         offset = _cursor_offset(request.cursor)
         page = sections[offset:offset + request.page_size]
         entries = [{"section_id": item.section_id, "parent_id": item.parent_section_id, "title": item.title, "level": item.level, "heading_path": item.heading_path, "pages": [item.page_start, item.page_end], "expansion_targets": [item.section_id]} for item in page]
         elements = await repo.get_elements(request.document_id, canonical.generation)
         tables = sorted({str(item.element_id) for item in elements if item.element_type == "table"})
         next_cursor = _cursor(offset + len(page)) if offset + len(page) < len(sections) else None
+        document_json = await repo.get(request.document_id)
+        docling_json = (document_json.document_json or {}).get("docling") if document_json else None
+        from app.services.document_visual_assets import collect_visual_assets, page_count_from_docling
+
+        visual_assets = collect_visual_assets(
+            elements,
+            docling_json=docling_json if isinstance(docling_json, dict) else None,
+            section_ids=section_filter,
+        )
+        page_count = page_count_from_docling(docling_json if isinstance(docling_json, dict) else None)
+        content_payload = {
+            "outline": entries,
+            "page_count": page_count,
+            "visual_assets": visual_assets,
+        }
         artifacts = {
             "outline": entries,
+            "page_count": page_count,
+            "visual_assets": visual_assets,
             "tags": sorted({item.element_type for item in elements}),
             "tag_provenance": {item.element_type: "docling_label" for item in elements},
             "valid_expansion_targets": {
@@ -626,7 +650,7 @@ async def inspect_document(request: InspectDocumentRequest, context: ToolInvocat
             "readiness": "ready",
             "continuation": next_cursor,
         }
-        return make_tool_result(tool_name=tool_name, content=json.dumps(entries, ensure_ascii=False), context=context, started=started, artifacts=artifacts)
+        return make_tool_result(tool_name=tool_name, content=json.dumps(content_payload, ensure_ascii=False), context=context, started=started, artifacts=artifacts)
     except PermissionError as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=str(exc), code="document_scope_forbidden", evidence_gap=True)
     except Exception as exc:

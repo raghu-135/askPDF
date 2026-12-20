@@ -14,6 +14,7 @@ export const NETWORK_EXEC_PATTERNS = [
 
 export const REMOTE_RESOURCE_PATTERNS = [
   [/<img\b[^>]*\bsrc\s*=\s*['"]https?:\/\//i, 'remote img src'],
+  [/<img\b[^>]*\bsrc\s*=\s*['"]data:/i, 'data img src'],
   [/<iframe\b/i, 'iframe tag'],
   [/<object\b/i, 'object tag'],
   [/<embed\b/i, 'embed tag'],

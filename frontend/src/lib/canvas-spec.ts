@@ -167,6 +167,8 @@ export type DocumentCanvasCitationTarget = {
   sentenceId: number | null;
   /** Highlight every cited catalog id (e.g. retrieval chunk members). */
   sentenceIds?: number[];
+  /** Scroll the PDF viewer to this 1-indexed page when no sentence highlight is available. */
+  page?: number | null;
   /** When false, open and highlight the sentence without starting TTS. */
   play?: boolean;
 };

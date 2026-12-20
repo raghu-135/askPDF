@@ -4,7 +4,8 @@ Author with the `research_canvas` tool only.
 
 Author canvases with the `research_canvas` tool in the thread `canvas_format` (`mdx` preferred).
 
-- **MDX**: Markdown with GitHub-flavored extensions (pipe tables, ~~strikethrough~~, task lists), `$inline$` and `$$display$$` math, fenced ` ```mermaid ` diagrams, and flat kit components (`Cite`, `Callout`, `Badge`, `Table` with `columns`/`rows`, `BarChart`, `LineChart`, `MetricCard`, `MetricGrid`, `Tabs` with `<Tab>`, `Collapsible`, `ComparisonView`, `Mermaid`, `WebLink`). Do not use compound tags like `<Tabs.Tab>` or `<Table.Body>`. No `import` statements. Markdown links to `https://…` are allowed.
+- **MDX**: Markdown with GitHub-flavored extensions (pipe tables, ~~strikethrough~~, task lists), `$inline$` and `$$display$$` math, fenced ` ```mermaid ` diagrams, and flat kit components (`Cite`, `Callout`, `Badge`, `Table` with `columns`/`rows`, `BarChart`, `LineChart`, `MetricCard`, `MetricGrid`, `Tabs` with `<Tab>`, `Collapsible`, `ComparisonView`, `Mermaid`, `WebLink`, `PdfFigure`). Do not use compound tags like `<Tabs.Tab>` or `<Table.Body>`. No `import` statements. Markdown links to `https://…` are allowed.
+- **PdfFigure**: Embed cropped PDF pages or Docling figures/tables in the canvas. Prefer grounded `<PdfFigure documentId="…" assetId="…" caption="…" />` using `visual_assets` from `inspect_document` (never invent `assetId`). For full pages or ad-hoc crops use `page` plus optional `region="x0,y0,x1,y1"` with normalized top-left coordinates in `0.0..1.0`. Do not use raw `<img>` tags.
 - **TSX**: Default export one component; imports only from `react` (including named hooks like `useState`) or `@askpdf/kit`.
 - Use `<WebLink href="https://example.com">label</WebLink>` for external references (opens safely in the host browser, not inside the sandbox).
 - Every factual claim needs `<Cite id="src_…"/>` using ids from the Citation menu.

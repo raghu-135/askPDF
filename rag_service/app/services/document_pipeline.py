@@ -42,7 +42,7 @@ CONTAINER_LABELS = frozenset({
     "document_index",
     "unspecified",
 })
-SKIPPED_LABELS = frozenset({"picture"})
+SKIPPED_LABELS = frozenset()
 STRUCTURAL_CONTEXT_TOKEN_LIMIT = 96
 DEFAULT_EMBEDDING_TOKEN_LIMIT = 512
 # Keep table chunks smaller than the embedding budget so ranked hits fit the tool window.
@@ -56,6 +56,7 @@ _BLOCK_BOUNDARY_LABELS = frozenset({
     "checkbox",
     "formula",
     "table",
+    "picture",
     "caption",
     "footnote",
 })
@@ -137,6 +138,30 @@ def _alignment_markers_from_raw(
         if ref and ref in collections:
             markers.extend(_alignment_markers_from_raw(collections[ref], collections))
     return markers
+
+
+def _docling_collections(docling_json: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    return {
+        f"#/{name}/{index}": item
+        for name in ("texts", "tables", "pictures", "groups", "key_value_items", "formulas")
+        for index, item in enumerate(docling_json.get(name) or [])
+        if isinstance(item, Mapping)
+    }
+
+
+def _picture_caption_from_raw(
+    raw: Mapping[str, Any],
+    collections: Mapping[str, Mapping[str, Any]],
+) -> str:
+    parts: list[str] = []
+    for caption in raw.get("captions") or []:
+        ref = _ref_value(caption)
+        if not ref or ref not in collections:
+            continue
+        text = _text_for_raw_item(collections[ref])
+        if text:
+            parts.append(text)
+    return " ".join(parts).strip()
 
 
 def _text_for_raw_item(item: Mapping[str, Any]) -> str:
@@ -529,8 +554,18 @@ def _iter_exported_items(docling_json: Mapping[str, Any]) -> Iterable[tuple[str,
         item = collections[ref]
         label = str(item.get("label") or "").strip().casefold()
         child_refs = _exported_child_refs(item, collections)
-        if label in SKIPPED_LABELS or ref.startswith("#/pictures/"):
+        if label in SKIPPED_LABELS:
             _mark_descendants_seen(ref, collections, seen)
+            return
+        if ref.startswith("#/pictures/") or label == "picture":
+            seen.add(ref)
+            for child in child_refs:
+                _mark_descendants_seen(child, collections, seen)
+            for caption in item.get("captions") or []:
+                caption_ref = _ref_value(caption)
+                if caption_ref:
+                    _mark_descendants_seen(caption_ref, collections, seen)
+            yield ref, item
             return
         if ref.startswith("#/tables/") or label == "table":
             seen.add(ref)
@@ -627,10 +662,14 @@ def build_canonical_payload(
 ) -> dict[str, Any]:
     """Serialize a Docling document plus normalized structural elements."""
     exported = docling_document.export_to_dict()
+    collections = _docling_collections(exported)
     elements: list[dict[str, Any]] = []
     for order, (ref, raw) in enumerate(_iter_exported_items(exported)):
         label = str(raw.get("label") or "unspecified")
         pages = _pages_from_provenance(raw.get("prov"))
+        text = _text_for_raw_item(raw)
+        if label == "picture" and not text:
+            text = _picture_caption_from_raw(raw, collections)
         elements.append(
             {
                 "source_ref": ref,
@@ -638,7 +677,7 @@ def build_canonical_payload(
                 "element_order": order,
                 "element_type": label,
                 "label": label,
-                "text": _text_for_raw_item(raw),
+                "text": text,
                 "pages": pages,
                 "provenance": raw.get("prov") or [],
                 "parent_ref": _ref_value(raw.get("parent")),
@@ -763,7 +802,7 @@ def _raw_value(value: Any) -> Any:
 def reading_element_policy(element: Mapping[str, Any]) -> bool:
     """Return whether an element belongs in the speech/reading projection."""
     label = str(element.get("label") or element.get("element_type") or "").strip().casefold()
-    if label in READING_EXCLUDED_LABELS:
+    if label in READING_EXCLUDED_LABELS or label == "picture":
         return False
     raw = element.get("raw") if isinstance(element.get("raw"), Mapping) else {}
     content_layer = str(_raw_value(raw.get("content_layer")) or "").casefold()
@@ -786,6 +825,8 @@ def _element_tags(element: Mapping[str, Any], element_type: str) -> tuple[list[s
         candidates.append(("heading", "canonical_structure"))
     if element_type == "table":
         candidates.append(("tabular", "canonical_structure"))
+    if element_type == "picture":
+        candidates.append(("figure", "canonical_structure"))
     tags: list[str] = []
     provenance: dict[str, str] = {}
     for tag, source in candidates:

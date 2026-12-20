@@ -6,7 +6,10 @@ import {
   CANVAS_FOLLOWUP_MESSAGE_TYPE,
   CANVAS_OPEN_URL_MESSAGE_TYPE,
   CANVAS_PRINT_HTML_MESSAGE_TYPE,
+  CANVAS_FIGURE_REQUEST_MESSAGE_TYPE,
+  CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE,
   CANVAS_THEME_MESSAGE_TYPE,
+  postCanvasFigureResponseToFrame,
   CANVAS_STORAGE_SHIM_SCRIPT,
   handleCanvasIframeMessage,
   openExternalCanvasUrl,
@@ -73,4 +76,44 @@ test('postCanvasThemeToFrame posts the theme message', () => {
 
 test('canvas storage shim script probes localStorage safely', () => {
   assert.match(CANVAS_STORAGE_SHIM_SCRIPT, /localStorage/);
+});
+
+test('handleCanvasIframeMessage routes figure and document open requests', () => {
+  const frame = { postMessage: () => {} };
+  let figureRequest;
+  let documentPayload;
+  handleCanvasIframeMessage(
+    {
+      source: frame,
+      data: {
+        type: CANVAS_FIGURE_REQUEST_MESSAGE_TYPE,
+        requestId: 'req-1',
+        documentId: 'file-a',
+        assetId: 'asset-1',
+        page: 2,
+      },
+    },
+    frame,
+    {
+      onFigureRequest: (payload) => { figureRequest = payload; },
+    },
+  );
+  assert.equal(figureRequest.requestId, 'req-1');
+  handleCanvasIframeMessage(
+    {
+      source: frame,
+      data: { type: CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE, documentId: 'file-a', page: 3 },
+    },
+    frame,
+    {
+      onOpenDocument: (payload) => { documentPayload = payload; },
+    },
+  );
+  assert.deepEqual(documentPayload, { documentId: 'file-a', page: 3 });
+  const posted = [];
+  postCanvasFigureResponseToFrame(
+  { postMessage: (payload) => posted.push(payload) },
+    { requestId: 'req-1', dataUrl: 'data:image/png;base64,AA==' },
+  );
+  assert.equal(posted[0].type, 'askpdf-canvas-figure-response');
 });
