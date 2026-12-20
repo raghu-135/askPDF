@@ -1,4 +1,10 @@
-from langgraph_runtime.mcp_media_store import clear_mcp_image_store_for_tests, pop_mcp_images, store_mcp_images
+from langgraph_runtime.mcp_media_store import (
+    clear_mcp_image_store_for_tests,
+    clear_mcp_images_for_run,
+    get_mcp_images,
+    pop_mcp_images,
+    store_mcp_images,
+)
 from runtime_protocol.mcp_media import strip_image_blocks_from_messages
 
 
@@ -13,6 +19,15 @@ def test_mcp_image_store_round_trip():
     images = pop_mcp_images(run_id="run-1", tool_call_id="tc-1")
     assert images[0]["data_base64"] == "img"
     assert pop_mcp_images(run_id="run-1", tool_call_id="tc-1") == []
+
+
+def test_get_mcp_images_is_non_destructive_and_clear_run_removes_entries():
+    clear_mcp_image_store_for_tests()
+    store_mcp_images(run_id="run-2", tool_call_id="tc-2", images=[{"data_base64": "img2", "mime_type": "image/png"}])
+    assert get_mcp_images(run_id="run-2", tool_call_id="tc-2")
+    assert get_mcp_images(run_id="run-2", tool_call_id="tc-2")
+    clear_mcp_images_for_run("run-2")
+    assert get_mcp_images(run_id="run-2", tool_call_id="tc-2") == []
 
 
 def test_strip_image_blocks_from_messages_replaces_with_placeholder():

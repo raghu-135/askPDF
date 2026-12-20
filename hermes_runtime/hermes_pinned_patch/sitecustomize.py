@@ -132,9 +132,18 @@ def _install() -> None:
         return agent
 
     def build_api_kwargs(agent: Any, api_messages: list[Any], tools_for_api: list[Any] | None = None) -> dict[str, Any]:
+        from runtime_protocol.mcp_media import (
+            compact_message_images,
+            runtime_vision_downgraded,
+            strip_image_blocks_from_messages,
+        )
         from runtime_protocol.provider_tool_schema import provider_compatible_function_tools
 
-        kwargs = original_build_api_kwargs(agent, api_messages, tools_for_api=tools_for_api)
+        prepared_messages = compact_message_images(api_messages, keep_last=1)
+        model_name = str(getattr(agent, "model", "") or "")
+        if runtime_vision_downgraded(model_name):
+            prepared_messages = strip_image_blocks_from_messages(prepared_messages)
+        kwargs = original_build_api_kwargs(agent, prepared_messages, tools_for_api=tools_for_api)
         kwargs = _apply_initial_tool_requirement(agent, kwargs)
         if kwargs.get("tools"):
             kwargs["tools"] = provider_compatible_function_tools(kwargs["tools"])

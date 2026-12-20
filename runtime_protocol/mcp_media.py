@@ -22,9 +22,17 @@ def minimal_probe_png_data_uri() -> str:
     return f"data:image/png;base64,{encoded}"
 
 
-def png_image_block(*, data_base64: str, detail: str = "auto") -> dict[str, Any]:
+def png_image_block(
+    *,
+    data_base64: str,
+    detail: str = "auto",
+    meta: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     uri = data_base64 if data_base64.startswith("data:") else f"data:image/png;base64,{data_base64}"
-    return {"type": "image_url", "image_url": {"url": uri, "detail": detail}}
+    block: dict[str, Any] = {"type": "image_url", "image_url": {"url": uri, "detail": detail}}
+    if meta:
+        block["meta"] = dict(meta)
+    return block
 
 
 def mcp_image_content_block(*, data_base64: str, mime_type: str = "image/png") -> dict[str, Any]:
@@ -125,7 +133,8 @@ def openai_multimodal_blocks(
         mime = str(image.get("mime_type") or image.get("mimeType") or "image/png")
         if mime != "image/png":
             continue
-        blocks.append(png_image_block(data_base64=data.strip()))
+        meta = image.get("meta") if isinstance(image.get("meta"), Mapping) else {}
+        blocks.append(png_image_block(data_base64=data.strip(), meta=meta))
     return blocks or [{"type": "text", "text": ""}]
 
 
@@ -171,6 +180,9 @@ def _image_placeholder_from_content(content: Any) -> str:
                 continue
             if block.get("type") == "image_url":
                 meta = block.get("meta") if isinstance(block.get("meta"), Mapping) else {}
+                image_url = block.get("image_url") if isinstance(block.get("image_url"), Mapping) else {}
+                if not meta and isinstance(image_url.get("meta"), Mapping):
+                    meta = image_url.get("meta")
                 notes.append(_format_media_placeholder(meta))
             elif block.get("type") == "image":
                 meta = block.get("meta") if isinstance(block.get("meta"), Mapping) else {}
@@ -195,7 +207,15 @@ def _format_media_placeholder(meta: Mapping[str, Any]) -> str:
 
 
 _VISION_REJECT_RE = re.compile(
-    r"(image|vision|multimodal|modalit|supports?\s+only\s+text|text-only|does not support.*image)",
+    r"("
+    r"does not support(?:\s+\w+){0,4}\s+image|"
+    r"image(?:_url)?\s+(?:input\s+)?not supported|"
+    r"unsupported\s+modalit|"
+    r"multimodal(?:\s+\w+){0,3}\s+not supported|"
+    r"vision\s+(?:is\s+)?not supported|"
+    r"text[- ]only(?:\s+model)?|"
+    r"supports?\s+only\s+text"
+    r")",
     re.IGNORECASE,
 )
 
@@ -230,7 +250,14 @@ def compact_message_images(messages: Sequence[Any], *, keep_last: int = 1) -> li
         content = getattr(message, "content", None)
         placeholder = _image_placeholder_from_content(content)
         updated = copy.copy(message)
-        updated.content = placeholder
+        if isinstance(content, list):
+            text_only = [
+                block for block in content
+                if isinstance(block, Mapping) and block.get("type") == "text"
+            ]
+            updated.content = text_only + [{"type": "text", "text": placeholder}]
+        else:
+            updated.content = placeholder
         compacted.append(updated)
     return compacted
 

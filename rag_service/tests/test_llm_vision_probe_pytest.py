@@ -50,7 +50,29 @@ async def test_vision_probe_text_only_400_cached_false(monkeypatch):
     assert await check_model_supports_vision(model_id) is False
 
 
-def test_mark_model_vision_unsupported_updates_cache():
+@pytest.mark.asyncio
+async def test_vision_probe_does_not_cache_transient_429(monkeypatch):
+    monkeypatch.setenv("LLM_API_URL", "http://localhost:1234/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    model_id = "vision-flaky"
+    _model_ready_cache.clear()
+    post_count = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": model_id}]})
+        post_count["n"] += 1
+        return httpx.Response(429, json={"error": {"message": "rate limited"}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr("app.http_clients.get_http_client", lambda _name: client)
+    assert await check_model_supports_vision(model_id) is False
+    assert await check_model_supports_vision(model_id) is False
+    assert post_count["n"] == 2
+
+
+def test_mark_model_vision_unsupported_updates_cache(monkeypatch):
+    monkeypatch.setenv("LLM_API_URL", "http://localhost:1234/v1")
     _model_ready_cache.clear()
     mark_model_vision_unsupported("downgraded-model")
-    assert _model_ready_cache.get("vision:downgraded-model") is False
+    assert _model_ready_cache.get("vision:http://localhost:1234/v1:downgraded-model") is False

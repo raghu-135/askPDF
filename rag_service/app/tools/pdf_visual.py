@@ -27,10 +27,7 @@ async def view_pdf_page(
     )
     extensions = dict(context.extensions or {})
     model_name = str(extensions.get("llm_model") or "").strip()
-    if model_name:
-        supports_vision = await check_model_supports_vision(model_name)
-    else:
-        supports_vision = True
+    supports_vision = bool(model_name) and await check_model_supports_vision(model_name)
     if not supports_vision:
         return ToolResult(
             ok=False,
@@ -67,23 +64,54 @@ async def view_pdf_page(
             trace=trace,
         )
     try:
-        from app.services.pdf_page_view_service import consume_vision_render_slot, render_document_page_png
+        from app.tools.document_scope import ensure_document_in_thread
+        from app.services.pdf_page_view_service import (
+            consume_vision_render_slot,
+            release_vision_render_slot,
+            render_document_page_png,
+        )
 
-        if not await consume_vision_render_slot(str(context.run_id or "")):
+        await ensure_document_in_thread(context, request.document_id, services=services)
+        run_id = str(context.run_id or "")
+        if not run_id:
+            raise LookupError(
+                "A run id is required for visual PDF rendering. "
+                "Use inspect_document or read_context for text instead."
+            )
+        if not await consume_vision_render_slot(run_id):
             raise LookupError(
                 "Per-run visual render limit reached (6). "
                 "Use inspect_document or read_context for text instead."
             )
-
-        rendered = await render_document_page_png(
-            thread_id=str(context.thread_id),
-            document_id=request.document_id,
-            embedding_model=context.embedding_model,
-            page=request.page,
-            asset_id=request.asset_id,
-            region=request.region,
-            dpi=request.dpi,
-            run_id=context.run_id,
+        try:
+            rendered = await render_document_page_png(
+                thread_id=str(context.thread_id),
+                document_id=request.document_id,
+                embedding_model=context.embedding_model,
+                page=request.page,
+                asset_id=request.asset_id,
+                region=request.region,
+                dpi=request.dpi,
+                run_id=context.run_id,
+            )
+        except Exception:
+            await release_vision_render_slot(run_id)
+            raise
+    except PermissionError as exc:
+        return ToolResult(
+            ok=False,
+            content=str(exc),
+            sources=[],
+            artifacts={},
+            warnings=["document_scope_forbidden"],
+            error=ToolError(
+                code="document_scope_forbidden",
+                message=str(exc)[:700],
+                type="PermissionError",
+                retryable=False,
+            ),
+            metrics=ToolMetrics(warning_count=1),
+            trace=trace,
         )
     except LookupError as exc:
         return ToolResult(

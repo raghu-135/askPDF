@@ -66,6 +66,21 @@ def test_strip_image_blocks_from_messages():
 def test_is_vision_unsupported_error_matches_provider_message():
     assert is_vision_unsupported_error(RuntimeError("Model does not support image input"))
     assert not is_vision_unsupported_error(RuntimeError("timeout"))
+    assert not is_vision_unsupported_error(RuntimeError("Failed to parse image metadata in request"))
+
+
+def test_compact_message_images_preserves_text_blocks():
+    messages = [
+        _Msg([
+            {"type": "text", "text": "keep-me"},
+            {"type": "image_url", "image_url": {"url": "data:x", "meta": {"document_id": "d1", "page": 3}}},
+        ]),
+        _Msg([{"type": "image_url", "image_url": {"url": "data:y", "meta": {"document_id": "d1", "page": 4}}}]),
+    ]
+    compacted = compact_message_images(messages, keep_last=1)
+    assert isinstance(compacted[0].content, list)
+    assert compacted[0].content[0]["text"] == "keep-me"
+    assert "document_id=d1" in compacted[0].content[-1]["text"]
 
 
 def test_result_dict_preserves_image_content_blocks():

@@ -32,7 +32,7 @@ from langgraph_runtime.workflows.deep_research_execution import (
     services_from_config,
 )
 from langgraph_runtime.mcp_client import coerce_tool_arguments
-from langgraph_runtime.mcp_media_store import pop_mcp_images
+from langgraph_runtime.mcp_media_store import clear_mcp_images_for_run, get_mcp_images
 from runtime_protocol.mcp_media import (
     compact_message_images,
     is_vision_unsupported_error,
@@ -385,7 +385,7 @@ def _vision_followup_messages(
     trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
     tool_call_id = str(trace.get("tool_call_id") or "")
     configurable = (config or {}).get("configurable") or {}
-    images = pop_mcp_images(
+    images = get_mcp_images(
         run_id=str(configurable.get("agent_run_id") or state.get("agent_run_id") or ""),
         tool_call_id=tool_call_id,
     )
@@ -513,7 +513,7 @@ async def _call_model(
             raise
         except Exception as exc:
             if is_vision_unsupported_error(exc) and model_name:
-                mark_runtime_vision_downgraded(model_name)
+                mark_runtime_vision_downgrade(model_name)
                 stripped = strip_image_blocks_from_messages(messages)
                 response = await _invoke_structured(invoke, stripped)
             elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
@@ -1338,24 +1338,60 @@ def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
 
 
 async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, item: Dict[str, Any]) -> list[Dict[str, Any]]:
-    services = services_from_config(config, state)
-    todo = item.get("todo") if isinstance(item.get("todo"), Mapping) else {}
-    profile_id = str(todo.get("profile_id") or "")
-    objective = str(state.get("question") or (state.get("task_plan") or {}).get("objective") or "").strip()
-    work_item = str(todo.get("description") or todo.get("title") or "").strip()
-    query = "\n".join(value for value in (objective, work_item) if value)
-    permitted = _permitted_profile_tools(state, profile_id)
-    inherited = _inherited_evidence(state, profile_id)
-    if not permitted:
-        if inherited or profile_id == "evidence_critic":
-            return []
-        raise AgentRuntimeError(
-            "subagent_evidence_unavailable",
-            "The subagent has neither inherited evidence nor a permitted evidence tool.",
-            retryable=False,
+    configurable = dict((config or {}).get("configurable") or {})
+    run_id = str(configurable.get("agent_run_id") or state.get("agent_run_id") or "")
+    try:
+        services = services_from_config(config, state)
+        todo = item.get("todo") if isinstance(item.get("todo"), Mapping) else {}
+        profile_id = str(todo.get("profile_id") or "")
+        objective = str(state.get("question") or (state.get("task_plan") or {}).get("objective") or "").strip()
+        work_item = str(todo.get("description") or todo.get("title") or "").strip()
+        query = "\n".join(value for value in (objective, work_item) if value)
+        permitted = _permitted_profile_tools(state, profile_id)
+        inherited = _inherited_evidence(state, profile_id)
+        if not permitted:
+            if inherited or profile_id == "evidence_critic":
+                return []
+            raise AgentRuntimeError(
+                "subagent_evidence_unavailable",
+                "The subagent has neither inherited evidence nor a permitted evidence tool.",
+                retryable=False,
+            )
+        max_actions = min(len(permitted), max(0, int((state.get("task_limits") or {}).get("max_tool_calls_per_subagent") or len(permitted))))
+        outputs: list[Dict[str, Any]] = []
+        return await _invoke_profile_tools_loop(
+            state,
+            config,
+            item,
+            services,
+            permitted,
+            inherited,
+            max_actions,
+            outputs,
+            objective=objective,
+            work_item=work_item,
+            query=query,
+            todo=todo,
         )
-    max_actions = min(len(permitted), max(0, int((state.get("task_limits") or {}).get("max_tool_calls_per_subagent") or len(permitted))))
-    outputs: list[Dict[str, Any]] = []
+    finally:
+        clear_mcp_images_for_run(run_id)
+
+
+async def _invoke_profile_tools_loop(
+    state: Dict[str, Any],
+    config: RunnableConfig,
+    item: Dict[str, Any],
+    services: Any,
+    permitted: list[str],
+    inherited: list[Mapping[str, Any]],
+    max_actions: int,
+    outputs: list[Dict[str, Any]],
+    *,
+    objective: str,
+    work_item: str,
+    query: str,
+    todo: Mapping[str, Any],
+) -> list[Dict[str, Any]]:
     used_tools: list[str] = []
     finish_rejected = False
     page_ranges = extract_page_ranges(f"{objective}\n{work_item}")

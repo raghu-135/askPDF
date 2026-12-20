@@ -20,18 +20,47 @@ from app.db.repositories.canonical_document_repo import get_canonical_document_r
 MAX_VISION_RENDERS_PER_RUN = 6
 _render_counts: dict[str, int] = {}
 _render_lock = asyncio.Lock()
+_MAX_TRACKED_RENDER_RUNS = 512
 
 
 async def consume_vision_render_slot(run_id: str) -> bool:
     """Reserve one visual render for this run; returns False when the per-run cap is exhausted."""
-    if not run_id:
-        return True
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        return False
     async with _render_lock:
-        current = int(_render_counts.get(run_id) or 0)
+        current = int(_render_counts.get(run_key) or 0)
         if current >= MAX_VISION_RENDERS_PER_RUN:
             return False
-        _render_counts[run_id] = current + 1
+        _render_counts[run_key] = current + 1
+        _evict_render_runs_if_needed()
         return True
+
+
+async def release_vision_render_slot(run_id: str) -> None:
+    """Return a reserved render slot when rendering failed before producing an image."""
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        return
+    async with _render_lock:
+        current = int(_render_counts.get(run_key) or 0)
+        if current <= 1:
+            _render_counts.pop(run_key, None)
+        else:
+            _render_counts[run_key] = current - 1
+
+
+def finalize_vision_render_run(run_id: str | None) -> None:
+    run_key = str(run_id or "").strip()
+    if run_key:
+        _render_counts.pop(run_key, None)
+
+
+def _evict_render_runs_if_needed() -> None:
+    if len(_render_counts) <= _MAX_TRACKED_RENDER_RUNS:
+        return
+    for stale in sorted(_render_counts)[: len(_render_counts) - _MAX_TRACKED_RENDER_RUNS]:
+        _render_counts.pop(stale, None)
 
 
 def reset_render_count_for_tests() -> None:
@@ -100,6 +129,8 @@ async def render_document_page_png(
 __all__ = [
     "MAX_VISION_RENDERS_PER_RUN",
     "consume_vision_render_slot",
+    "finalize_vision_render_run",
+    "release_vision_render_slot",
     "render_document_page_png",
     "reset_render_count_for_tests",
 ]

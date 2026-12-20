@@ -308,10 +308,19 @@ async def _call_transport(name: str, arguments: dict[str, Any], config: Runnable
     try:
         payload = _decode_result(name, result, text)
         configurable = dict((config or {}).get("configurable") or {})
+        artifacts = payload.get("artifacts") if isinstance(payload.get("artifacts"), dict) else {}
+        descriptors = artifacts.get("mcp_media") if isinstance(artifacts.get("mcp_media"), list) else []
+        descriptor = descriptors[0] if descriptors and isinstance(descriptors[0], dict) else {}
+        render_meta = artifacts.get("render") if isinstance(artifacts.get("render"), dict) else {}
+        meta = {**descriptor, **render_meta}
+        enriched_images = [
+            {**image, "meta": {**meta, **(image.get("meta") if isinstance(image.get("meta"), dict) else {})}}
+            for image in images
+        ]
         store_mcp_images(
             run_id=str(configurable.get("agent_run_id") or configurable.get("run_id") or ""),
             tool_call_id=str(configurable.get("tool_call_id") or payload.get("trace", {}).get("tool_call_id") or ""),
-            images=images,
+            images=enriched_images,
         )
     except ValueError as exc:
         raise MCPProtocolError(name, cause=exc) from exc
