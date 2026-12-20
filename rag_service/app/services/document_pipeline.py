@@ -883,6 +883,8 @@ def project_sentences(
         if not text:
             continue
         element_type = str(element.get("element_type") or element.get("label") or "text")
+        if element_type == "picture":
+            continue
         tags, tag_provenance = _element_tags(element, element_type)
         table_id = element.get("element_id") if element_type == "table" else None
         # A generic parent is usually a Docling group/section, not a paragraph.
