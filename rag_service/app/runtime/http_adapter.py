@@ -88,6 +88,12 @@ class HttpLangGraphRuntimeAdapter(AgentRuntimeAdapter):
             if name in configured_tool_ids
             or definition.registry_contract_id in configured_tool_ids
         )
+        from app.runtime.vision_tools import filter_tools_for_model_capabilities
+
+        allowed_tools = await filter_tools_for_model_capabilities(
+            allowed_tools,
+            model_name=str(config.get("llm_model") or ""),
+        )
         task_context = context.task_context
         from app.services.tool_approval import invocation_policies
         approval_task_id = str(request.task_id) if request.task_id else None

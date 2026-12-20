@@ -855,6 +855,112 @@ async def _probe_chat_model_ready(model_name: str, cache_key: str) -> bool:
         logging.exception("Exception during chat model readiness check")
         return _update_model_ready_cache(cache_key, False)
 
+def mark_model_vision_unsupported(model_name: str) -> None:
+    """Record a runtime vision rejection so later turns skip image payloads for this model."""
+    from runtime_protocol.mcp_media import mark_runtime_vision_downgrade
+
+    mark_runtime_vision_downgrade(model_name)
+    _update_model_ready_cache(f"vision:{model_name}", False)
+
+
+def is_vision_unsupported_error(exc: BaseException) -> bool:
+    """Delegate to the shared runtime-protocol classifier."""
+    from runtime_protocol.mcp_media import is_vision_unsupported_error as _classify
+
+    return _classify(exc)
+
+
+async def check_model_supports_vision(model_name: str) -> bool:
+    """
+    Probe whether an OpenAI-compatible chat model accepts image_url multimodal input.
+
+    Uses a minimal 1-token completion with a tiny PNG data URI. Explicit modality /
+    image rejection on 4xx is cached as unsupported. Transient failures follow the
+    same retry semantics as tool-support probing without permanently poisoning cache.
+    """
+    cache_key = f"vision:{model_name}"
+    cached_status = _check_model_ready_cache(cache_key)
+    if cached_status is not None:
+        return cached_status
+
+    async with _lock_for_model_probe(cache_key):
+        cached_status = _check_model_ready_cache(cache_key)
+        if cached_status is not None:
+            return cached_status
+        return await _probe_model_supports_vision(model_name, cache_key)
+
+
+async def _probe_model_supports_vision(model_name: str, cache_key: str) -> bool:
+    from runtime_protocol.mcp_media import minimal_probe_png_data_uri
+
+    base_url = _get_base_url()
+    try:
+        async with _managed_http_client("llm") as client:
+            if not await _check_model_exists(client, base_url, model_name):
+                return _update_model_ready_cache(cache_key, False)
+
+            probe_uri = minimal_probe_png_data_uri()
+            payload = {
+                "model": model_name,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "ping"},
+                            {"type": "image_url", "image_url": {"url": probe_uri}},
+                        ],
+                    }
+                ],
+                "max_tokens": 1,
+            }
+
+            def vision_validator(resp: httpx.Response) -> bool:
+                if resp.status_code == 200:
+                    try:
+                        return _chat_probe_accepted(model_name, resp.json())
+                    except Exception:
+                        return False
+                if resp.status_code in {400, 404, 415, 422}:
+                    try:
+                        body = resp.json()
+                        msg = str((body.get("error", {}) or {}).get("message", body)).lower()
+                    except Exception:
+                        msg = (resp.text or "").lower()
+                    if any(
+                        token in msg
+                        for token in (
+                            "image",
+                            "vision",
+                            "multimodal",
+                            "modality",
+                            "text only",
+                            "text-only",
+                            "does not support",
+                        )
+                    ):
+                        return False
+                return False
+
+            result = await _probe_with_retry(
+                client,
+                f"{base_url}/chat/completions",
+                payload,
+                vision_validator,
+                model_name,
+                "Vision",
+                max_retries=2,
+            )
+            if result:
+                return _update_model_ready_cache(cache_key, True)
+            # Definitive unsupported was cached inside validator returning False without
+            # exhausting retries; treat final False as unsupported when chat exists.
+            return _update_model_ready_cache(cache_key, False)
+
+    except Exception:
+        logging.exception("Exception during vision-support check")
+        return _update_model_ready_cache(cache_key, False)
+
+
 async def check_model_supports_tools(model_name: str) -> bool:
     """
     Check whether the model supports tool/function calling by sending a minimal

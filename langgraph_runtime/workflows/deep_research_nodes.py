@@ -32,6 +32,15 @@ from langgraph_runtime.workflows.deep_research_execution import (
     services_from_config,
 )
 from langgraph_runtime.mcp_client import coerce_tool_arguments
+from langgraph_runtime.mcp_media_store import pop_mcp_images
+from runtime_protocol.mcp_media import (
+    compact_message_images,
+    is_vision_unsupported_error,
+    mark_runtime_vision_downgrade,
+    openai_multimodal_blocks,
+    runtime_vision_downgraded,
+    strip_image_blocks_from_messages,
+)
 from langgraph_runtime.models.deep_research import (
     DeepResearchPlanProposal,
     DeepResearchSubagentActionDecision,
@@ -368,6 +377,25 @@ async def _checkpointed_model_call(state, parent_config, node, messages, **kwarg
     return await _call_model(state, parent_config, node, messages, **kwargs)
 
 
+def _vision_followup_messages(
+    state: Mapping[str, Any],
+    config: RunnableConfig,
+    normalized: Mapping[str, Any],
+) -> list[HumanMessage]:
+    trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+    tool_call_id = str(trace.get("tool_call_id") or "")
+    configurable = (config or {}).get("configurable") or {}
+    images = pop_mcp_images(
+        run_id=str(configurable.get("agent_run_id") or state.get("agent_run_id") or ""),
+        tool_call_id=tool_call_id,
+    )
+    if not images:
+        return []
+    summary = str(normalized.get("content") or "Rendered PDF page attached for visual inspection.")
+    blocks = openai_multimodal_blocks(summary, images)
+    return [HumanMessage(content=blocks)]
+
+
 async def _call_model(
     state: Mapping[str, Any], config: RunnableConfig, node: str, messages: list[Any], *,
     meter_research: bool = True, structured_schema: Any = None,
@@ -456,12 +484,18 @@ async def _call_model(
                 ) from exc
             invoke = structured_model.ainvoke
 
-        async def _invoke_structured(current_invoke):
+        active_messages = list(messages)
+        if runtime_vision_downgraded(model_name):
+            active_messages = strip_image_blocks_from_messages(active_messages)
+        else:
+            active_messages = compact_message_images(active_messages, keep_last=1)
+
+        async def _invoke_structured(current_invoke, current_messages):
             async with services.execution_span(enabled=meter_research):
                 return await run_cancellable(
                     invoke_llm_for_node(
                         current_invoke,
-                        messages,
+                        current_messages,
                         state=state,
                         config=config,
                         node=node,
@@ -474,13 +508,24 @@ async def _call_model(
                 )
 
         try:
-            response = await _invoke_structured(invoke)
+            response = await _invoke_structured(invoke, active_messages)
         except (ChatRunCancellationRequested, GraphBubbleUp, AgentRuntimeError):
             raise
         except Exception as exc:
-            if strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
+            if is_vision_unsupported_error(exc) and model_name:
+                mark_runtime_vision_downgraded(model_name)
+                try:
+                    from app.models.llm_server_client import mark_model_vision_unsupported
+
+                    mark_model_vision_unsupported(model_name)
+                except Exception:
+                    pass
+                stripped = strip_image_blocks_from_messages(messages)
+                response = await _invoke_structured(invoke, stripped)
+            elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
                 raise
-            response = await _invoke_structured(model.ainvoke)
+            else:
+                response = await _invoke_structured(model.ainvoke, active_messages)
     finally:
         # The execution-scoped provider client is owned by the adapter.
         pass
@@ -1390,10 +1435,12 @@ Premature finish previously rejected: {json.dumps(finish_rejected)}
 Return JSON only as {{"action":"tool","tool":string,"arguments":{{...}}}} or {{"action":"finish"}}.
 You may also return {{"action":"<permitted_tool_name>","arguments":{{...}}}} with the tool name in action.
 Select only a permitted tool and finish as soon as enough evidence is available."""
-        selection_messages = [
+        selection_messages: list[Any] = [
             SystemMessage(content="Choose the next permitted research action."),
             HumanMessage(content=selection_prompt),
         ]
+        for value in outputs:
+            selection_messages.extend(_vision_followup_messages(state, config, value))
         try:
             selection_text, _ = await _call_model(
                 state,

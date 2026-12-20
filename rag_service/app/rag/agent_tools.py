@@ -7,6 +7,7 @@ from app.tools.contracts import TimelineRequest as ThreadTimelineSearchInput
 get_thread_shape = create_mcp_tool("get_thread_shape")
 search_knowledge = create_mcp_tool("search_knowledge")
 inspect_document = create_mcp_tool("inspect_document")
+view_pdf_page = create_mcp_tool("view_pdf_page")
 read_context = create_mcp_tool("read_context")
 search_thread_conversation_history = create_mcp_tool("search_thread_conversation_history")
 search_durable_memory = create_mcp_tool("search_durable_memory")

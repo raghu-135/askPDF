@@ -18,6 +18,12 @@ test('shell CSP allows data images only', () => {
   assert.doesNotMatch(shell, /connect-src[^;]*http/);
 });
 
+test('PdfFigure source tracks resolved page from figure response', async () => {
+  const kitSource = fs.readFileSync(path.resolve(__dirname, '../kit.jsx'), 'utf8');
+  assert.match(kitSource, /setResolvedPage\(Number\(data\.page\)\)/);
+  assert.match(kitSource, /View in PDF \(p\. \$\{resolvedPage\}\)/);
+});
+
 test('blocks raw data img in authored source but allows PdfFigure', async () => {
   assert.ok(findSecurityViolation('<img src="data:image/png;base64,abc" />'));
   const source = `# Figures

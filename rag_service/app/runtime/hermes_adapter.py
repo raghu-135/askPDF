@@ -81,6 +81,15 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
         )
         raw_model_policy = profile.get("model_policy") if has_managed_profile else config
         model_policy = dict(raw_model_policy) if isinstance(raw_model_policy, Mapping) else {}
+        from app.runtime.vision_tools import filter_tools_for_model_capabilities
+
+        model_name = str(
+            model_policy.get("model")
+            or (None if has_managed_profile else config.get("llm_model"))
+            or config.get("model")
+            or ""
+        )
+        allowed_tools = await filter_tools_for_model_capabilities(allowed_tools, model_name=model_name)
         ttl_seconds = execution_context_ttl_seconds(
             limits,
             max_duration_seconds=int(config.get("max_duration_seconds") or 0) or None,

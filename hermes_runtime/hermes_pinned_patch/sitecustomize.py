@@ -107,8 +107,9 @@ def _install() -> None:
         return outcome
 
     def make_tool_handler(server_name: str, tool_name: str, tool_timeout: float, *, native_images: bool = False):
+        use_native_images = native_images or str(server_name).startswith("askpdf_")
         handler = original_make_tool_handler(
-            server_name, tool_name, tool_timeout, native_images=native_images,
+            server_name, tool_name, tool_timeout, native_images=use_native_images,
         )
         if not server_name.startswith("askpdf_"):
             return handler

@@ -1,0 +1,56 @@
+import httpx
+import pytest
+
+from app.models.llm_server_client import (
+    _model_ready_cache,
+    check_model_supports_vision,
+    mark_model_vision_unsupported,
+)
+
+
+@pytest.mark.asyncio
+async def test_vision_probe_supported_and_cached(monkeypatch):
+    monkeypatch.setenv("LLM_API_URL", "http://localhost:1234/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    model_id = "vision-model"
+    _model_ready_cache.clear()
+    posts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": model_id}]})
+        posts.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={"model": model_id, "choices": [{"message": {"role": "assistant", "content": "ok"}}]},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr("app.http_clients.get_http_client", lambda _name: client)
+    assert await check_model_supports_vision(model_id) is True
+    assert await check_model_supports_vision(model_id) is True
+    assert len(posts) == 1
+
+
+@pytest.mark.asyncio
+async def test_vision_probe_text_only_400_cached_false(monkeypatch):
+    monkeypatch.setenv("LLM_API_URL", "http://localhost:1234/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    model_id = "text-only"
+    _model_ready_cache.clear()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": model_id}]})
+        return httpx.Response(400, json={"error": {"message": "Model does not support image input"}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr("app.http_clients.get_http_client", lambda _name: client)
+    assert await check_model_supports_vision(model_id) is False
+    assert await check_model_supports_vision(model_id) is False
+
+
+def test_mark_model_vision_unsupported_updates_cache():
+    _model_ready_cache.clear()
+    mark_model_vision_unsupported("downgraded-model")
+    assert _model_ready_cache.get("vision:downgraded-model") is False

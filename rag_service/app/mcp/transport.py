@@ -7,6 +7,8 @@ import asyncio
 from typing import Any, Mapping
 
 from mcp import types
+
+from runtime_protocol.mcp_media import build_mcp_call_content, extract_mcp_transport_content_blocks
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.memory import create_connected_server_and_client_session
@@ -60,8 +62,11 @@ def _content_text(result: types.CallToolResult) -> str:
 
 def _result_dict(result: types.CallToolResult) -> dict[str, Any]:
     structured = result.structuredContent
+    text, images = extract_mcp_transport_content_blocks(result.content)
+    if not text:
+        text = _content_text(result)
     return {
-        "content": [{"type": "text", "text": _content_text(result)}],
+        "content": build_mcp_call_content(text, images),
         "structuredContent": structured,
         "isError": result.isError,
     }

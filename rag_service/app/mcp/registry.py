@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.agent.tool_contract import ToolResult
 from app.agent.tool_registry import TOOL_FRIENDLY_CONFIG, get_tool_contract_id
+from app.tools.pdf_visual import view_pdf_page
 from app.tools.contracts import (
     BrowserActRequest,
     BrowserNavigateRequest,
@@ -14,6 +15,7 @@ from app.tools.contracts import (
     EmptyBrowserRequest,
     EmptyRequest,
     InspectDocumentRequest,
+    ViewPdfPageRequest,
     ReadContextRequest,
     SearchKnowledgeRequest,
     QueryRequest,
@@ -107,6 +109,7 @@ _NEUTRAL: dict[str, MCPToolDefinition] = {
     "research_canvas": _neutral("research_canvas", ResearchCanvasRequest, invoke_research_canvas),
     "search_knowledge": _neutral("search_knowledge", SearchKnowledgeRequest, search_knowledge),
     "inspect_document": _neutral("inspect_document", InspectDocumentRequest, inspect_document),
+    "view_pdf_page": _neutral("view_pdf_page", ViewPdfPageRequest, view_pdf_page),
     "read_context": _neutral("read_context", ReadContextRequest, read_context),
     "search_thread_conversation_history": _neutral("search_thread_conversation_history", DocumentSearchRequest, search_thread_conversation_history),
     "search_durable_memory": _neutral("search_durable_memory", DocumentSearchRequest, search_durable_memory),

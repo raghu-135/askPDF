@@ -130,6 +130,15 @@ TOOL_CONTRACT_METADATA: Dict[str, Dict[str, Any]] = {
         "artifact_keys": ["outline", "tags", "valid_expansion_targets", "continuation"],
         "warning_codes": [ToolWarningCode.MISSING_THREAD_CONTEXT, ToolWarningCode.MISSING_DOCUMENT_VECTORS],
     },
+    "view_pdf_page": {
+        "id": "document_pdf_page_view",
+        "category": CAT_RETRIEVAL,
+        "allowed_caller_nodes": [NODE_RETRIEVAL_WORKER, NODE_DEEP_RESEARCH_SUBAGENT],
+        "allowed_node_types": [NODE_RETRIEVAL_WORKER, NODE_DEEP_RESEARCH_SUBAGENT],
+        "required_node_capabilities": [CAP_RETRIEVAL_DOCUMENT],
+        "artifact_keys": ["render", "mcp_media"],
+        "warning_codes": [ToolWarningCode.MISSING_THREAD_CONTEXT, ToolWarningCode.MISSING_DOCUMENT_VECTORS],
+    },
     "read_context": {
         "id": "document_context",
         "category": CAT_RETRIEVAL,
@@ -344,6 +353,7 @@ TOOL_CONTRACT_METADATA: Dict[str, Dict[str, Any]] = {
 for _deep_tool_name in (
     "search_knowledge",
     "inspect_document",
+    "view_pdf_page",
     "read_context",
     TOOL_NAME_SEARCH_THREAD_CONVERSATION_HISTORY,
     TOOL_NAME_SEARCH_DURABLE_MEMORY,
@@ -524,6 +534,13 @@ TOOL_FRIENDLY_CONFIG = {
         "description": "Inspect the heading outline, structural tags, pages, and valid section/table expansion targets of an attached PDF.",
         "default_prompt": "Use for broad document discovery or when the user names a section. Treat the returned outline and tags as navigation metadata, not supporting evidence; call read_context for evidence.",
         "mcp_server": "first_party_context", "mcp_tool": "inspect_document", "mcp_enabled": True, "contract_version": "1",
+    },
+    "view_pdf_page": {
+        "id": "document_pdf_page_view",
+        "display_name": "View PDF Page",
+        "description": "Render a PDF page or Docling figure/table as a PNG for visual inspection (charts, axes, crops). Requires a vision-capable model.",
+        "default_prompt": "Use before embedding PdfFigure when you need to verify chart values, table layout, or choose a region. Prefer asset_id from inspect_document.visual_assets; otherwise pass page with optional region=\"x0,y0,x1,y1\" normalized coordinates. Do not call when vision is unavailable.",
+        "mcp_server": "first_party_context", "mcp_tool": "view_pdf_page", "mcp_enabled": True, "contract_version": "1",
     },
     "read_context": {
         "id": "document_context",
