@@ -27,6 +27,8 @@ await esbuild.build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 
+const storageShim = `(function(){try{var probe=window.localStorage;}catch(e){var bag={};var mem={getItem:function(k){return Object.prototype.hasOwnProperty.call(bag,k)?String(bag[k]):null;},setItem:function(k,v){bag[k]=String(v);},removeItem:function(k){delete bag[k];},clear:function(){bag={};},key:function(i){return Object.keys(bag)[i]||null;}};try{Object.defineProperty(mem,"length",{get:function(){return Object.keys(bag).length;}});Object.defineProperty(window,"localStorage",{get:function(){return mem;},configurable:true});Object.defineProperty(window,"sessionStorage",{get:function(){return mem;},configurable:true});}catch(err){}}})();`;
+
 const shell = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -35,6 +37,7 @@ const shell = `<!DOCTYPE html>
 <style>${styles}</style>
 </head>
 <body>
+<script>${storageShim}</script>
 <div id="root"></div>
 <script>__RUNTIME__</script>
 </body>

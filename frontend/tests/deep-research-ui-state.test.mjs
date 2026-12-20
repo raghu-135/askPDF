@@ -8,6 +8,7 @@ import {
   mergeActiveAgentTaskRun,
   selectAgentTaskRunIndex,
   shouldPollAgentTask,
+  shouldRefreshAgentTaskSummary,
   shouldRefreshAgentTaskTimeline,
   shouldSubscribeToAgentTaskEvents,
 } from '../src/lib/deep-research-ui-state.ts';
@@ -68,8 +69,18 @@ test('terminal task events refresh the persisted timeline even when the run id i
   assert.equal(shouldRefreshAgentTaskTimeline({ type: 'task.completed', terminal: true }), true);
   assert.equal(shouldRefreshAgentTaskTimeline({ type: 'run.completed' }), true);
   assert.equal(shouldRefreshAgentTaskTimeline({ type: 'output.delta', terminal: false }), true);
+  assert.equal(shouldRefreshAgentTaskTimeline({ type: 'todo.completed', terminal: false }), true);
+  assert.equal(shouldRefreshAgentTaskTimeline({ type: 'task.plan', terminal: false }), true);
   assert.equal(shouldRefreshAgentTaskTimeline({ type: 'task.running', terminal: false }), false);
   assert.equal(shouldRefreshAgentTaskTimeline({ type: 'task.budget_updated' }), false);
+});
+
+test('todo and plan events refresh task counters without waiting for poll', () => {
+  assert.equal(shouldRefreshAgentTaskSummary('todo.started'), true);
+  assert.equal(shouldRefreshAgentTaskSummary('todo.completed'), true);
+  assert.equal(shouldRefreshAgentTaskSummary('task.plan'), true);
+  assert.equal(shouldRefreshAgentTaskSummary('task.budget_updated'), true);
+  assert.equal(shouldRefreshAgentTaskSummary('output.delta'), false);
 });
 
 test('task-owned runs cannot use Debug Trace as an approval surface', () => {

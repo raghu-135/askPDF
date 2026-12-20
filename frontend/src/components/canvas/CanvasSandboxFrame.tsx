@@ -3,8 +3,12 @@ import { Alert, Box, CircularProgress } from '@mui/material';
 import type { CanvasSpecV2 } from '../../lib/canvas-spec';
 import {
   CANVAS_ERROR_MESSAGE_TYPE,
+  CANVAS_STORAGE_SHIM_SCRIPT,
+  type CanvasThemeMode,
   handleCanvasIframeMessage,
   openExternalCanvasUrl,
+  postCanvasThemeToFrame,
+  requestCanvasPrintHtmlFromFrame,
 } from '../../lib/canvas-iframe-bridge';
 
 function escapeScriptClose(script: string): string {
@@ -21,11 +25,20 @@ function buildBootScript(spec: CanvasSpecV2): string | null {
 
 export default function CanvasSandboxFrame({
   spec,
+  themeMode = 'light',
   onCiteClick,
+  onFollowUp,
+  onPrintHtml,
+  printRequestId = 0,
   renderError,
 }: {
   spec: CanvasSpecV2;
+  themeMode?: CanvasThemeMode;
   onCiteClick?: (citeId: string) => void;
+  onFollowUp?: (payload: { sectionTitle: string; excerpt: string }) => void;
+  onPrintHtml?: (payload: { title: string; html: string }) => void;
+  /** Increment to request a fresh HTML snapshot from the iframe for PDF export. */
+  printRequestId?: number;
   renderError?: string | null;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -57,32 +70,51 @@ export default function CanvasSandboxFrame({
     const catalog = Object.fromEntries(
       (spec.citations ?? []).map((cite) => [cite.cite_id, { label: cite.label, title: cite.label }]),
     );
-  return `<script>window.__ASKPDF_CITE_CATALOG__=${JSON.stringify(catalog)};</script>`;
+    return `<script>window.__ASKPDF_CITE_CATALOG__=${JSON.stringify(catalog)};</script>`;
   }, [spec.citations]);
+
+  const storageShimScript = useMemo(
+    () => `<script>${escapeScriptClose(CANVAS_STORAGE_SHIM_SCRIPT)}</script>`,
+    [],
+  );
 
   const srcDoc = useMemo(() => {
     if (!shellHtml || !bootScript) return null;
     const boot = `${citeCatalogScript}<script>${bootScript}</script>`;
-    if (shellHtml.includes('</body>')) {
-      return shellHtml.replace('</body>', `${boot}</body>`);
+    let doc = shellHtml.includes('<body>')
+      ? shellHtml.replace('<body>', `<body>${storageShimScript}`)
+      : `${storageShimScript}${shellHtml}`;
+    if (doc.includes('</body>')) {
+      return doc.replace('</body>', `${boot}</body>`);
     }
-    return `${shellHtml}${boot}`;
-  }, [shellHtml, bootScript, citeCatalogScript]);
+    return `${doc}${boot}`;
+  }, [bootScript, citeCatalogScript, shellHtml, storageShimScript]);
 
   const onMessage = useCallback(
     (event: MessageEvent) => {
       handleCanvasIframeMessage(event, iframeRef.current?.contentWindow, {
         onCiteClick,
         onOpenUrl: openExternalCanvasUrl,
+        onFollowUp,
+        onPrintHtml,
       });
     },
-    [onCiteClick],
+    [onCiteClick, onFollowUp, onPrintHtml],
   );
 
   useEffect(() => {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [onMessage]);
+
+  useEffect(() => {
+    postCanvasThemeToFrame(iframeRef.current?.contentWindow, themeMode);
+  }, [themeMode, srcDoc]);
+
+  useEffect(() => {
+    if (printRequestId <= 0) return;
+    requestCanvasPrintHtmlFromFrame(iframeRef.current?.contentWindow);
+  }, [printRequestId]);
 
   if (renderError) {
     return (

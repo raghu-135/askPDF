@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentRunCapabilities, type AgentRuntimeCapabilityResponse } from './api';
 import { isValidTraceId } from './trace-tabs';
 import { runtimeCapabilityResponseMatchesRun } from './runtime-capabilities';
@@ -10,7 +10,10 @@ export function useAgentRunCapabilities(
   threadId: string | null | undefined,
   refreshKey: string | number = '',
 ) {
-  const identity = JSON.stringify([runId, threadId, refreshKey]);
+  const identity = useMemo(
+    () => JSON.stringify([runId, threadId, refreshKey]),
+    [refreshKey, runId, threadId],
+  );
   const currentIdentity = useRef(identity);
   currentIdentity.current = identity;
   const requestId = useRef(0);

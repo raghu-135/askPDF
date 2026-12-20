@@ -48,9 +48,11 @@ import {
   mergeActiveAgentTaskRun,
   selectAgentTaskRunIndex,
   shouldPollAgentTask,
+  shouldRefreshAgentTaskSummary,
   shouldRefreshAgentTaskTimeline,
   shouldSubscribeToAgentTaskEvents,
 } from '../lib/deep-research-ui-state';
+import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { isRuntimeOperationEnabled, runtimeCapabilityResponseMatchesRun, runtimeInterruptResponseOperation, runtimeOperationAvailability, TASK_CONTROL_CATALOG } from '../lib/runtime-capabilities';
 import { useAgentRunCapabilities } from '../lib/use-agent-run-capabilities';
 import {
@@ -427,7 +429,11 @@ export default function DeepResearchTaskPanel({
   const sequenceRunId = useRef<string | null>(null);
   const taskContextRef = useRef(selectedTaskId);
   taskContextRef.current = selectedTaskId;
+  const taskRef = useRef(task);
+  taskRef.current = task;
   const sentenceCacheRef = useRef<ConversationSentenceCache>(new Map());
+  const chatSentencesRef = useRef(chatSentences);
+  chatSentencesRef.current = chatSentences;
   const itemRefs = useRef(new Map<string, HTMLLIElement>());
   const panelRef = useRef<HTMLDivElement>(null);
   const selectedRun = runs[runIndex] || null;
@@ -445,10 +451,11 @@ export default function DeepResearchTaskPanel({
 
   useEffect(() => {
     setChatPlaybackSourceKey(`deep-research:${selectedTaskId || 'new'}:${selectedRun?.id || 'none'}`);
-    setChatSentences(deriveConversationSentences(
+    const nextSentences = deriveConversationSentences(
       items.map((item) => ({ id: item.id, content: item.primary_content })),
       sentenceCacheRef.current,
-    ));
+    );
+    publishConversationSentences(nextSentences, chatSentencesRef.current, setChatSentences);
   }, [items, selectedRun?.id, selectedTaskId, setChatPlaybackSourceKey, setChatSentences]);
 
   const activeItemId = activeSource === 'chat' && currentChatId !== null
@@ -510,7 +517,7 @@ export default function DeepResearchTaskPanel({
       nextTask,
       nextRuns,
       current,
-      task?.active_run_id || task?.active_run?.id,
+      taskRef.current?.active_run_id || taskRef.current?.active_run?.id,
     ));
   }, [selectedTaskId, threadId]);
 
@@ -625,7 +632,7 @@ export default function DeepResearchTaskPanel({
             return { ...prev, budgets };
           });
         }
-        if (/^(run\.|interrupt\.|approval\.|subagent\.|artifact\.|task\.budget_updated)/.test(type)) void refresh();
+        if (shouldRefreshAgentTaskSummary(type)) void refresh();
         if (shouldRefreshAgentTaskTimeline(payload)) {
           void refreshTimeline(taskId, runId).catch((value) => setError(String(value)));
         }

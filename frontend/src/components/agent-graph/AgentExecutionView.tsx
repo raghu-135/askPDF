@@ -416,6 +416,7 @@ function AgentExecutionView({
                       <Tooltip title={previousVisit ? `Previous ${node.label} invocation` : 'First invocation'} arrow>
                         <span>
                           <IconButton
+                            component="span"
                             size="small"
                             aria-label={`Previous invocation of ${node.label}`}
                             disabled={!previousVisit}
@@ -430,6 +431,7 @@ function AgentExecutionView({
                       <Tooltip title={nextVisit ? `Next ${node.label} invocation` : 'Latest invocation'} arrow>
                         <span>
                           <IconButton
+                            component="span"
                             size="small"
                             aria-label={`Next invocation of ${node.label}`}
                             disabled={!nextVisit}

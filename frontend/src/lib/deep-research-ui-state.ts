@@ -56,13 +56,22 @@ export function isTerminalAgentTaskEvent(payload: Record<string, unknown>): bool
   return payload.terminal === true || TERMINAL_EVENT_TYPES.has(String(payload.type || ''));
 }
 
+const TASK_TIMELINE_REFRESH_PREFIX = /^(runtime\.event|subagent\.|artifact\.|output\.|todo\.|task\.plan)/;
+
 export function shouldRefreshAgentTaskTimeline(payload: Record<string, unknown>): boolean {
   const type = String(payload.type || '');
   if (type === 'task.budget_updated') {
     return false;
   }
   return isTerminalAgentTaskEvent(payload)
-    || /^(runtime\.event|subagent\.|artifact\.|output\.)/.test(type);
+    || TASK_TIMELINE_REFRESH_PREFIX.test(type);
+}
+
+/** Task summary refresh: counters, todos, runs, and binding state (not full timeline rows). */
+export function shouldRefreshAgentTaskSummary(eventType: string): boolean {
+  return /^(run\.|interrupt\.|approval\.|subagent\.|artifact\.|todo\.|task\.(budget_updated|plan|status|progress))/.test(
+    eventType,
+  );
 }
 
 export function isTaskOwnedAgentRun(run: AgentRunDetails | undefined): boolean {
