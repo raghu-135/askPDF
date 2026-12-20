@@ -94,6 +94,7 @@ def _install() -> None:
     original_sweep = APIServerAdapter._sweep_orphaned_runs_once
     original_create_agent = APIServerAdapter._create_agent
     original_build_api_kwargs = chat_completion_helpers.build_api_kwargs
+    original_interruptible_api_call = chat_completion_helpers.interruptible_api_call
     original_record_response_usage = turn_usage.record_response_usage
     original_run_usage = api_server_runs._run_usage
     original_settle_api_runtime_lock = _settle_api_runtime_lock
@@ -132,18 +133,10 @@ def _install() -> None:
         return agent
 
     def build_api_kwargs(agent: Any, api_messages: list[Any], tools_for_api: list[Any] | None = None) -> dict[str, Any]:
-        from runtime_protocol.mcp_media import (
-            compact_message_images,
-            runtime_vision_downgraded,
-            strip_image_blocks_from_messages,
-        )
+        from vision_completion import prepare_api_messages
         from runtime_protocol.provider_tool_schema import provider_compatible_function_tools
 
-        prepared_messages = compact_message_images(api_messages, keep_last=1)
-        model_name = str(getattr(agent, "model", "") or "")
-        if runtime_vision_downgraded(model_name):
-            prepared_messages = strip_image_blocks_from_messages(prepared_messages)
-        kwargs = original_build_api_kwargs(agent, prepared_messages, tools_for_api=tools_for_api)
+        kwargs = original_build_api_kwargs(agent, prepare_api_messages(agent, api_messages), tools_for_api=tools_for_api)
         kwargs = _apply_initial_tool_requirement(agent, kwargs)
         if kwargs.get("tools"):
             kwargs["tools"] = provider_compatible_function_tools(kwargs["tools"])
@@ -152,6 +145,15 @@ def _install() -> None:
             base_url=str(getattr(agent, "base_url", "") or ""),
             model=str(getattr(agent, "model", "") or ""),
             provider=str(getattr(agent, "provider", "") or ""),
+        )
+
+    def interruptible_api_call(agent: Any, api_kwargs: dict[str, Any]) -> Any:
+        from vision_completion import invoke_api_call_with_vision_retry
+
+        return invoke_api_call_with_vision_retry(
+            agent,
+            api_kwargs,
+            call=original_interruptible_api_call,
         )
 
     def record_response_usage(agent: Any, response: Any, *args: Any, **kwargs: Any) -> Any:
@@ -233,6 +235,7 @@ def _install() -> None:
     APIServerAdapter._sweep_orphaned_runs_once = sweep_orphaned_runs
     APIServerAdapter._create_agent = create_agent
     chat_completion_helpers.build_api_kwargs = build_api_kwargs
+    chat_completion_helpers.interruptible_api_call = interruptible_api_call
     turn_usage.record_response_usage = record_response_usage
     api_server_runs._run_usage = run_usage
     import gateway.run_turn_runner as run_turn_runner

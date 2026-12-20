@@ -32,13 +32,14 @@ from langgraph_runtime.workflows.deep_research_execution import (
     services_from_config,
 )
 from langgraph_runtime.mcp_client import coerce_tool_arguments
-from langgraph_runtime.mcp_media_store import clear_mcp_images_for_run, get_mcp_images
+from langgraph_runtime.mcp_media_store import clear_mcp_images_for_tool_calls, get_mcp_images
 from runtime_protocol.mcp_media import (
     compact_message_images,
     is_vision_unsupported_error,
     mark_runtime_vision_downgrade,
     openai_multimodal_blocks,
     runtime_vision_downgraded,
+    sanitize_messages_for_provider,
     strip_image_blocks_from_messages,
 )
 from langgraph_runtime.models.deep_research import (
@@ -489,6 +490,7 @@ async def _call_model(
             active_messages = strip_image_blocks_from_messages(active_messages)
         else:
             active_messages = compact_message_images(active_messages, keep_last=1)
+        active_messages = sanitize_messages_for_provider(active_messages)
 
         async def _invoke_structured(current_invoke, current_messages):
             async with services.execution_span(enabled=meter_research):
@@ -514,7 +516,7 @@ async def _call_model(
         except Exception as exc:
             if is_vision_unsupported_error(exc) and model_name:
                 mark_runtime_vision_downgrade(model_name)
-                stripped = strip_image_blocks_from_messages(messages)
+                stripped = sanitize_messages_for_provider(strip_image_blocks_from_messages(messages))
                 response = await _invoke_structured(invoke, stripped)
             elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
                 raise
@@ -1340,6 +1342,7 @@ def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
 async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, item: Dict[str, Any]) -> list[Dict[str, Any]]:
     configurable = dict((config or {}).get("configurable") or {})
     run_id = str(configurable.get("agent_run_id") or state.get("agent_run_id") or "")
+    tool_call_ids: list[str] = []
     try:
         services = services_from_config(config, state)
         todo = item.get("todo") if isinstance(item.get("todo"), Mapping) else {}
@@ -1372,9 +1375,10 @@ async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, i
             work_item=work_item,
             query=query,
             todo=todo,
+            tool_call_ids=tool_call_ids,
         )
     finally:
-        clear_mcp_images_for_run(run_id)
+        clear_mcp_images_for_tool_calls(run_id, tool_call_ids)
 
 
 async def _invoke_profile_tools_loop(
@@ -1391,6 +1395,7 @@ async def _invoke_profile_tools_loop(
     work_item: str,
     query: str,
     todo: Mapping[str, Any],
+    tool_call_ids: list[str],
 ) -> list[Dict[str, Any]]:
     used_tools: list[str] = []
     finish_rejected = False
@@ -1431,6 +1436,10 @@ async def _invoke_profile_tools_loop(
                     services.cancellation,
                 )
             normalized = normalize_tool_result(raw, tool_name=READ_CONTEXT_TOOL_NAME, config=tool_runtime)
+            trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+            tool_call_id = str(trace.get("tool_call_id") or "").strip()
+            if tool_call_id:
+                tool_call_ids.append(tool_call_id)
             append_tool_event_for_node(
                 state,
                 {**normalized, "tool_name": READ_CONTEXT_TOOL_NAME, "caller_node": DEEP_NODE_SUBAGENT},
@@ -1528,6 +1537,10 @@ Select only a permitted tool and finish as soon as enough evidence is available.
                 services.cancellation,
             )
         normalized = normalize_tool_result(raw, tool_name=tool_name, config=tool_runtime)
+        trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+        tool_call_id = str(trace.get("tool_call_id") or "").strip()
+        if tool_call_id:
+            tool_call_ids.append(tool_call_id)
         append_tool_event_for_node(
             state,
             {

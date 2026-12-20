@@ -138,53 +138,127 @@ def openai_multimodal_blocks(
     return blocks or [{"type": "text", "text": ""}]
 
 
-def message_content_has_image_blocks(content: Any) -> bool:
+def _message_content(message: Any) -> Any:
+    if isinstance(message, Mapping):
+        return message.get("content")
+    return getattr(message, "content", None)
+
+
+def _set_message_content(message: Any, content: Any) -> None:
+    if isinstance(message, dict):
+        message["content"] = content
+        return
+    setattr(message, "content", content)
+
+
+def _copy_message(message: Any) -> Any:
+    if isinstance(message, Mapping):
+        return dict(message)
+    return copy.copy(message)
+
+
+def _content_blocks(content: Any) -> list[dict[str, Any]] | None:
+    """Normalize LangChain/OpenAI list content and Hermes ``_multimodal`` envelopes."""
     if isinstance(content, list):
-        return any(
-            isinstance(block, Mapping) and block.get("type") in {"image_url", "image"}
-            for block in content
-        )
-    return False
+        return [block for block in content if isinstance(block, Mapping)]
+    if isinstance(content, Mapping) and content.get("_multimodal"):
+        inner = content.get("content")
+        if isinstance(inner, list):
+            return [block for block in inner if isinstance(block, Mapping)]
+    return None
+
+
+def message_content_has_image_blocks(content: Any) -> bool:
+    blocks = _content_blocks(content)
+    if not blocks:
+        return False
+    return any(block.get("type") in {"image_url", "image", "input_image"} for block in blocks)
+
+
+def sanitize_content_blocks_for_provider(blocks: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Remove askPDF-only metadata before sending to strict OpenAI-compatible providers."""
+    cleaned: list[dict[str, Any]] = []
+    for block in blocks:
+        item = dict(block)
+        item.pop("meta", None)
+        if item.get("type") == "image_url" and isinstance(item.get("image_url"), Mapping):
+            image_url = dict(item["image_url"])
+            image_url.pop("meta", None)
+            item["image_url"] = image_url
+        cleaned.append(item)
+    return cleaned
+
+
+def sanitize_messages_for_provider(messages: Sequence[Any]) -> list[Any]:
+    """Shallow-copy messages and strip provider-unknown keys from multimodal blocks."""
+    sanitized: list[Any] = []
+    for message in messages:
+        content = _message_content(message)
+        blocks = _content_blocks(content)
+        if not blocks:
+            sanitized.append(message)
+            continue
+        updated = _copy_message(message)
+        if isinstance(content, Mapping) and content.get("_multimodal"):
+            envelope = dict(content)
+            envelope["content"] = sanitize_content_blocks_for_provider(blocks)
+            _set_message_content(updated, envelope)
+        else:
+            _set_message_content(updated, sanitize_content_blocks_for_provider(blocks))
+        sanitized.append(updated)
+    return sanitized
+
+
+def _rewrite_message_content(message: Any, *, placeholder: str) -> Any:
+    content = _message_content(message)
+    blocks = _content_blocks(content)
+    updated = _copy_message(message)
+    if blocks is not None:
+        text_only = [block for block in blocks if block.get("type") == "text"]
+        new_blocks: list[dict[str, Any]]
+        if text_only:
+            new_blocks = [dict(block) for block in text_only]
+            new_blocks.append({"type": "text", "text": placeholder})
+        else:
+            new_blocks = [{"type": "text", "text": placeholder}]
+        if isinstance(content, Mapping) and content.get("_multimodal"):
+            envelope = dict(content)
+            envelope["content"] = new_blocks
+            if not text_only and envelope.get("text_summary"):
+                envelope["text_summary"] = placeholder
+            _set_message_content(updated, envelope)
+        else:
+            _set_message_content(updated, new_blocks)
+        return updated
+    _set_message_content(updated, placeholder)
+    return updated
 
 
 def strip_image_blocks_from_messages(messages: Sequence[Any]) -> list[Any]:
     """Return a shallow-copied message list with image blocks replaced by placeholders."""
     cleaned: list[Any] = []
     for message in messages:
-        content = getattr(message, "content", None)
+        content = _message_content(message)
         if not message_content_has_image_blocks(content):
             cleaned.append(message)
             continue
         placeholder = _image_placeholder_from_content(content)
-        updated = copy.copy(message)
-        if isinstance(content, list):
-            text_only = [
-                block for block in content
-                if isinstance(block, Mapping) and block.get("type") == "text"
-            ]
-            if text_only:
-                updated.content = text_only + [{"type": "text", "text": placeholder}]
-            else:
-                updated.content = placeholder
-        else:
-            updated.content = placeholder
-        cleaned.append(updated)
+        cleaned.append(_rewrite_message_content(message, placeholder=placeholder))
     return cleaned
 
 
 def _image_placeholder_from_content(content: Any) -> str:
-    if isinstance(content, list):
+    blocks = _content_blocks(content)
+    if blocks:
         notes: list[str] = []
-        for block in content:
-            if not isinstance(block, Mapping):
-                continue
+        for block in blocks:
             if block.get("type") == "image_url":
                 meta = block.get("meta") if isinstance(block.get("meta"), Mapping) else {}
                 image_url = block.get("image_url") if isinstance(block.get("image_url"), Mapping) else {}
                 if not meta and isinstance(image_url.get("meta"), Mapping):
                     meta = image_url.get("meta")
                 notes.append(_format_media_placeholder(meta))
-            elif block.get("type") == "image":
+            elif block.get("type") in {"image", "input_image"}:
                 meta = block.get("meta") if isinstance(block.get("meta"), Mapping) else {}
                 notes.append(_format_media_placeholder(meta))
         if notes:
@@ -237,7 +311,7 @@ def compact_message_images(messages: Sequence[Any], *, keep_last: int = 1) -> li
     image_indexes = [
         index
         for index, message in enumerate(messages)
-        if message_content_has_image_blocks(getattr(message, "content", None))
+        if message_content_has_image_blocks(_message_content(message))
     ]
     if len(image_indexes) <= keep_last:
         return list(messages)
@@ -247,18 +321,8 @@ def compact_message_images(messages: Sequence[Any], *, keep_last: int = 1) -> li
         if index not in drop:
             compacted.append(message)
             continue
-        content = getattr(message, "content", None)
-        placeholder = _image_placeholder_from_content(content)
-        updated = copy.copy(message)
-        if isinstance(content, list):
-            text_only = [
-                block for block in content
-                if isinstance(block, Mapping) and block.get("type") == "text"
-            ]
-            updated.content = text_only + [{"type": "text", "text": placeholder}]
-        else:
-            updated.content = placeholder
-        compacted.append(updated)
+        placeholder = _image_placeholder_from_content(_message_content(message))
+        compacted.append(_rewrite_message_content(message, placeholder=placeholder))
     return compacted
 
 
@@ -296,5 +360,7 @@ __all__ = [
     "openai_multimodal_blocks",
     "png_image_block",
     "pop_mcp_media_from_artifacts",
+    "sanitize_content_blocks_for_provider",
+    "sanitize_messages_for_provider",
     "strip_image_blocks_from_messages",
 ]

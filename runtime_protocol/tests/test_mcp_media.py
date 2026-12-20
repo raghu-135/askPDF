@@ -4,6 +4,7 @@ from runtime_protocol.mcp_media import (
     extract_mcp_transport_content_blocks,
     is_vision_unsupported_error,
     pop_mcp_media_from_artifacts,
+    sanitize_messages_for_provider,
     strip_image_blocks_from_messages,
 )
 
@@ -51,3 +52,50 @@ def test_compact_message_images_keeps_latest_only():
 def test_is_vision_unsupported_error_matches_provider_message():
     assert is_vision_unsupported_error(RuntimeError("Model does not support image input"))
     assert not is_vision_unsupported_error(RuntimeError("timeout"))
+
+
+def test_compact_and_strip_support_dict_messages_and_multimodal_envelopes():
+    dict_messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "old"},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64,old"}, "meta": {"page": 1}},
+            ],
+        },
+        {
+            "role": "tool",
+            "content": {
+                "_multimodal": True,
+                "text_summary": "rendered",
+                "content": [
+                    {"type": "text", "text": "tool text"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,new"}},
+                ],
+            },
+        },
+    ]
+    compacted = compact_message_images(dict_messages, keep_last=1)
+    assert "removed from context" in compacted[0]["content"][-1]["text"]
+    assert compacted[1]["content"]["content"][0]["text"] == "tool text"
+    stripped = strip_image_blocks_from_messages(compacted)
+    assert stripped[1]["content"]["content"][-1]["type"] == "text"
+
+
+def test_sanitize_messages_for_provider_removes_meta_keys():
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": "data:image/png;base64,x", "meta": {"page": 2}},
+                    "meta": {"document_id": "doc"},
+                },
+            ],
+        },
+    ]
+    sanitized = sanitize_messages_for_provider(messages)
+    block = sanitized[0]["content"][0]
+    assert "meta" not in block
+    assert "meta" not in block["image_url"]

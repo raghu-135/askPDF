@@ -51,6 +51,31 @@ async def test_vision_probe_text_only_400_cached_false(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_vision_probe_missing_from_models_still_probes_without_negative_cache(monkeypatch):
+    monkeypatch.setenv("LLM_API_URL", "http://localhost:1234/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    model_id = "unlisted-vision"
+    _model_ready_cache.clear()
+    post_count = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "other-model"}]})
+        post_count["n"] += 1
+        return httpx.Response(
+            200,
+            json={"model": model_id, "choices": [{"message": {"role": "assistant", "content": "ok"}}]},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr("app.http_clients.get_http_client", lambda _name: client)
+    assert await check_model_supports_vision(model_id) is True
+    cache_key = f"vision:http://localhost:1234/v1:{model_id}"
+    assert _model_ready_cache.get(cache_key) is True
+    assert post_count["n"] == 1
+
+
+@pytest.mark.asyncio
 async def test_vision_probe_does_not_cache_transient_429(monkeypatch):
     monkeypatch.setenv("LLM_API_URL", "http://localhost:1234/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")

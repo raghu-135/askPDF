@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 _STORE: dict[tuple[str, str], list[dict[str, Any]]] = {}
 _MAX_TRACKED_RUNS = 256
@@ -47,6 +47,17 @@ def clear_mcp_images_for_run(run_id: str | None) -> None:
         _STORE.pop(key, None)
 
 
+def clear_mcp_images_for_tool_calls(run_id: str | None, tool_call_ids: Sequence[str]) -> None:
+    """Drop stored MCP images for specific tool calls (safe for parallel subagents sharing a run)."""
+    run_key = _normalize_run_id(run_id)
+    if not run_key:
+        return
+    for tool_call_id in tool_call_ids:
+        call_key = _normalize_tool_call_id(tool_call_id)
+        if call_key:
+            _STORE.pop((run_key, call_key), None)
+
+
 def clear_mcp_image_store_for_tests() -> None:
     _STORE.clear()
 
@@ -62,6 +73,7 @@ def _evict_run_if_needed() -> None:
 __all__ = [
     "clear_mcp_image_store_for_tests",
     "clear_mcp_images_for_run",
+    "clear_mcp_images_for_tool_calls",
     "get_mcp_images",
     "pop_mcp_images",
     "store_mcp_images",

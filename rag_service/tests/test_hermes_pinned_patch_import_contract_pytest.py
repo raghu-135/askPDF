@@ -28,6 +28,7 @@ def test_pinned_sitecustomize_exports_openrouter_provider_cost():
     assert "turn_usage.record_response_usage" in text
     assert "turn_response_check.record_response_usage" in text
     assert "run_turn_runner._settle_api_runtime_lock" in text
+    assert "chat_completion_helpers.interruptible_api_call" in text
 
 
 def test_pinned_sitecustomize_installs_without_gateway_argv_guard():

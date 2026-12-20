@@ -913,9 +913,6 @@ async def _probe_model_supports_vision(model_name: str, cache_key: str) -> bool:
     base_url = _get_base_url()
     try:
         async with _managed_http_client("llm") as client:
-            if not await _check_model_exists(client, base_url, model_name):
-                return _update_model_ready_cache(cache_key, False)
-
             probe_uri = minimal_probe_png_data_uri()
             payload = {
                 "model": model_name,
