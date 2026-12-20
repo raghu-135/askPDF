@@ -72,6 +72,49 @@ def test_invoke_api_call_with_vision_retry_strips_and_retries_once():
     assert all(block.get("type") != "image_url" for block in calls[1][0]["content"])
 
 
+def test_invoke_streaming_api_call_with_vision_retry_strips_multimodal_envelope():
+    agent = SimpleNamespace(model="stream-model", provider="custom")
+    calls: list[list] = []
+    delta_events: list[str] = []
+
+    def streaming_call(_agent, api_kwargs, *, on_first_delta=None):
+        calls.append(api_kwargs.get("messages"))
+        if on_first_delta is not None:
+            delta_events.append("registered")
+        if len(calls) == 1:
+            raise RuntimeError("Model does not support image input")
+        return SimpleNamespace(content="stream-ok")
+
+    multimodal = [
+        {
+            "role": "tool",
+            "content": {
+                "_multimodal": True,
+                "text_summary": "Rendered PDF page",
+                "content": [
+                    {"type": "text", "text": "page summary"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,page"}},
+                ],
+            },
+        },
+    ]
+    outcome = invoke_api_call_with_vision_retry(
+        agent,
+        {"messages": multimodal},
+        call=streaming_call,
+        on_first_delta=lambda: delta_events.append("fired"),
+    )
+    assert outcome.content == "stream-ok"
+    assert len(calls) == 2
+    assert runtime_vision_downgraded("stream-model")
+    retry_envelope = calls[1][0]["content"]
+    assert retry_envelope["_multimodal"] is True
+    retry_blocks = retry_envelope["content"]
+    assert retry_blocks[0]["text"] == "page summary"
+    assert all(block.get("type") != "image_url" for block in retry_blocks)
+    assert any("removed from context" in block.get("text", "") for block in retry_blocks if block.get("type") == "text")
+
+
 def test_record_hermes_image_rejecting_model_creates_set():
     agent = SimpleNamespace(provider="openrouter", model="text-only")
     record_hermes_image_rejecting_model(agent)

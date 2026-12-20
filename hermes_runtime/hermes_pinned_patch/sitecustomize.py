@@ -95,6 +95,7 @@ def _install() -> None:
     original_create_agent = APIServerAdapter._create_agent
     original_build_api_kwargs = chat_completion_helpers.build_api_kwargs
     original_interruptible_api_call = chat_completion_helpers.interruptible_api_call
+    original_interruptible_streaming_api_call = chat_completion_helpers.interruptible_streaming_api_call
     original_record_response_usage = turn_usage.record_response_usage
     original_run_usage = api_server_runs._run_usage
     original_settle_api_runtime_lock = _settle_api_runtime_lock
@@ -154,6 +155,21 @@ def _install() -> None:
             agent,
             api_kwargs,
             call=original_interruptible_api_call,
+        )
+
+    def interruptible_streaming_api_call(
+        agent: Any,
+        api_kwargs: dict[str, Any],
+        *,
+        on_first_delta=None,
+    ) -> Any:
+        from vision_completion import invoke_api_call_with_vision_retry
+
+        return invoke_api_call_with_vision_retry(
+            agent,
+            api_kwargs,
+            call=original_interruptible_streaming_api_call,
+            on_first_delta=on_first_delta,
         )
 
     def record_response_usage(agent: Any, response: Any, *args: Any, **kwargs: Any) -> Any:
@@ -236,6 +252,7 @@ def _install() -> None:
     APIServerAdapter._create_agent = create_agent
     chat_completion_helpers.build_api_kwargs = build_api_kwargs
     chat_completion_helpers.interruptible_api_call = interruptible_api_call
+    chat_completion_helpers.interruptible_streaming_api_call = interruptible_streaming_api_call
     turn_usage.record_response_usage = record_response_usage
     api_server_runs._run_usage = run_usage
     import gateway.run_turn_runner as run_turn_runner

@@ -46,29 +46,38 @@ def prepare_api_messages(agent: Any, api_messages: list[Any]) -> list[Any]:
     return sanitize_messages_for_provider(prepared)
 
 
+def _downgrade_and_build_retry_kwargs(
+    agent: Any,
+    model_name: str,
+    kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    mark_runtime_vision_downgrade(model_name)
+    record_hermes_image_rejecting_model(agent)
+    retry_kwargs = dict(kwargs)
+    retry_messages = strip_image_blocks_from_messages(retry_kwargs.get("messages") or [])
+    retry_kwargs["messages"] = sanitize_messages_for_provider(retry_messages)
+    return retry_kwargs
+
+
 def invoke_api_call_with_vision_retry(
     agent: Any,
     api_kwargs: dict[str, Any],
     *,
-    call: Callable[[Any, dict[str, Any]], Any],
+    call: Callable[..., Any],
+    **call_kwargs: Any,
 ) -> Any:
-    """Run one LLM API call; on vision rejection downgrade, strip images, and retry once."""
+    """Run one LLM API call (streaming or not); on vision rejection downgrade, strip images, and retry once."""
     kwargs = dict(api_kwargs)
     messages = kwargs.get("messages")
     if isinstance(messages, list):
         kwargs["messages"] = sanitize_messages_for_provider(messages)
     model_name = str(getattr(agent, "model", "") or "")
     try:
-        return call(agent, kwargs)
+        return call(agent, kwargs, **call_kwargs)
     except Exception as exc:
         if not model_name or not is_vision_unsupported_error(exc):
             raise
-        mark_runtime_vision_downgrade(model_name)
-        record_hermes_image_rejecting_model(agent)
-        retry_kwargs = dict(kwargs)
-        retry_messages = strip_image_blocks_from_messages(retry_kwargs.get("messages") or [])
-        retry_kwargs["messages"] = sanitize_messages_for_provider(retry_messages)
-        return call(agent, retry_kwargs)
+        return call(agent, _downgrade_and_build_retry_kwargs(agent, model_name, kwargs), **call_kwargs)
 
 
 __all__ = [
