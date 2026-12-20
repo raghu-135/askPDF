@@ -1,6 +1,7 @@
 import React, { Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as jsxRuntime from 'react/jsx-runtime';
+import { serializeCanvasRootPrintHtml, sectionHeadingTitle } from './canvas-print.mjs';
 import { ASKPDF_CANVAS_KIT } from './kit.jsx';
 
 const ERROR_TYPE = 'askpdf-canvas-error';
@@ -44,17 +45,18 @@ function decorateSectionHeadings(root) {
     if (heading.dataset.askpdfFollowup === '1') return;
     heading.dataset.askpdfFollowup = '1';
     heading.classList.add('askpdf-section-heading');
+    const sectionTitle = sectionHeadingTitle(heading);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'askpdf-section-followup';
     button.textContent = 'Ask follow-up';
-    button.setAttribute('aria-label', `Ask a follow-up about ${heading.textContent || 'this section'}`);
+    button.setAttribute('aria-label', `Ask a follow-up about ${sectionTitle || 'this section'}`);
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
       emit({
         type: FOLLOWUP_TYPE,
-        sectionTitle: (heading.textContent || '').trim(),
+        sectionTitle,
         excerpt: excerptForHeading(heading),
       });
     });
@@ -125,7 +127,7 @@ window.addEventListener('message', (event) => {
     emit({
       type: PRINT_HTML_TYPE,
       title: titleEl?.textContent?.trim() || document.title || 'Research canvas',
-      html: rootEl.innerHTML,
+      html: serializeCanvasRootPrintHtml(rootEl),
     });
   }
 });
