@@ -67,6 +67,12 @@ body {
   opacity: 1;
 }
 
+@media print {
+  .askpdf-section-followup {
+    display: none !important;
+  }
+}
+
 .askpdf-cite,
 .askpdf-weblink {
   background: var(--askpdf-cite-bg);
