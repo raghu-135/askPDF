@@ -508,6 +508,9 @@ function normalizePdfFigureProps(props) {
 export function PdfFigure(props) {
   const { documentId, assetId, page, region, caption, alt } = normalizePdfFigureProps(props);
   const [dataUrl, setDataUrl] = React.useState('');
+  const [resolvedPage, setResolvedPage] = React.useState(
+    Number.isFinite(page) && page > 0 ? Number(page) : null,
+  );
   const [error, setError] = React.useState('');
   const [loading, setLoading] = React.useState(true);
   const [expanded, setExpanded] = React.useState(false);
@@ -524,6 +527,7 @@ export function PdfFigure(props) {
     setLoading(true);
     setError('');
     setDataUrl('');
+    setResolvedPage(Number.isFinite(page) && page > 0 ? Number(page) : null);
     const onMessage = (event) => {
       const data = event.data;
       if (!data || data.type !== FIGURE_RESPONSE_TYPE || data.requestId !== requestId) return;
@@ -534,6 +538,9 @@ export function PdfFigure(props) {
       }
       if (typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/png')) {
         setDataUrl(data.dataUrl);
+        if (data.page != null && Number(data.page) > 0) {
+          setResolvedPage(Number(data.page));
+        }
         setLoading(false);
       } else {
         setError('Invalid figure response');
@@ -560,7 +567,6 @@ export function PdfFigure(props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [expanded]);
 
-  const resolvedPage = Number.isFinite(page) && page > 0 ? page : null;
   const label = (alt != null && String(alt).trim() !== '')
     ? String(alt).trim()
     : (caption != null && String(caption).trim() !== '' ? String(caption).trim() : 'PDF figure');

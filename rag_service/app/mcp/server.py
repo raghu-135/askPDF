@@ -36,6 +36,7 @@ from app.mcp.registry import (
 )
 from app.mcp.telemetry import extracted_trace_context, tool_span
 from app.mcp.tool_audit import persist_tool_audit
+from app.mcp.call_tool_result import call_tool_result_from_tool_result
 from app.runtime.cancellation import race_with_cancellation
 from app.services.agent_task_repository import run_cancel_requested
 from runtime_protocol.tool_contract import ToolError, ToolResult, ToolTrace, ToolMetrics
@@ -185,10 +186,7 @@ class MCPServer:
                     tool_name=name, result=result,
                     payload={"status": "awaiting_approval" if approval_request else "skipped", "executed": False},
                 )
-                return types.CallToolResult(
-                    content=[types.TextContent(type="text", text=result.content)],
-                    structuredContent=result.to_payload(), isError=False,
-                )
+                return call_tool_result_from_tool_result(result)
             config = TOOL_FRIENDLY_CONFIG[name]
             logger.info(
                 "MCP tool call start tool=%s thread_id=%s run_id=%s tool_call_id=%s mcp_request_id=%s",
@@ -302,10 +300,8 @@ class MCPServer:
             trace = structured.setdefault("trace", {})
             trace.setdefault("mcp_request_id", context.mcp_request_id)
             trace.setdefault("tool_call_id", context.tool_call_id)
-            return types.CallToolResult(
-                content=[types.TextContent(type="text", text=result.content)],
-                structuredContent=structured,
-                isError=not result.ok or result.error is not None,
+            return call_tool_result_from_tool_result(
+                ToolResult.model_validate(structured),
             )
 
     def _input_schema(self, model: type[Any]) -> dict[str, Any]:

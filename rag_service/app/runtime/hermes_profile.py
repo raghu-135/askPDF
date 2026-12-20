@@ -13,6 +13,7 @@ HERMES_BASE_TOOL_IDS = (
     "get_thread_shape",
     "search_knowledge",
     "inspect_document",
+    "view_pdf_page",
     "read_context",
     "search_durable_memory",
     "search_thread_conversation_history",

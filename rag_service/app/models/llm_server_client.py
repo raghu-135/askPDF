@@ -855,6 +855,114 @@ async def _probe_chat_model_ready(model_name: str, cache_key: str) -> bool:
         logging.exception("Exception during chat model readiness check")
         return _update_model_ready_cache(cache_key, False)
 
+def _probe_cache_key(prefix: str, model_name: str) -> str:
+    return f"{prefix}:{_get_base_url()}:{model_name}"
+
+
+def mark_model_vision_unsupported(model_name: str) -> None:
+    """Record a runtime vision rejection so later turns skip image payloads for this model."""
+    from runtime_protocol.mcp_media import mark_runtime_vision_downgrade
+
+    mark_runtime_vision_downgrade(model_name)
+    _update_model_ready_cache(_probe_cache_key("vision", model_name), False)
+
+
+def is_vision_unsupported_error(exc: BaseException) -> bool:
+    """Delegate to the shared runtime-protocol classifier."""
+    from runtime_protocol.mcp_media import is_vision_unsupported_error as _classify
+
+    return _classify(exc)
+
+
+async def check_model_supports_vision(model_name: str) -> bool:
+    """
+    Probe whether an OpenAI-compatible chat model accepts image_url multimodal input.
+
+    Uses a minimal 1-token completion with a tiny PNG data URI. Explicit modality /
+    image rejection on 4xx is cached as unsupported. Transient failures follow the
+    same retry semantics as tool-support probing without permanently poisoning cache.
+    """
+    cache_key = _probe_cache_key("vision", model_name)
+    cached_status = _check_model_ready_cache(cache_key)
+    if cached_status is not None:
+        return cached_status
+
+    async with _lock_for_model_probe(cache_key):
+        cached_status = _check_model_ready_cache(cache_key)
+        if cached_status is not None:
+            return cached_status
+        return await _probe_model_supports_vision(model_name, cache_key)
+
+
+def _vision_rejection_message(resp: httpx.Response) -> str:
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, dict):
+                return str(error.get("message") or "")
+            return str(body)
+    except Exception:
+        pass
+    return str(resp.text or "")
+
+
+async def _probe_model_supports_vision(model_name: str, cache_key: str) -> bool:
+    from runtime_protocol.mcp_media import is_vision_unsupported_error, minimal_probe_png_data_uri
+
+    base_url = _get_base_url()
+    try:
+        async with _managed_http_client("llm") as client:
+            probe_uri = minimal_probe_png_data_uri()
+            payload = {
+                "model": model_name,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "ping"},
+                            {"type": "image_url", "image_url": {"url": probe_uri}},
+                        ],
+                    }
+                ],
+                "max_tokens": 1,
+            }
+            url = f"{base_url}/chat/completions"
+            _api_key, headers = llm_provider_auth()
+            for attempt in range(3):
+                try:
+                    resp = await client.post(url, json=payload, headers=headers or None, timeout=30.0)
+                except (httpx.ReadTimeout, httpx.ConnectError):
+                    if attempt < 2:
+                        await asyncio.sleep(2 ** attempt)
+                        continue
+                    return False
+                logger.info("Vision probe response status for %s: %s", model_name, resp.status_code)
+                if resp.status_code == 200:
+                    try:
+                        accepted = _chat_probe_accepted(model_name, resp.json())
+                    except Exception:
+                        accepted = False
+                    if accepted:
+                        return _update_model_ready_cache(cache_key, True)
+                    return False
+                if resp.status_code in {429, 502, 503}:
+                    return False
+                if resp.status_code in {400, 404, 415, 422}:
+                    message = _vision_rejection_message(resp)
+                    if is_vision_unsupported_error(RuntimeError(message)):
+                        return _update_model_ready_cache(cache_key, False)
+                    return False
+                if attempt < 2:
+                    await asyncio.sleep(2 ** attempt)
+                    continue
+                return False
+            return False
+    except Exception:
+        logging.exception("Exception during vision-support check")
+        return False
+
+
 async def check_model_supports_tools(model_name: str) -> bool:
     """
     Check whether the model supports tool/function calling by sending a minimal

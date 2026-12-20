@@ -32,6 +32,16 @@ from langgraph_runtime.workflows.deep_research_execution import (
     services_from_config,
 )
 from langgraph_runtime.mcp_client import coerce_tool_arguments
+from langgraph_runtime.mcp_media_store import clear_mcp_images_for_tool_calls, get_mcp_images
+from runtime_protocol.mcp_media import (
+    compact_message_images,
+    is_vision_unsupported_error,
+    mark_runtime_vision_downgrade,
+    openai_multimodal_blocks,
+    runtime_vision_downgraded,
+    sanitize_messages_for_provider,
+    strip_image_blocks_from_messages,
+)
 from langgraph_runtime.models.deep_research import (
     DeepResearchPlanProposal,
     DeepResearchSubagentActionDecision,
@@ -368,6 +378,25 @@ async def _checkpointed_model_call(state, parent_config, node, messages, **kwarg
     return await _call_model(state, parent_config, node, messages, **kwargs)
 
 
+def _vision_followup_messages(
+    state: Mapping[str, Any],
+    config: RunnableConfig,
+    normalized: Mapping[str, Any],
+) -> list[HumanMessage]:
+    trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+    tool_call_id = str(trace.get("tool_call_id") or "")
+    configurable = (config or {}).get("configurable") or {}
+    images = get_mcp_images(
+        run_id=str(configurable.get("agent_run_id") or state.get("agent_run_id") or ""),
+        tool_call_id=tool_call_id,
+    )
+    if not images:
+        return []
+    summary = str(normalized.get("content") or "Rendered PDF page attached for visual inspection.")
+    blocks = openai_multimodal_blocks(summary, images)
+    return [HumanMessage(content=blocks)]
+
+
 async def _call_model(
     state: Mapping[str, Any], config: RunnableConfig, node: str, messages: list[Any], *,
     meter_research: bool = True, structured_schema: Any = None,
@@ -456,12 +485,19 @@ async def _call_model(
                 ) from exc
             invoke = structured_model.ainvoke
 
-        async def _invoke_structured(current_invoke):
+        active_messages = list(messages)
+        if runtime_vision_downgraded(model_name):
+            active_messages = strip_image_blocks_from_messages(active_messages)
+        else:
+            active_messages = compact_message_images(active_messages, keep_last=1)
+        active_messages = sanitize_messages_for_provider(active_messages)
+
+        async def _invoke_structured(current_invoke, current_messages):
             async with services.execution_span(enabled=meter_research):
                 return await run_cancellable(
                     invoke_llm_for_node(
                         current_invoke,
-                        messages,
+                        current_messages,
                         state=state,
                         config=config,
                         node=node,
@@ -474,13 +510,18 @@ async def _call_model(
                 )
 
         try:
-            response = await _invoke_structured(invoke)
+            response = await _invoke_structured(invoke, active_messages)
         except (ChatRunCancellationRequested, GraphBubbleUp, AgentRuntimeError):
             raise
         except Exception as exc:
-            if strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
+            if is_vision_unsupported_error(exc) and model_name:
+                mark_runtime_vision_downgrade(model_name)
+                stripped = sanitize_messages_for_provider(strip_image_blocks_from_messages(messages))
+                response = await _invoke_structured(invoke, stripped)
+            elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
                 raise
-            response = await _invoke_structured(model.ainvoke)
+            else:
+                response = await _invoke_structured(model.ainvoke, active_messages)
     finally:
         # The execution-scoped provider client is owned by the adapter.
         pass
@@ -1299,24 +1340,63 @@ def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
 
 
 async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, item: Dict[str, Any]) -> list[Dict[str, Any]]:
-    services = services_from_config(config, state)
-    todo = item.get("todo") if isinstance(item.get("todo"), Mapping) else {}
-    profile_id = str(todo.get("profile_id") or "")
-    objective = str(state.get("question") or (state.get("task_plan") or {}).get("objective") or "").strip()
-    work_item = str(todo.get("description") or todo.get("title") or "").strip()
-    query = "\n".join(value for value in (objective, work_item) if value)
-    permitted = _permitted_profile_tools(state, profile_id)
-    inherited = _inherited_evidence(state, profile_id)
-    if not permitted:
-        if inherited or profile_id == "evidence_critic":
-            return []
-        raise AgentRuntimeError(
-            "subagent_evidence_unavailable",
-            "The subagent has neither inherited evidence nor a permitted evidence tool.",
-            retryable=False,
+    configurable = dict((config or {}).get("configurable") or {})
+    run_id = str(configurable.get("agent_run_id") or state.get("agent_run_id") or "")
+    tool_call_ids: list[str] = []
+    try:
+        services = services_from_config(config, state)
+        todo = item.get("todo") if isinstance(item.get("todo"), Mapping) else {}
+        profile_id = str(todo.get("profile_id") or "")
+        objective = str(state.get("question") or (state.get("task_plan") or {}).get("objective") or "").strip()
+        work_item = str(todo.get("description") or todo.get("title") or "").strip()
+        query = "\n".join(value for value in (objective, work_item) if value)
+        permitted = _permitted_profile_tools(state, profile_id)
+        inherited = _inherited_evidence(state, profile_id)
+        if not permitted:
+            if inherited or profile_id == "evidence_critic":
+                return []
+            raise AgentRuntimeError(
+                "subagent_evidence_unavailable",
+                "The subagent has neither inherited evidence nor a permitted evidence tool.",
+                retryable=False,
+            )
+        max_actions = min(len(permitted), max(0, int((state.get("task_limits") or {}).get("max_tool_calls_per_subagent") or len(permitted))))
+        outputs: list[Dict[str, Any]] = []
+        return await _invoke_profile_tools_loop(
+            state,
+            config,
+            item,
+            services,
+            permitted,
+            inherited,
+            max_actions,
+            outputs,
+            objective=objective,
+            work_item=work_item,
+            query=query,
+            todo=todo,
+            tool_call_ids=tool_call_ids,
         )
-    max_actions = min(len(permitted), max(0, int((state.get("task_limits") or {}).get("max_tool_calls_per_subagent") or len(permitted))))
-    outputs: list[Dict[str, Any]] = []
+    finally:
+        clear_mcp_images_for_tool_calls(run_id, tool_call_ids)
+
+
+async def _invoke_profile_tools_loop(
+    state: Dict[str, Any],
+    config: RunnableConfig,
+    item: Dict[str, Any],
+    services: Any,
+    permitted: list[str],
+    inherited: list[Mapping[str, Any]],
+    max_actions: int,
+    outputs: list[Dict[str, Any]],
+    *,
+    objective: str,
+    work_item: str,
+    query: str,
+    todo: Mapping[str, Any],
+    tool_call_ids: list[str],
+) -> list[Dict[str, Any]]:
     used_tools: list[str] = []
     finish_rejected = False
     page_ranges = extract_page_ranges(f"{objective}\n{work_item}")
@@ -1356,6 +1436,10 @@ async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, i
                     services.cancellation,
                 )
             normalized = normalize_tool_result(raw, tool_name=READ_CONTEXT_TOOL_NAME, config=tool_runtime)
+            trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+            tool_call_id = str(trace.get("tool_call_id") or "").strip()
+            if tool_call_id:
+                tool_call_ids.append(tool_call_id)
             append_tool_event_for_node(
                 state,
                 {**normalized, "tool_name": READ_CONTEXT_TOOL_NAME, "caller_node": DEEP_NODE_SUBAGENT},
@@ -1390,10 +1474,12 @@ Premature finish previously rejected: {json.dumps(finish_rejected)}
 Return JSON only as {{"action":"tool","tool":string,"arguments":{{...}}}} or {{"action":"finish"}}.
 You may also return {{"action":"<permitted_tool_name>","arguments":{{...}}}} with the tool name in action.
 Select only a permitted tool and finish as soon as enough evidence is available."""
-        selection_messages = [
+        selection_messages: list[Any] = [
             SystemMessage(content="Choose the next permitted research action."),
             HumanMessage(content=selection_prompt),
         ]
+        for value in outputs:
+            selection_messages.extend(_vision_followup_messages(state, config, value))
         try:
             selection_text, _ = await _call_model(
                 state,
@@ -1451,6 +1537,10 @@ Select only a permitted tool and finish as soon as enough evidence is available.
                 services.cancellation,
             )
         normalized = normalize_tool_result(raw, tool_name=tool_name, config=tool_runtime)
+        trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+        tool_call_id = str(trace.get("tool_call_id") or "").strip()
+        if tool_call_id:
+            tool_call_ids.append(tool_call_id)
         append_tool_event_for_node(
             state,
             {

@@ -22,7 +22,10 @@ from langgraph.config import get_config
 from langgraph_runtime.agent.tool_registry import TOOL_FRIENDLY_CONFIG
 from langgraph_runtime.canvas_draft_contract import CANVAS_PUBLISH_DRAFT_HINT
 from runtime_protocol.tool_approval import stable_invocation_id
+from runtime_protocol.mcp_media import extract_mcp_transport_content_blocks
 from runtime_protocol.tool_contract import normalize_tool_result
+
+from langgraph_runtime.mcp_media_store import store_mcp_images
 
 
 class MCPUnavailableError(RuntimeError):
@@ -140,6 +143,14 @@ class _SearchKnowledgeArguments(_QueryArguments):
     max_results: int = Field(default=10, ge=1, le=30)
 
 
+class _ViewPdfPageArguments(BaseModel):
+    document_id: str = Field(min_length=1, max_length=256)
+    asset_id: str | None = None
+    page: int | None = Field(default=None, ge=1)
+    region: str | None = None
+    dpi: int | None = Field(default=None, ge=72, le=200)
+
+
 class _InspectDocumentArguments(BaseModel):
     document_id: str = Field(min_length=1, max_length=256)
     section_id: str | None = None
@@ -220,6 +231,7 @@ class _ResearchCanvasArguments(BaseModel):
 
 _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
     "search_knowledge": _SearchKnowledgeArguments,
+    "view_pdf_page": _ViewPdfPageArguments,
     "inspect_document": _InspectDocumentArguments,
     "read_context": _ReadContextArguments,
     "search_thread_conversation_history": _SearchArguments,
@@ -290,9 +302,26 @@ async def _call_transport(name: str, arguments: dict[str, Any], config: Runnable
     except Exception as exc:
         category, retryable = classify_mcp_failure(exc)
         raise MCPUnavailableError(name, cause=exc, category=category, retryable=retryable) from exc
-    text = "".join(getattr(item, "text", "") for item in result.content or [] if getattr(item, "type", None) == "text")
+    text, images = extract_mcp_transport_content_blocks(result.content)
+    if not text:
+        text = "".join(getattr(item, "text", "") for item in result.content or [] if getattr(item, "type", None) == "text")
     try:
         payload = _decode_result(name, result, text)
+        configurable = dict((config or {}).get("configurable") or {})
+        artifacts = payload.get("artifacts") if isinstance(payload.get("artifacts"), dict) else {}
+        descriptors = artifacts.get("mcp_media") if isinstance(artifacts.get("mcp_media"), list) else []
+        descriptor = descriptors[0] if descriptors and isinstance(descriptors[0], dict) else {}
+        render_meta = artifacts.get("render") if isinstance(artifacts.get("render"), dict) else {}
+        meta = {**descriptor, **render_meta}
+        enriched_images = [
+            {**image, "meta": {**meta, **(image.get("meta") if isinstance(image.get("meta"), dict) else {})}}
+            for image in images
+        ]
+        store_mcp_images(
+            run_id=str(configurable.get("agent_run_id") or configurable.get("run_id") or ""),
+            tool_call_id=str(configurable.get("tool_call_id") or payload.get("trace", {}).get("tool_call_id") or ""),
+            images=enriched_images,
+        )
     except ValueError as exc:
         raise MCPProtocolError(name, cause=exc) from exc
     return json.dumps(payload, ensure_ascii=False)

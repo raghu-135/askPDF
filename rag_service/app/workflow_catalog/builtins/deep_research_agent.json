@@ -37,6 +37,7 @@
         "document_search_knowledge",
         "research_canvas_publish",
         "document_inspection",
+        "document_pdf_page_view",
         "document_context",
         "thread_conversation_history",
         "durable_memory",
@@ -76,6 +77,7 @@
               "document_researcher": [
                 "search_knowledge",
                 "inspect_document",
+                "view_pdf_page",
                 "read_context",
                 "search_thread_events"
               ],

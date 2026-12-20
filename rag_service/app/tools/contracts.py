@@ -35,6 +35,20 @@ class SearchKnowledgeRequest(QueryRequest):
     max_results: int = Field(default=10, ge=1, le=30)
 
 
+class ViewPdfPageRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    asset_id: str | None = Field(default=None, max_length=256)
+    page: int | None = Field(default=None, ge=1, le=10_000)
+    region: str | None = Field(default=None, max_length=128)
+    dpi: int | None = Field(default=None, ge=72, le=200)
+
+    @model_validator(mode="after")
+    def _require_page_or_asset(self) -> "ViewPdfPageRequest":
+        if not self.asset_id and self.page is None:
+            raise ValueError("page is required when asset_id is omitted")
+        return self
+
+
 class InspectDocumentRequest(BaseModel):
     document_id: str = Field(min_length=1, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     section_id: str | None = Field(default=None, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")

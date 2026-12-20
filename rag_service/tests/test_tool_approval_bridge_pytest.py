@@ -29,6 +29,20 @@ def test_approval_bridge_does_not_import_runtime_protocol():
     assert "runtime_protocol" not in Path(bridge.__file__).read_text()
 
 
+def test_wrap_mcp_handler_accepts_multimodal_dict_result():
+    payload = {
+        "_multimodal": True,
+        "content": "rendered",
+        "structuredContent": {"ok": True, "content": "rendered", "artifacts": {}},
+    }
+    handler = Mock(return_value=payload)
+    approve = Mock(return_value={"approved": True})
+    wrapped = wrap_mcp_handler(handler, approve, tool_name="view_pdf_page")
+    result = wrapped({"document_id": "doc-1", "page": 1})
+    assert result == payload
+    handler.assert_called_once()
+
+
 def test_hermes_native_denial_never_retries_tool():
     request = {"proposed_tool": {"name": "tool"}}
     handler = Mock(return_value=json.dumps({"structuredContent": {"artifacts": {"approval_request": request}}}))
