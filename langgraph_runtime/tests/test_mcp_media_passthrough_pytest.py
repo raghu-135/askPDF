@@ -35,5 +35,6 @@ def test_strip_image_blocks_from_messages_replaces_with_placeholder():
         _Msg([{"type": "text", "text": "see"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,x"}}]),
     ]
     stripped = strip_image_blocks_from_messages(messages)
-    assert isinstance(stripped[0].content, str)
-    assert "removed from context" in stripped[0].content
+    assert isinstance(stripped[0].content, list)
+    assert stripped[0].content[0]["text"] == "see"
+    assert "removed from context" in stripped[0].content[-1]["text"]

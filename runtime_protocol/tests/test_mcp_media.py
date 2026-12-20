@@ -43,8 +43,9 @@ def test_compact_message_images_keeps_latest_only():
     ]
     compacted = compact_message_images(messages, keep_last=1)
     assert len(compacted) == 3
-    assert isinstance(compacted[0].content, str)
-    assert "removed from context" in compacted[0].content
+    assert isinstance(compacted[0].content, list)
+    assert compacted[0].content[0]["text"] == "old"
+    assert "removed from context" in compacted[0].content[-1]["text"]
 
 
 def test_is_vision_unsupported_error_matches_provider_message():
