@@ -94,6 +94,7 @@ export default function Home() {
   const [activeSource, setActiveSource] = useState<'pdf' | 'chat'>('pdf');
   const [currentPdfId, setCurrentPdfId] = useState<number | null>(null);
   const [pdfHighlightSentenceIds, setPdfHighlightSentenceIds] = useState<number[] | null>(null);
+  const [pdfScrollToPageNumber, setPdfScrollToPageNumber] = useState<number | null>(null);
   const [activeDocumentSourceKey, setActiveDocumentSourceKey] = useState<string | null>(null);
   const [currentChatId, setCurrentChatId] = useState<number | null>(null);
   const [playRequestId, setPlayRequestId] = useState<number | null>(null);
@@ -789,7 +790,13 @@ export default function Home() {
 
   const applyDocumentCitationHighlight = useCallback((target: DocumentCanvasCitationTarget) => {
     const highlightIds = citationHighlightIds(target);
-    if (!highlightIds.length) return;
+    if (!highlightIds.length) {
+      if (target.page != null && target.page > 0) {
+        setPdfScrollToPageNumber(target.page);
+      }
+      return;
+    }
+    setPdfScrollToPageNumber(null);
     setPdfHighlightSentenceIds(highlightIds);
     setCurrentPdfId(highlightIds[0]);
     if (target.play !== false) {
@@ -802,6 +809,7 @@ export default function Home() {
     setCurrentPdfId(null);
     setPlayRequestId(null);
     setPdfHighlightSentenceIds(null);
+    setPdfScrollToPageNumber(null);
     setActiveDocumentSourceKey(null);
   }, []);
 
@@ -1315,6 +1323,7 @@ export default function Home() {
               darkMode={pdfDarkMode}
               currentDocumentSentenceId={activeSource === 'pdf' ? currentPdfId : null}
               highlightSentenceIds={pdfHighlightSentenceIds}
+              scrollToPageNumber={pdfScrollToPageNumber}
               onDocumentJump={(id) => {
                 setActiveSource('pdf');
                 setCurrentPdfId(id);

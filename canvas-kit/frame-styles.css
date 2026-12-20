@@ -68,9 +68,88 @@ body {
 }
 
 @media print {
-  .askpdf-section-followup {
+  .askpdf-section-followup,
+  .askpdf-pdf-figure-actions,
+  .askpdf-pdf-figure-lightbox {
     display: none !important;
   }
+}
+
+.askpdf-pdf-figure {
+  margin: 16px 0;
+  max-width: 100%;
+}
+.askpdf-pdf-figure-img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--askpdf-border);
+  border-radius: 8px;
+  background: var(--askpdf-surface);
+}
+.askpdf-pdf-figure-skeleton {
+  min-height: 160px;
+  border-radius: 8px;
+  border: 1px dashed var(--askpdf-border);
+  background: linear-gradient(90deg, var(--askpdf-surface), var(--askpdf-bg), var(--askpdf-surface));
+  background-size: 200% 100%;
+  animation: askpdf-figure-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes askpdf-figure-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.askpdf-pdf-figure-caption {
+  margin-top: 8px;
+  color: var(--askpdf-muted);
+  font-size: 0.9rem;
+}
+.askpdf-pdf-figure-error {
+  margin-top: 8px;
+  color: #b45309;
+  font-size: 0.9rem;
+}
+.askpdf-pdf-figure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.askpdf-pdf-figure-actions button {
+  background: var(--askpdf-surface);
+  border: 1px solid var(--askpdf-border);
+  border-radius: 6px;
+  color: var(--askpdf-fg);
+  cursor: pointer;
+  font: inherit;
+  padding: 4px 10px;
+}
+.askpdf-pdf-figure-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.72);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.askpdf-pdf-figure-lightbox img {
+  max-width: min(96vw, 1100px);
+  max-height: 92vh;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.askpdf-pdf-figure-lightbox-close {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  background: var(--askpdf-bg);
+  border: 1px solid var(--askpdf-border);
+  border-radius: 999px;
+  color: var(--askpdf-fg);
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 12px;
 }
 
 .askpdf-cite,

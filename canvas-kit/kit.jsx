@@ -5,6 +5,11 @@ import katex from 'katex';
 
 const CITE_MESSAGE_TYPE = 'askpdf-canvas-cite';
 export const OPEN_URL_MESSAGE_TYPE = 'askpdf-canvas-open-url';
+const FIGURE_REQUEST_TYPE = 'askpdf-canvas-figure-request';
+const FIGURE_RESPONSE_TYPE = 'askpdf-canvas-figure-response';
+const OPEN_DOCUMENT_MESSAGE_TYPE = 'askpdf-canvas-open-document';
+
+let figureRequestCounter = 0;
 
 function postToHost(type, payload) {
   try {
@@ -491,6 +496,127 @@ export function MermaidFigure({ svg, error }) {
   );
 }
 
+function normalizePdfFigureProps(props) {
+  const p = props || {};
+  const documentId = String(p.documentId || p.doc || '').trim();
+  const assetId = String(p.assetId || p.id || '').trim();
+  const page = p.page != null && p.page !== '' ? Number(p.page) : null;
+  const region = p.region != null && String(p.region).trim() !== '' ? String(p.region).trim() : null;
+  return { documentId, assetId, page, region, caption: p.caption, alt: p.alt };
+}
+
+export function PdfFigure(props) {
+  const { documentId, assetId, page, region, caption, alt } = normalizePdfFigureProps(props);
+  const [dataUrl, setDataUrl] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [loading, setLoading] = React.useState(true);
+  const [expanded, setExpanded] = React.useState(false);
+  const requestIdRef = React.useRef('');
+
+  React.useEffect(() => {
+    if (!documentId) {
+      setError('Missing document id');
+      setLoading(false);
+      return undefined;
+    }
+    const requestId = `fig-${++figureRequestCounter}`;
+    requestIdRef.current = requestId;
+    setLoading(true);
+    setError('');
+    setDataUrl('');
+    const onMessage = (event) => {
+      const data = event.data;
+      if (!data || data.type !== FIGURE_RESPONSE_TYPE || data.requestId !== requestId) return;
+      if (data.error) {
+        setError(String(data.error));
+        setLoading(false);
+        return;
+      }
+      if (typeof data.dataUrl === 'string' && data.dataUrl.startsWith('data:image/png')) {
+        setDataUrl(data.dataUrl);
+        setLoading(false);
+      } else {
+        setError('Invalid figure response');
+        setLoading(false);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    postToHost(FIGURE_REQUEST_TYPE, {
+      requestId,
+      documentId,
+      assetId: assetId || undefined,
+      page: Number.isFinite(page) && page > 0 ? page : undefined,
+      region: region || undefined,
+    });
+    return () => window.removeEventListener('message', onMessage);
+  }, [documentId, assetId, page, region]);
+
+  React.useEffect(() => {
+    if (!expanded) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
+
+  const resolvedPage = Number.isFinite(page) && page > 0 ? page : null;
+  const label = (alt != null && String(alt).trim() !== '')
+    ? String(alt).trim()
+    : (caption != null && String(caption).trim() !== '' ? String(caption).trim() : 'PDF figure');
+
+  const openDocument = () => {
+    if (!documentId) return;
+    postToHost(OPEN_DOCUMENT_MESSAGE_TYPE, {
+      documentId,
+      page: resolvedPage,
+    });
+  };
+
+  return (
+    <figure className="askpdf-pdf-figure">
+      {loading && !dataUrl ? <div className="askpdf-pdf-figure-skeleton" aria-hidden /> : null}
+      {dataUrl ? (
+        <img
+          className="askpdf-pdf-figure-img"
+          src={dataUrl}
+          alt={label}
+          onClick={() => setExpanded(true)}
+          style={{ cursor: 'zoom-in' }}
+        />
+      ) : null}
+      {error ? <p className="askpdf-pdf-figure-error" role="alert">{error}</p> : null}
+      {caption ? <figcaption className="askpdf-pdf-figure-caption">{caption}</figcaption> : null}
+      <div className="askpdf-pdf-figure-actions">
+        {dataUrl ? (
+          <button type="button" onClick={() => setExpanded((value) => !value)}>
+            {expanded ? 'Close zoom' : 'Zoom'}
+          </button>
+        ) : null}
+        {resolvedPage ? (
+          <button type="button" onClick={openDocument}>{`View in PDF (p. ${resolvedPage})`}</button>
+        ) : (
+          <button type="button" onClick={openDocument}>Open in PDF</button>
+        )}
+      </div>
+      {expanded && dataUrl ? (
+        <div
+          className="askpdf-pdf-figure-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Expanded figure"
+          onClick={() => setExpanded(false)}
+        >
+          <button type="button" className="askpdf-pdf-figure-lightbox-close" onClick={() => setExpanded(false)}>
+            Close
+          </button>
+          <img src={dataUrl} alt={label} onClick={(event) => event.stopPropagation()} />
+        </div>
+      ) : null}
+    </figure>
+  );
+}
+
 export function MathBlock({ children, display }) {
   const text = String(children || '').trim();
   if (!text) return null;
@@ -533,5 +659,6 @@ export const ASKPDF_CANVAS_KIT = {
   MathBlock,
   Math: MathBlock,
   WebLink,
+  PdfFigure,
   a: WebLink,
 };

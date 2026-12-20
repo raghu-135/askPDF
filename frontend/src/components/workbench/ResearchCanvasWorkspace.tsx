@@ -34,6 +34,7 @@ export default function ResearchCanvasWorkspace({
   onCanvasTabUpdate,
   refreshVersion = 0,
   darkMode = false,
+  allowedFileHashes = [],
 }: {
   threadId: string | null;
   projectId?: string | null;
@@ -45,6 +46,7 @@ export default function ResearchCanvasWorkspace({
   onCanvasTabUpdate: (canvasId: string, patch: Partial<CanvasRunTab>) => void;
   refreshVersion?: number;
   darkMode?: boolean;
+  allowedFileHashes?: string[];
 }) {
   const [printRequestId, setPrintRequestId] = useState(0);
   const hydratingIds = useRef(new Set<string>());
@@ -116,6 +118,16 @@ export default function ResearchCanvasWorkspace({
   const handlePrintHtml = useCallback((payload: { title: string; html: string }) => {
     exportCanvasPdfFromHtml(payload.title || activeSpec?.title || 'Research canvas', payload.html);
   }, [activeSpec?.title]);
+
+  const onOpenDocument = useCallback((payload: { documentId: string; page?: number | null }) => {
+    if (!onOpenDocumentCitation) return;
+    onOpenDocumentCitation({
+      fileHash: payload.documentId,
+      sentenceId: null,
+      page: payload.page ?? null,
+      play: false,
+    });
+  }, [onOpenDocumentCitation]);
 
   const onCiteClick = useCallback((citeId: string) => {
     if (!activeTab?.record || !isCanvasSpecV2(activeTab.record.spec) || !onOpenDocumentCitation) return;
@@ -193,8 +205,11 @@ export default function ResearchCanvasWorkspace({
           ) : isCanvasSpecV2(activeTab.record.spec) ? (
             <CanvasSandboxFrame
               spec={activeTab.record.spec}
+              threadId={threadId}
+              allowedFileHashes={allowedFileHashes}
               themeMode={darkMode ? 'dark' : 'light'}
               onCiteClick={onCiteClick}
+              onOpenDocument={onOpenDocument}
               onFollowUp={handleFollowUp}
               onPrintHtml={handlePrintHtml}
               printRequestId={printRequestId}

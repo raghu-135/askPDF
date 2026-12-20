@@ -4,6 +4,9 @@ export const CANVAS_OPEN_URL_MESSAGE_TYPE = 'askpdf-canvas-open-url';
 export const CANVAS_THEME_MESSAGE_TYPE = 'askpdf-canvas-theme';
 export const CANVAS_FOLLOWUP_MESSAGE_TYPE = 'askpdf-canvas-followup';
 export const CANVAS_PRINT_HTML_MESSAGE_TYPE = 'askpdf-canvas-print-html';
+export const CANVAS_FIGURE_REQUEST_MESSAGE_TYPE = 'askpdf-canvas-figure-request';
+export const CANVAS_FIGURE_RESPONSE_MESSAGE_TYPE = 'askpdf-canvas-figure-response';
+export const CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE = 'askpdf-canvas-open-document';
 
 export type CanvasThemeMode = 'light' | 'dark';
 
@@ -25,11 +28,24 @@ export function openExternalCanvasUrl(url: string): boolean {
   }
 }
 
+export type CanvasOpenDocumentPayload = {
+  documentId: string;
+  page?: number | null;
+};
+
 export type CanvasIframeMessageHandlers = {
   onCiteClick?: (citeId: string) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenDocument?: (payload: CanvasOpenDocumentPayload) => void;
   onFollowUp?: (payload: CanvasFollowUpPayload) => void;
   onPrintHtml?: (payload: { title: string; html: string }) => void;
+  onFigureRequest?: (payload: {
+    requestId: string;
+    documentId: string;
+    assetId?: string;
+    page?: number;
+    region?: string;
+  }) => void | Promise<void>;
 };
 
 export function postCanvasThemeToFrame(
@@ -87,7 +103,32 @@ export function handleCanvasIframeMessage(
     if (html) handlers.onPrintHtml?.({ title, html });
     return true;
   }
+  if (data.type === CANVAS_FIGURE_REQUEST_MESSAGE_TYPE && typeof data.requestId === 'string') {
+    void handlers.onFigureRequest?.({
+      requestId: data.requestId,
+      documentId: typeof data.documentId === 'string' ? data.documentId : '',
+      assetId: typeof data.assetId === 'string' ? data.assetId : undefined,
+      page: typeof data.page === 'number' ? data.page : undefined,
+      region: typeof data.region === 'string' ? data.region : undefined,
+    });
+    return true;
+  }
+  if (data.type === CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE && typeof data.documentId === 'string') {
+    const page = typeof data.page === 'number' ? data.page : null;
+    handlers.onOpenDocument?.({ documentId: data.documentId, page });
+    return true;
+  }
   return false;
+}
+
+export function postCanvasFigureResponseToFrame(
+  frameWindow: Window | null | undefined,
+  payload:
+    | { requestId: string; dataUrl: string; page?: number; width?: number; height?: number }
+    | { requestId: string; error: string },
+): void {
+  if (!frameWindow) return;
+  frameWindow.postMessage({ type: CANVAS_FIGURE_RESPONSE_MESSAGE_TYPE, ...payload }, '*');
 }
 
 /** Inline script injected before the iframe runtime so opaque-origin storage access does not throw. */

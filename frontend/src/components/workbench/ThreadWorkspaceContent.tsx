@@ -54,6 +54,7 @@ export default function ThreadWorkspaceContent({
   darkMode = false,
   currentDocumentSentenceId = null,
   highlightSentenceIds = null,
+  scrollToPageNumber = null,
   onDocumentJump,
   onClearDocumentHighlight,
   autoScroll = false,
@@ -118,6 +119,7 @@ export default function ThreadWorkspaceContent({
   darkMode?: boolean;
   currentDocumentSentenceId?: number | null;
   highlightSentenceIds?: number[] | null;
+  scrollToPageNumber?: number | null;
   onDocumentJump: (id: number) => void;
   onClearDocumentHighlight?: () => void;
   autoScroll?: boolean;
@@ -244,6 +246,7 @@ export default function ThreadWorkspaceContent({
           cachedDownloadUrl={cachedDownloadUrl}
           currentDocumentSentenceId={currentDocumentSentenceId}
           highlightSentenceIds={highlightSentenceIds}
+          scrollToPageNumber={scrollToPageNumber}
           onDocumentJump={onDocumentJump}
           onClearDocumentHighlight={onClearDocumentHighlight}
           autoScroll={autoScroll}
@@ -264,6 +267,7 @@ export default function ThreadWorkspaceContent({
         <ResearchCanvasWorkspace
           threadId={threadId ?? null}
           projectId={activeThread?.project_id ?? threadProject?.id ?? activeProject?.id ?? null}
+          allowedFileHashes={documents.map((item) => item.fileHash)}
           canvasTabs={canvasTabs}
           activeCanvasId={activeCanvasId}
           onActiveCanvasChange={onActiveCanvasChange || (() => undefined)}

@@ -6,10 +6,14 @@ import {
   CANVAS_STORAGE_SHIM_SCRIPT,
   type CanvasThemeMode,
   handleCanvasIframeMessage,
+  type CanvasOpenDocumentPayload,
   openExternalCanvasUrl,
+  postCanvasFigureResponseToFrame,
   postCanvasThemeToFrame,
   requestCanvasPrintHtmlFromFrame,
 } from '../../lib/canvas-iframe-bridge';
+import { fetchThreadFigureDataUrl } from '../../lib/canvas-figure-bridge';
+import { normalizeFileHash } from '../../lib/document-citation-navigation';
 
 function escapeScriptClose(script: string): string {
   return script.replace(/<\/script/gi, '<\\/script');
@@ -26,7 +30,10 @@ function buildBootScript(spec: CanvasSpecV2): string | null {
 export default function CanvasSandboxFrame({
   spec,
   themeMode = 'light',
+  threadId,
+  allowedFileHashes = [],
   onCiteClick,
+  onOpenDocument,
   onFollowUp,
   onPrintHtml,
   printRequestId = 0,
@@ -34,7 +41,10 @@ export default function CanvasSandboxFrame({
 }: {
   spec: CanvasSpecV2;
   themeMode?: CanvasThemeMode;
+  threadId?: string | null;
+  allowedFileHashes?: string[];
   onCiteClick?: (citeId: string) => void;
+  onOpenDocument?: (payload: CanvasOpenDocumentPayload) => void;
   onFollowUp?: (payload: { sectionTitle: string; excerpt: string }) => void;
   onPrintHtml?: (payload: { title: string; html: string }) => void;
   /** Increment to request a fresh HTML snapshot from the iframe for PDF export. */
@@ -73,6 +83,21 @@ export default function CanvasSandboxFrame({
     return `<script>window.__ASKPDF_CITE_CATALOG__=${JSON.stringify(catalog)};</script>`;
   }, [spec.citations]);
 
+  const allowedDocumentIds = useMemo(() => {
+    const allowed = new Set<string>();
+    for (const cite of spec.citations ?? []) {
+      if (cite.file_hash) {
+        allowed.add(normalizeFileHash(cite.file_hash));
+      }
+    }
+    for (const fileHash of allowedFileHashes) {
+      if (fileHash) {
+        allowed.add(normalizeFileHash(fileHash));
+      }
+    }
+    return allowed;
+  }, [allowedFileHashes, spec.citations]);
+
   const storageShimScript = useMemo(
     () => `<script>${escapeScriptClose(CANVAS_STORAGE_SHIM_SCRIPT)}</script>`,
     [],
@@ -95,11 +120,39 @@ export default function CanvasSandboxFrame({
       handleCanvasIframeMessage(event, iframeRef.current?.contentWindow, {
         onCiteClick,
         onOpenUrl: openExternalCanvasUrl,
+        onOpenDocument,
         onFollowUp,
         onPrintHtml,
+        onFigureRequest: async (payload) => {
+          const frameWindow = iframeRef.current?.contentWindow;
+          const fail = (error: string) => {
+            postCanvasFigureResponseToFrame(frameWindow, { requestId: payload.requestId, error });
+          };
+          if (!threadId) {
+            fail('Thread context is required to load PDF figures');
+            return;
+          }
+          const documentId = payload.documentId.trim();
+          if (!documentId || !allowedDocumentIds.has(normalizeFileHash(documentId))) {
+            fail('Document is not available in this thread');
+            return;
+          }
+          try {
+            const rendered = await fetchThreadFigureDataUrl(threadId, payload);
+            postCanvasFigureResponseToFrame(frameWindow, {
+              requestId: payload.requestId,
+              dataUrl: rendered.dataUrl,
+              page: rendered.page,
+              width: rendered.width,
+              height: rendered.height,
+            });
+          } catch (err) {
+            fail(err instanceof Error ? err.message : 'Failed to load figure');
+          }
+        },
       });
     },
-    [onCiteClick, onFollowUp, onPrintHtml],
+    [allowedDocumentIds, onCiteClick, onFollowUp, onOpenDocument, onPrintHtml, threadId],
   );
 
   useEffect(() => {

@@ -41,6 +41,7 @@ export default function DocumentsWorkspace({
   cachedDownloadUrl = null,
   currentDocumentSentenceId = null,
   highlightSentenceIds = null,
+  scrollToPageNumber = null,
   onDocumentJump,
   onClearDocumentHighlight,
   autoScroll = false,
@@ -77,6 +78,7 @@ export default function DocumentsWorkspace({
   cachedDownloadUrl?: string | null;
   currentDocumentSentenceId?: number | null;
   highlightSentenceIds?: number[] | null;
+  scrollToPageNumber?: number | null;
   onDocumentJump: (id: number) => void;
   onClearDocumentHighlight?: () => void;
   autoScroll?: boolean;
@@ -190,6 +192,7 @@ export default function DocumentsWorkspace({
             sentences={documentSentences}
             currentId={currentDocumentSentenceId}
             highlightSentenceIds={highlightSentenceIds}
+            scrollToPageNumber={scrollToPageNumber}
             onJump={onDocumentJump}
             onClearHighlight={onClearDocumentHighlight}
             autoScroll={autoScroll}
