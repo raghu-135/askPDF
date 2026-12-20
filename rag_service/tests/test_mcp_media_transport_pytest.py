@@ -58,7 +58,9 @@ def test_strip_image_blocks_from_messages():
         _Msg([{"type": "text", "text": "a"}, {"type": "image_url", "image_url": {"url": "data:x"}}]),
     ]
     stripped = strip_image_blocks_from_messages(messages)
-    assert stripped[0].content == "a"
+    assert isinstance(stripped[0].content, list)
+    assert stripped[0].content[0] == {"type": "text", "text": "a"}
+    assert "removed from context" in stripped[0].content[1]["text"]
 
 
 def test_is_vision_unsupported_error_matches_provider_message():

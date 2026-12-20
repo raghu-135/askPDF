@@ -1,7 +1,7 @@
 """MCP-backed tool handles used by the application-facing agent surface."""
 
 from app.mcp.tool_adapter import create_mcp_tool
-from app.tools.contracts import InspectDocumentRequest, ReadContextRequest, SearchKnowledgeRequest, ViewPdfPageRequest
+from app.tools.contracts import InspectDocumentRequest, ReadContextRequest, SearchKnowledgeRequest
 from app.tools.contracts import TimelineRequest as ThreadTimelineSearchInput
 
 get_thread_shape = create_mcp_tool("get_thread_shape")

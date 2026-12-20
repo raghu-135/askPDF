@@ -22,7 +22,8 @@ _render_counts: dict[str, int] = {}
 _render_lock = asyncio.Lock()
 
 
-async def _increment_render_count(run_id: str) -> bool:
+async def consume_vision_render_slot(run_id: str) -> bool:
+    """Reserve one visual render for this run; returns False when the per-run cap is exhausted."""
     if not run_id:
         return True
     async with _render_lock:
@@ -49,11 +50,6 @@ async def render_document_page_png(
     run_id: str | None,
 ) -> dict[str, Any]:
     """Render a PNG for view_pdf_page; returns metadata and raw png bytes."""
-    if not await _increment_render_count(str(run_id or "")):
-        raise LookupError(
-            f"Per-run visual render limit reached ({MAX_VISION_RENDERS_PER_RUN}). "
-            "Use inspect_document or read_context for text instead."
-        )
     freshness = await evaluate_document_freshness(document_id, embedding_model)
     canonical = freshness.get("canonical")
     if not freshness.get("canonical_ready") or canonical is None:
@@ -103,6 +99,7 @@ async def render_document_page_png(
 
 __all__ = [
     "MAX_VISION_RENDERS_PER_RUN",
+    "consume_vision_render_slot",
     "render_document_page_png",
     "reset_render_count_for_tests",
 ]

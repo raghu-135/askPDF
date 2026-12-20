@@ -514,12 +514,6 @@ async def _call_model(
         except Exception as exc:
             if is_vision_unsupported_error(exc) and model_name:
                 mark_runtime_vision_downgraded(model_name)
-                try:
-                    from app.models.llm_server_client import mark_model_vision_unsupported
-
-                    mark_model_vision_unsupported(model_name)
-                except Exception:
-                    pass
                 stripped = strip_image_blocks_from_messages(messages)
                 response = await _invoke_structured(invoke, stripped)
             elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):

@@ -67,7 +67,13 @@ async def view_pdf_page(
             trace=trace,
         )
     try:
-        from app.services.pdf_page_view_service import render_document_page_png
+        from app.services.pdf_page_view_service import consume_vision_render_slot, render_document_page_png
+
+        if not await consume_vision_render_slot(str(context.run_id or "")):
+            raise LookupError(
+                "Per-run visual render limit reached (6). "
+                "Use inspect_document or read_context for text instead."
+            )
 
         rendered = await render_document_page_png(
             thread_id=str(context.thread_id),
