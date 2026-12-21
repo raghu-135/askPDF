@@ -6,7 +6,7 @@ import asyncio
 import logging
 import math
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from fastapi import HTTPException
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from openai import BaseModel as OpenAIBaseModel
@@ -247,6 +247,15 @@ def _get_base_url() -> str:
 
 def _is_openrouter_url(url: str) -> bool:
     return "openrouter.ai" in str(url or "").casefold()
+
+
+def _model_catalog_entries(data: object) -> list[dict[str, Any]]:
+    models = data.get("data", []) if isinstance(data, dict) else data
+    entries: list[dict[str, Any]] = []
+    for item in models if isinstance(models, list) else []:
+        if isinstance(item, dict):
+            entries.append(item)
+    return entries
 
 
 def _model_ids_from_payload(data: object) -> List[str]:
@@ -878,9 +887,9 @@ async def check_model_supports_vision(model_name: str) -> bool:
     """
     Probe whether an OpenAI-compatible chat model accepts image_url multimodal input.
 
-    Uses a minimal 1-token completion with a tiny PNG data URI. Explicit modality /
-    image rejection on 4xx is cached as unsupported. Transient failures follow the
-    same retry semantics as tool-support probing without permanently poisoning cache.
+    Uses a minimal 1-token completion with a 32×32 PNG data URI. Explicit modality /
+    image rejection on 4xx is cached as unsupported. Transient failures retry and may
+    fall back to /models input_modalities metadata without permanently poisoning cache.
     """
     cache_key = _probe_cache_key("vision", model_name)
     cached_status = _check_model_ready_cache(cache_key)
@@ -892,6 +901,49 @@ async def check_model_supports_vision(model_name: str) -> bool:
         if cached_status is not None:
             return cached_status
         return await _probe_model_supports_vision(model_name, cache_key)
+
+
+def _catalog_declares_image_input(model_entry: Mapping[str, Any]) -> bool | None:
+    architecture = model_entry.get("architecture")
+    if not isinstance(architecture, Mapping):
+        return None
+    modalities = architecture.get("input_modalities")
+    if not isinstance(modalities, list):
+        return None
+    normalized = {str(item).casefold() for item in modalities if item not in (None, "")}
+    if "image" in normalized:
+        return True
+    if normalized:
+        return False
+    return None
+
+
+async def _vision_support_from_model_catalog(
+    client: httpx.AsyncClient,
+    base_url: str,
+    model_name: str,
+) -> bool | None:
+    """Return whether the provider catalog declares image input for this model id."""
+
+    _api_key, headers = llm_provider_auth()
+    try:
+        resp = await client.get(f"{base_url}/models", headers=headers or None, timeout=15.0)
+    except Exception:
+        logger.warning("Vision catalog fallback request failed for %s", model_name, exc_info=True)
+        return None
+    if resp.status_code != 200:
+        logger.warning("Vision catalog fallback for %s returned %s", model_name, resp.status_code)
+        return None
+    try:
+        payload = resp.json()
+    except Exception:
+        logger.warning("Vision catalog payload unreadable for %s", model_name, exc_info=True)
+        return None
+    for entry in _model_catalog_entries(payload):
+        if str(entry.get("id") or "") != model_name:
+            continue
+        return _catalog_declares_image_input(entry)
+    return None
 
 
 def _vision_rejection_message(resp: httpx.Response) -> str:
@@ -911,6 +963,8 @@ async def _probe_model_supports_vision(model_name: str, cache_key: str) -> bool:
     from runtime_protocol.mcp_media import is_vision_unsupported_error, minimal_probe_png_data_uri
 
     base_url = _get_base_url()
+    transient_statuses = {429, 502, 503}
+    probe_inconclusive = False
     try:
         async with _managed_http_client("llm") as client:
             probe_uri = minimal_probe_png_data_uri()
@@ -932,31 +986,82 @@ async def _probe_model_supports_vision(model_name: str, cache_key: str) -> bool:
             for attempt in range(3):
                 try:
                     resp = await client.post(url, json=payload, headers=headers or None, timeout=30.0)
-                except (httpx.ReadTimeout, httpx.ConnectError):
+                except (httpx.ReadTimeout, httpx.ConnectError) as exc:
+                    probe_inconclusive = True
+                    logger.warning(
+                        "Vision probe connection failure for %s on attempt %s: %s",
+                        model_name,
+                        attempt + 1,
+                        exc,
+                    )
                     if attempt < 2:
                         await asyncio.sleep(2 ** attempt)
                         continue
-                    return False
-                logger.info("Vision probe response status for %s: %s", model_name, resp.status_code)
-                if resp.status_code == 200:
+                    break
+                status = resp.status_code
+                logger.info("Vision probe response status for %s: %s", model_name, status)
+                if status == 200:
                     try:
                         accepted = _chat_probe_accepted(model_name, resp.json())
                     except Exception:
                         accepted = False
                     if accepted:
                         return _update_model_ready_cache(cache_key, True)
+                    snippet = _vision_rejection_message(resp)[:240]
+                    logger.warning(
+                        "Vision probe for %s returned 200 without a usable completion; snippet=%r",
+                        model_name,
+                        snippet,
+                    )
                     return False
-                if resp.status_code in {429, 502, 503}:
-                    return False
-                if resp.status_code in {400, 404, 415, 422}:
+                if status in transient_statuses:
+                    probe_inconclusive = True
+                    snippet = _vision_rejection_message(resp)[:240]
+                    logger.warning(
+                        "Vision probe for %s returned %s (transient); snippet=%r",
+                        model_name,
+                        status,
+                        snippet,
+                    )
+                    if attempt < 2:
+                        await asyncio.sleep(2 ** attempt)
+                        continue
+                    break
+                if status in {400, 404, 415, 422}:
                     message = _vision_rejection_message(resp)
+                    snippet = message[:240]
+                    logger.warning(
+                        "Vision probe for %s returned %s; snippet=%r",
+                        model_name,
+                        status,
+                        snippet,
+                    )
                     if is_vision_unsupported_error(RuntimeError(message)):
                         return _update_model_ready_cache(cache_key, False)
                     return False
+                snippet = _vision_rejection_message(resp)[:240]
+                logger.warning(
+                    "Vision probe for %s returned %s; snippet=%r",
+                    model_name,
+                    status,
+                    snippet,
+                )
                 if attempt < 2:
                     await asyncio.sleep(2 ** attempt)
                     continue
-                return False
+                probe_inconclusive = True
+                break
+
+            if probe_inconclusive:
+                catalog_signal = await _vision_support_from_model_catalog(client, base_url, model_name)
+                if catalog_signal is True:
+                    logger.info(
+                        "Vision probe inconclusive for %s; /models declares image input_modalities",
+                        model_name,
+                    )
+                    return True
+                if catalog_signal is False:
+                    return _update_model_ready_cache(cache_key, False)
             return False
     except Exception:
         logging.exception("Exception during vision-support check")

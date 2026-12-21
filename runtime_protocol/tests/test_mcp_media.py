@@ -1,12 +1,24 @@
+import base64
+
 from runtime_protocol.mcp_media import (
     build_mcp_call_content,
     compact_message_images,
     extract_mcp_transport_content_blocks,
     is_vision_unsupported_error,
+    minimal_probe_png_data_uri,
     pop_mcp_media_from_artifacts,
     sanitize_messages_for_provider,
     strip_image_blocks_from_messages,
 )
+
+
+def test_minimal_probe_png_is_32_by_32():
+    uri = minimal_probe_png_data_uri()
+    assert uri.startswith("data:image/png;base64,")
+    raw = base64.b64decode(uri.split(",", 1)[1])
+    # PNG IHDR width/height are big-endian at bytes 16:24
+    assert int.from_bytes(raw[16:20], "big") == 32
+    assert int.from_bytes(raw[20:24], "big") == 32
 
 
 class _Msg:
