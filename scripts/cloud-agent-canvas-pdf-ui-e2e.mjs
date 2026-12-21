@@ -166,6 +166,14 @@ async function run() {
   modelUsed = await selectModelWithFallback(page);
   await uploadPdfThroughUi(page, PDF_PATH);
   await waitForComposerReady(page);
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector('[data-testid="chat-composer-input"]');
+      return el instanceof HTMLTextAreaElement && !el.disabled;
+    },
+    undefined,
+    { timeout: 900_000 },
+  );
   await guard.capture(page, 'flow-a-01-upload-indexed.png', { requireChatWorkspace: true });
 
   await chatRateLimitPause();
@@ -232,5 +240,5 @@ async function run() {
 
 run().catch((err) => {
   console.error('[canvas-pdf-ui-e2e] failed:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

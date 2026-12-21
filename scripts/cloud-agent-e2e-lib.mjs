@@ -379,6 +379,7 @@ export async function uploadPdfThroughUi(page, pdfPath) {
  * @param {string} text
  */
 export async function typeAndSendChat(page, text) {
+  await waitForComposerReady(page);
   const composer = page.getByTestId('chat-composer-input');
   await composer.click();
   await composer.fill(text);
