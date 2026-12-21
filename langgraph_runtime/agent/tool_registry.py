@@ -34,6 +34,14 @@ NODE_FINALIZER = WorkflowNodeType.FINALIZER.value
 NODE_DEEP_RESEARCH_SUBAGENT = WorkflowNodeType.DEEP_RESEARCH_SUBAGENT.value
 NODE_DEEP_TASK_SYNTHESIZER = WorkflowNodeType.DEEP_TASK_SYNTHESIZER.value
 
+CANVAS_SYNTHESIS_CALLER_NODES = [
+    NODE_SYNTHESIZER,
+    NODE_DIRECT_ANSWER,
+    NODE_ANSWER_REVISER,
+    NODE_DEEP_TASK_SYNTHESIZER,
+    NODE_FINALIZER,
+]
+
 CAT_CONTEXT = NodeCategory.CONTEXT.value
 CAT_CONTROL = NodeCategory.CONTROL.value
 CAT_RETRIEVAL = NodeCategory.RETRIEVAL.value
@@ -330,8 +338,8 @@ TOOL_CONTRACT_METADATA: Dict[str, Dict[str, Any]] = {
     TOOL_NAME_PUBLISH_CANVAS: {
         "id": TOOL_RESEARCH_CANVAS_PUBLISH,
         "category": CAT_ANSWER,
-        "allowed_caller_nodes": [NODE_SYNTHESIZER, NODE_DIRECT_ANSWER, NODE_ANSWER_REVISER, NODE_DEEP_TASK_SYNTHESIZER, NODE_FINALIZER],
-        "allowed_node_types": [NODE_SYNTHESIZER, NODE_DIRECT_ANSWER, NODE_ANSWER_REVISER, NODE_DEEP_TASK_SYNTHESIZER, NODE_FINALIZER],
+        "allowed_caller_nodes": list(CANVAS_SYNTHESIS_CALLER_NODES),
+        "allowed_node_types": list(CANVAS_SYNTHESIS_CALLER_NODES),
         "required_node_capabilities": [CAP_ANSWER_SYNTHESIZE, CAP_ANSWER_DIRECT, CAP_REVISE_ANSWER, CAP_TASK_SYNTHESIZE],
         "artifact_keys": ["canvas"],
         "warning_codes": [],
@@ -398,6 +406,17 @@ for _prefetch_tool_name in (
     _prefetch_contract["required_node_capabilities"] = list(dict.fromkeys([
         *(_prefetch_contract.get("required_node_capabilities") or []),
         CAP_CONTEXT_PREFETCH,
+    ]))
+
+for _canvas_doc_tool_name in ("inspect_document", "view_pdf_page"):
+    _canvas_doc_contract = TOOL_CONTRACT_METADATA[_canvas_doc_tool_name]
+    _canvas_doc_contract["allowed_caller_nodes"] = list(dict.fromkeys([
+        *(_canvas_doc_contract.get("allowed_caller_nodes") or []),
+        *CANVAS_SYNTHESIS_CALLER_NODES,
+    ]))
+    _canvas_doc_contract["allowed_node_types"] = list(dict.fromkeys([
+        *(_canvas_doc_contract.get("allowed_node_types") or []),
+        *CANVAS_SYNTHESIS_CALLER_NODES,
     ]))
 
 

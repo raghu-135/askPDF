@@ -83,6 +83,28 @@ RETAINED_EXECUTION_SHUTDOWN_GRACE_SECONDS = 30
 MCP_HTTP_APP = get_http_app(require_execution_token=True)
 
 
+def product_runtime_ready(results: Mapping[str, Mapping[str, object]]) -> bool:
+    """Return whether core product traffic (chat + LangGraph tasks) may proceed.
+
+    LangGraph is mandatory. When the Compose hermes profile is enabled, Hermes may
+    be temporarily unavailable without blocking deep-research task workers or
+    LangGraph chat; Hermes-specific operations remain capability-gated.
+    """
+
+    if not results:
+        return False
+    langgraph_ready = any(
+        item.get("status") == "ready"
+        for identity, item in results.items()
+        if str(identity).startswith("langgraph:")
+    )
+    if not langgraph_ready:
+        return False
+    if hermes_runtime_enabled():
+        return True
+    return all(item.get("status") == "ready" for item in results.values())
+
+
 async def _probe_runtime_readiness(*, startup: bool = False) -> None:
     """Refresh runtime readiness, optionally enforcing the startup gate."""
     registry = get_runtime_registry()
@@ -122,10 +144,12 @@ async def _probe_runtime_readiness(*, startup: bool = False) -> None:
         if getattr(adapter, "framework", "") != "hermes" or hermes_runtime_enabled()
     ]
     await asyncio.gather(*(probe(adapter) for adapter in adapters))
+    all_ready = bool(results) and all(item["status"] == "ready" for item in results.values())
     app.state.runtime_readiness = {
         "checked_at": time.time(),
         "runtimes": results,
-        "ready": bool(results) and all(item["status"] == "ready" for item in results.values()),
+        "ready": product_runtime_ready(results),
+        "all_runtimes_ready": all_ready,
     }
 
 
