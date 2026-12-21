@@ -74,7 +74,7 @@ async function approvePendingChatReviews(page, timeoutMs = 900_000) {
       await page.waitForTimeout(4000);
       continue;
     }
-    const canvasCard = page.getByTestId('chat-message-list').getByText('Research canvas').first();
+    const canvasCard = page.getByTestId('chat-message-list').getByText('Research canvas', { exact: true }).first();
     if (await canvasCard.isVisible({ timeout: 1500 }).catch(() => false)) {
       return;
     }
@@ -93,7 +93,7 @@ async function waitForCanvasTab(page, timeoutMs = 900_000) {
   while (Date.now() < deadline) {
     const openFromMessage = page
       .getByTestId('chat-message-list')
-      .getByText('Research canvas')
+      .getByText('Research canvas', { exact: true })
       .first();
     if (await openFromMessage.isVisible({ timeout: 1500 }).catch(() => false)) {
       const openBtn = page.getByRole('button', { name: /^Open$/i }).last();
@@ -152,6 +152,17 @@ async function openDeepResearchPanel(page) {
   await newTask.waitFor({ timeout: 30_000 });
   await newTask.click();
   await page.getByPlaceholder(/Describe a new Deep Research objective/i).waitFor({ timeout: 30_000 });
+}
+
+async function selectDeepResearchAgentDefinition(page) {
+  const combo = page.getByRole('combobox', { name: /Agent definition/i }).first();
+  await combo.waitFor({ timeout: 60_000 });
+  await combo.click();
+  const option = page
+    .getByRole('option', { name: /Deep Research/i })
+    .first();
+  await option.waitFor({ timeout: 30_000 });
+  await option.click();
 }
 
 async function waitForDeepResearchReviewPanel(page, timeoutMs = 900_000) {
