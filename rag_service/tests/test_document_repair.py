@@ -838,5 +838,232 @@ async def test_ready_manifest_lookup_requires_source_version():
         await repo.get_ready_manifest("file-a", "model-a", "generation-a", "chunk-a", "")
 
 
+LEGACY_EXTRACTION_PIPELINE_VERSION = "docling-pdf-v15"
+
+
+def _legacy_extraction_contract_fingerprint() -> str:
+    from app.services.document_conversion_service import extraction_configuration
+    from app.services.document_pipeline import CANONICAL_SCHEMA_VERSION, stable_fingerprint
+
+    return stable_fingerprint(
+        LEGACY_EXTRACTION_PIPELINE_VERSION,
+        CANONICAL_SCHEMA_VERSION,
+        extraction_configuration(sentence_model=document_projection_service.sentence_pipeline_identity()),
+        True,
+    )
+
+
+def _sample_pdf_bytes() -> bytes:
+    import fitz
+
+    doc = fitz.open()
+    page = doc.new_page(width=400, height=300)
+    page.draw_rect(fitz.Rect(40, 40, 160, 120), color=(1, 0, 0), fill=(1, 0.8, 0.8))
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _picture_canonical_elements():
+    from app.services.document_pipeline import build_canonical_payload, derive_hierarchy
+
+    docling_export = {
+        "pages": [{"size": {"width": 400.0, "height": 300.0}}],
+        "texts": [
+            {
+                "self_ref": "#/texts/0",
+                "label": "caption",
+                "text": "Figure 1: Revenue trend",
+                "prov": [],
+            }
+        ],
+        "pictures": [
+            {
+                "self_ref": "#/pictures/0",
+                "label": "picture",
+                "captions": [{"$ref": "#/texts/0"}],
+                "prov": [
+                    {
+                        "page_no": 1,
+                        "bbox": {"l": 40, "t": 260, "r": 160, "b": 180, "coord_origin": "BOTTOMLEFT"},
+                    }
+                ],
+            }
+        ],
+        "body": {"children": [{"$ref": "#/pictures/0"}]},
+    }
+
+    class FakeDocument:
+        def export_to_dict(self):
+            return docling_export
+
+    payload = build_canonical_payload(FakeDocument(), filename="fig.pdf", document_identity="fig-file")
+    sections, elements = derive_hierarchy(payload)
+    payload["sections"] = sections
+    payload["elements"] = elements
+    return payload, sections, elements
+
+
+@pytest.mark.asyncio
+async def test_thread_reconcile_repairs_legacy_v15_canonical_for_picture_assets(
+    monkeypatch,
+    session,
+    test_session_maker,
+    sample_thread,
+):
+    """PR #150 picture rows require v16; v15 canonicals must reconvert on thread open."""
+    from datetime import datetime
+
+    from app.db.models_sqlmodel import CanonicalDocument, DocumentElement, File, ThreadFile
+    from app.db.repositories import canonical_document_repo
+    from app.db.repositories.canonical_document_repo import CanonicalDocumentRepository
+    from app.services import document_conversion_service
+    from app.services.document_pipeline import project_sentences, stable_identity
+
+    monkeypatch.setattr(canonical_document_repo, "async_session_maker", test_session_maker)
+
+    file_hash = "a" * 32
+    pdf_bytes = _sample_pdf_bytes()
+    legacy_contract = _legacy_extraction_contract_fingerprint()
+    legacy_fingerprint = document_conversion_service.stable_fingerprint(
+        hashlib.sha256(pdf_bytes).hexdigest(),
+        legacy_contract,
+    )
+    legacy_generation = stable_identity("conversion", file_hash, legacy_fingerprint)
+    stale_payload = {
+        "schema_version": CANONICAL_SCHEMA_VERSION,
+        "docling": {"pages": [{"size": {"width": 400.0, "height": 300.0}}], "texts": []},
+        "elements": [
+            {
+                "element_id": "paragraph-1",
+                "element_type": "paragraph",
+                "label": "paragraph",
+                "text": "Legacy body without persisted picture rows.",
+                "pages": [1],
+                "provenance": [],
+            }
+        ],
+        "sections": [],
+        "reading_projection": [],
+    }
+    session.add(File(file_hash=file_hash, file_name="fig.pdf"))
+    await session.flush()
+    session.add(
+        ThreadFile(
+            thread_id=sample_thread.id,
+            file_hash=file_hash,
+            added_at=datetime.utcnow(),
+        )
+    )
+    await session.flush()
+    session.add(
+        CanonicalDocument(
+            file_hash=file_hash,
+            generation=legacy_generation,
+            extraction_fingerprint=legacy_fingerprint,
+            status="completed",
+            document_json=stale_payload,
+            source_metadata_json={
+                "_file_hash": file_hash,
+                "_extraction_contract_fingerprint": legacy_contract,
+                "_extraction_pipeline_version": LEGACY_EXTRACTION_PIPELINE_VERSION,
+            },
+        )
+    )
+    session.add(
+        DocumentElement(
+            element_id="paragraph-1",
+            file_hash=file_hash,
+            generation=legacy_generation,
+            element_order=0,
+            element_type="paragraph",
+            label="paragraph",
+            text="Legacy body without persisted picture rows.",
+            page_start=1,
+            page_end=1,
+        )
+    )
+    await session.commit()
+
+    stale_freshness = await document_projection_service.evaluate_document_freshness(file_hash)
+    assert stale_freshness["canonical_ready"] is False
+    assert stale_freshness["reason"] == "canonical_stale"
+
+    conversion_calls: list[dict] = []
+    original_enqueue = document_conversion_service.enqueue_pdf_conversion
+
+    async def record_enqueue(**kwargs):
+        conversion_calls.append(kwargs)
+        return await original_enqueue(**kwargs)
+
+    store = SimpleNamespace(exists=AsyncMock(return_value=True), read=AsyncMock(return_value=pdf_bytes))
+    tokenizer = SimpleNamespace(fingerprint="tokenizer-test", identity="tokenizer-test", revision=None, effective_input_limit=512)
+
+    monkeypatch.setattr(document_conversion_service, "enqueue_pdf_conversion", record_enqueue)
+    monkeypatch.setattr(document_projection_service, "get_content_store", lambda: store)
+    monkeypatch.setattr(
+        document_projection_service,
+        "get_file",
+        AsyncMock(return_value=SimpleNamespace(file_name="fig.pdf")),
+    )
+    monkeypatch.setattr(document_projection_service, "resolve_embedding_tokenizer", lambda _model: (tokenizer, None))
+    monkeypatch.setattr(embedding_materialization_service, "require_embedding_model_ready", AsyncMock())
+
+    counts = await embedding_materialization_service.reconcile_thread_embedding_targets(
+        sample_thread.id,
+        sample_thread.embedding_model,
+    )
+
+    assert counts["documents"] == 1
+    assert len(conversion_calls) == 1
+    assert conversion_calls[0]["file_hash"] == file_hash
+    assert conversion_calls[0]["force_rebuild"] is True
+
+    upgraded_fingerprint = document_conversion_service.current_extraction_fingerprint(pdf_bytes)
+    upgraded_generation = stable_identity("conversion", file_hash, upgraded_fingerprint)
+    picture_payload, sections, elements = _picture_canonical_elements()
+    picture_payload["reading_projection"] = project_sentences(picture_payload)
+    source_metadata = {
+        "_file_hash": file_hash,
+        "_extraction_contract_fingerprint": document_conversion_service.current_extraction_contract_fingerprint(),
+        "_extraction_pipeline_version": EXTRACTION_PIPELINE_VERSION,
+    }
+
+    repo = CanonicalDocumentRepository()
+    claim_token = await repo.claim_conversion(
+        file_hash,
+        upgraded_fingerprint,
+        upgraded_generation,
+        force_rebuild=True,
+    )
+    assert claim_token
+    published = await repo.complete_conversion(
+        file_hash=file_hash,
+        claim_token=claim_token,
+        generation=upgraded_generation,
+        fingerprint=upgraded_fingerprint,
+        docling_version="test-docling",
+        document_json=picture_payload,
+        source_metadata=source_metadata,
+        sections=sections,
+        elements=elements,
+    )
+    assert published is True
+
+    upgraded_freshness = await document_projection_service.evaluate_document_freshness(file_hash)
+    assert upgraded_freshness["canonical_ready"] is True
+    assert (
+        dict(getattr(upgraded_freshness["canonical"], "source_metadata_json", None) or {}).get(
+            "_extraction_pipeline_version"
+        )
+        == EXTRACTION_PIPELINE_VERSION
+    )
+
+    stored_elements = await repo.get_elements(file_hash, upgraded_generation)
+    picture_rows = [row for row in stored_elements if row.element_type == "picture"]
+    assert len(picture_rows) == 1
+    assert picture_rows[0].text == "Figure 1: Revenue trend"
+
+
 async def _get_file(value):
     return value
