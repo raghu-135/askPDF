@@ -68,6 +68,7 @@ from langgraph_runtime.agent.canvas_v2_authoring import (
 from langgraph_runtime.agent.citation_display import build_citation_display_map
 from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
 from langgraph_runtime.workflows.canvas_citation_menu import canvas_prompt_sections
+from langgraph_runtime.workflows.canvas_document_visuals import ensure_canvas_document_visuals_in_state
 from langgraph_runtime.workflows.canvas_publish import synthesize_with_canvas_draft
 from langgraph_runtime.workflows.evidence import format_prefetch_summary
 from langgraph_runtime.budgets import planner_limits
@@ -2043,6 +2044,7 @@ Do not end the report with promises to continue extraction later; describe only 
         )
     layout = canvas_v2_authoring_section(state.get("allowed_tool_ids")) if not provisional else ""
     if layout:
+        await ensure_canvas_document_visuals_in_state(state, config, node=DEEP_NODE_SYNTHESIZER)
         canvas_context = canvas_prompt_sections(state)
         if canvas_context:
             prompt += f"\n\n{canvas_context}"
