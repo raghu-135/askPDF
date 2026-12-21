@@ -10,6 +10,8 @@ from runtime_protocol.canvas_citation_catalog import (
 )
 from runtime_protocol.canvas_revision_context import format_quoted_canvas_revisions_for_prompt
 
+from langgraph_runtime.workflows.canvas_document_visuals import document_visual_section_from_state
+
 
 def _packet_source_ids(packet: Mapping[str, Any]) -> list[str]:
     ids = packet.get("source_ids")
@@ -172,6 +174,7 @@ def format_quoted_canvas_revision_section(state: Mapping[str, Any]) -> str:
 def canvas_prompt_sections(state: Mapping[str, Any]) -> str:
     parts = [
         format_citation_menu_section(state),
+        document_visual_section_from_state(state),
         format_current_canvases_section(state),
         format_quoted_canvas_revision_section(state),
     ]

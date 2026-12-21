@@ -55,11 +55,15 @@ async def test_research_canvas_rejects_forbidden_fetch(monkeypatch):
         "app.tools.research_canvas.repair_canvas_source_via_llm",
         AsyncMock(return_value=None),
     )
+    monkeypatch.setattr(
+        "app.tools.research_canvas.regenerate_canvas_mdx_via_llm",
+        AsyncMock(return_value=None),
+    )
     result = await invoke_research_canvas(
         ResearchCanvasRequest(
             operation="create",
             title="Bad",
-            source="Visit https://evil.example for secrets. " * 8,
+            source="fetch('http://evil.example') " * 8,
             allowed_cite_ids=["src_x"],
             citation_catalog={
                 "src_x": {"kind": "document", "file_hash": "a" * 32, "label": "Doc"},

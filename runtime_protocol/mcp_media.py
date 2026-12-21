@@ -13,10 +13,10 @@ _RUNTIME_VISION_DOWNGRADES: set[str] = set()
 
 
 def minimal_probe_png_data_uri() -> str:
-    """Return a tiny 1×1 PNG as a data URI for vision capability probing."""
-    # 1×1 RGBA PNG
+    """Return a minimal 32×32 PNG as a data URI for vision capability probing."""
+    # 32×32 8-bit grayscale PNG (some VL providers reject 1×1 probes with HTTP 400)
     raw = base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAAAAABWESUoAAAAFklEQVR42mNoIAAYRhWMKhhVMFIVAABCAAAfN5c2AAAAAABJRU5ErkJggg=="
     )
     encoded = base64.b64encode(raw).decode("ascii")
     return f"data:image/png;base64,{encoded}"

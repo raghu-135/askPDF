@@ -32,11 +32,11 @@ def clamp_render_dpi(value: int | None) -> int:
 
 def clamp_render_pad(value: float | None) -> float:
     if value is None:
-        return 0.01
+        return 0.025
     try:
         pad = float(value)
     except (TypeError, ValueError):
-        return 0.01
+        return 0.025
     return max(0.0, min(0.05, pad))
 
 

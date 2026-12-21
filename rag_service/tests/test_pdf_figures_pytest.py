@@ -7,7 +7,7 @@ import pytest
 
 from app.services.document_pipeline import build_canonical_payload, derive_hierarchy, project_sentences
 from app.services.document_visual_assets import collect_visual_assets, parse_normalized_region
-from app.services.pdf_render_service import clamp_render_dpi, render_pdf_region_png
+from app.services.pdf_render_service import clamp_render_dpi, clamp_render_pad, render_pdf_region_png
 from app.tools.contracts import InspectDocumentRequest
 from app.agent.tool_contract import normalize_tool_result
 from app.tools.retrieval_knowledge import inspect_document
@@ -140,6 +140,7 @@ def test_parse_normalized_region_rejects_invalid_bounds():
     with pytest.raises(ValueError):
         parse_normalized_region("0,0,2,0.5")
     assert clamp_render_dpi(500) == 200
+    assert clamp_render_pad(None) == 0.025
 
 
 def test_collect_visual_assets_table_kind():

@@ -26,7 +26,7 @@ from app.services.canvas_v2_repair import (
     repair_canvas_source_via_llm,
 )
 from app.tools.context import ToolInvocationContext
-from runtime_protocol.execution_task_context import task_id_from_extensions
+from runtime_protocol.execution_task_context import artifact_task_id_from_extensions
 from app.services.canvas_service import resolve_publish_supersedes_id, resolve_quoted_canvas_supersedes_id
 
 
@@ -178,7 +178,7 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
                 code=pipeline.error_code or "invalid_canvas",
             )
 
-        task_id = task_id_from_extensions(context.extensions)
+        task_id = artifact_task_id_from_extensions(context.extensions, run_id=context.run_id)
         user_question = str((context.extensions or {}).get("user_question") or "")
         if not supersedes_id and request.operation == "create":
             if user_question:
