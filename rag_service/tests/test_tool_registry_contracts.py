@@ -120,6 +120,8 @@ def test_tool_call_validation_enforces_allowed_caller_nodes():
     validate_tool_call_allowed("search_web", "web_worker")
     validate_tool_call_allowed("search_web", "context_loader")
     validate_tool_call_allowed("search_knowledge", "deep_research_subagent")
+    validate_tool_call_allowed("view_pdf_page", "deep_research_subagent")
+    validate_tool_call_allowed("view_pdf_page", "retrieval_worker")
     validate_tool_call_allowed("research_canvas", "synthesizer")
     validate_tool_call_allowed("research_canvas", "direct_answer")
     validate_tool_call_allowed("research_canvas", "answer_reviser")
