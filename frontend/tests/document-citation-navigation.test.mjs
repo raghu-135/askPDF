@@ -3,10 +3,24 @@ import test from 'node:test';
 
 import {
   citationHighlightIds,
+  documentCitationKey,
+  isPageOnlyCitationTarget,
   shouldClearPdfHighlightOnDocumentActivate,
   shouldPreserveCitationHighlight,
 } from '../src/lib/document-citation-navigation.ts';
 import { shouldClearCurrentOnSourceKeyChange } from '../src/lib/player-source-key.ts';
+
+test('page-only citation keys include the target page', () => {
+  const fileHash = 'a'.repeat(32);
+  assert.equal(documentCitationKey(fileHash, null, null, 5), `${fileHash}:page:5`);
+  assert.equal(documentCitationKey(fileHash, null, null, 10), `${fileHash}:page:10`);
+  assert.notEqual(
+    documentCitationKey(fileHash, null, null, 5),
+    documentCitationKey(fileHash, null, null, 10),
+  );
+  assert.equal(isPageOnlyCitationTarget({ fileHash, sentenceId: null, page: 5 }), true);
+  assert.equal(isPageOnlyCitationTarget({ fileHash, sentenceId: 12, page: 5 }), false);
+});
 
 test('citationHighlightIds prefers sentenceIds array', () => {
   assert.deepEqual(

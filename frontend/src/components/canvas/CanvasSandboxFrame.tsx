@@ -52,8 +52,10 @@ export default function CanvasSandboxFrame({
   renderError?: string | null;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const figureGenerationRef = useRef(0);
   const [shellHtml, setShellHtml] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [iframeError, setIframeError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,9 +125,14 @@ export default function CanvasSandboxFrame({
         onOpenDocument,
         onFollowUp,
         onPrintHtml,
+        onCanvasError: (message) => {
+          setIframeError(message);
+        },
         onFigureRequest: async (payload) => {
+          const generation = figureGenerationRef.current;
           const frameWindow = iframeRef.current?.contentWindow;
           const fail = (error: string) => {
+            if (generation !== figureGenerationRef.current) return;
             postCanvasFigureResponseToFrame(frameWindow, { requestId: payload.requestId, error });
           };
           if (!threadId) {
@@ -139,7 +146,8 @@ export default function CanvasSandboxFrame({
           }
           try {
             const rendered = await fetchThreadFigureDataUrl(threadId, payload);
-            postCanvasFigureResponseToFrame(frameWindow, {
+            if (generation !== figureGenerationRef.current) return;
+            postCanvasFigureResponseToFrame(iframeRef.current?.contentWindow, {
               requestId: payload.requestId,
               dataUrl: rendered.dataUrl,
               page: rendered.page,
@@ -161,6 +169,11 @@ export default function CanvasSandboxFrame({
   }, [onMessage]);
 
   useEffect(() => {
+    figureGenerationRef.current += 1;
+    setIframeError(null);
+  }, [srcDoc]);
+
+  useEffect(() => {
     postCanvasThemeToFrame(iframeRef.current?.contentWindow, themeMode);
   }, [themeMode, srcDoc]);
 
@@ -169,10 +182,10 @@ export default function CanvasSandboxFrame({
     requestCanvasPrintHtmlFromFrame(iframeRef.current?.contentWindow);
   }, [printRequestId]);
 
-  if (renderError) {
+  if (renderError || iframeError) {
     return (
       <Alert severity="error" sx={{ m: 2 }}>
-        {renderError}
+        {renderError || iframeError}
       </Alert>
     );
   }
@@ -208,6 +221,7 @@ export default function CanvasSandboxFrame({
         title={spec.title}
         sandbox="allow-scripts"
         srcDoc={srcDoc}
+        onLoad={() => postCanvasThemeToFrame(iframeRef.current?.contentWindow, themeMode)}
         style={{ border: 0, width: '100%', height: '100%' }}
       />
     </Box>

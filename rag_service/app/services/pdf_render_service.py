@@ -7,6 +7,8 @@ from typing import Mapping
 import fitz
 
 from app.services.document_visual_assets import (
+    DEFAULT_RENDER_PAD,
+    MAX_RENDER_PAD,
     apply_padding_to_region,
     asset_region_from_element,
     page_dimensions_from_docling,
@@ -32,12 +34,12 @@ def clamp_render_dpi(value: int | None) -> int:
 
 def clamp_render_pad(value: float | None) -> float:
     if value is None:
-        return 0.025
+        return DEFAULT_RENDER_PAD
     try:
         pad = float(value)
     except (TypeError, ValueError):
-        return 0.025
-    return max(0.0, min(0.05, pad))
+        return DEFAULT_RENDER_PAD
+    return max(0.0, min(MAX_RENDER_PAD, pad))
 
 
 def _scale_matrix_for_max_dimension(matrix: fitz.Matrix, width: float, height: float) -> fitz.Matrix:

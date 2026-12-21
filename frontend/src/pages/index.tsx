@@ -45,6 +45,7 @@ import type { CanvasRef, DocumentCanvasCitationTarget } from "../lib/canvas-spec
 import {
   citationHighlightIds,
   documentCitationKey,
+  isPageOnlyCitationTarget,
   normalizeFileHash,
   shouldClearPdfHighlightOnDocumentActivate,
   shouldPreserveCitationHighlight,
@@ -849,7 +850,11 @@ export default function Home() {
 
   useEffect(() => {
     const pending = pendingDocumentCitationRef.current;
-    if (!pending || !activeDocument?.fileHash || pending.fileHash !== activeDocument.fileHash) {
+    if (
+      !pending
+      || !activeDocument?.fileHash
+      || normalizeFileHash(pending.fileHash) !== normalizeFileHash(activeDocument.fileHash)
+    ) {
       return;
     }
     if (!isDocumentsWorkspaceActive(activeTabId)) {
@@ -1124,8 +1129,17 @@ export default function Home() {
 
   const handleOpenDocumentCitation = useCallback((target: DocumentCanvasCitationTarget) => {
     const normalizedHash = normalizeFileHash(target.fileHash);
-    const nextKey = documentCitationKey(target.fileHash, target.sentenceIds, target.sentenceId);
+    const nextKey = documentCitationKey(
+      target.fileHash,
+      target.sentenceIds,
+      target.sentenceId,
+      target.page,
+    );
     if (nextKey === activeDocumentSourceKey) {
+      if (isPageOnlyCitationTarget(target)) {
+        applyDocumentCitationHighlight(target);
+        return;
+      }
       clearDocumentCitationHighlight();
       return;
     }
@@ -1144,6 +1158,7 @@ export default function Home() {
     });
     handleActiveDocumentChange(documentTab.id);
   }, [
+    applyDocumentCitationHighlight,
     handleActiveDocumentChange,
     pdfTabs,
     persistWorkspaceResume,

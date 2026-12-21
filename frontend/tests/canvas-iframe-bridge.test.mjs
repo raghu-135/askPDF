@@ -8,6 +8,8 @@ import {
   CANVAS_PRINT_HTML_MESSAGE_TYPE,
   CANVAS_FIGURE_REQUEST_MESSAGE_TYPE,
   CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE,
+  CANVAS_ERROR_MESSAGE_TYPE,
+  CANVAS_PRINT_REQUEST_MESSAGE_TYPE,
   CANVAS_THEME_MESSAGE_TYPE,
   postCanvasFigureResponseToFrame,
   CANVAS_STORAGE_SHIM_SCRIPT,
@@ -116,4 +118,19 @@ test('handleCanvasIframeMessage routes figure and document open requests', () =>
     { requestId: 'req-1', dataUrl: 'data:image/png;base64,AA==' },
   );
   assert.equal(posted[0].type, 'askpdf-canvas-figure-response');
+});
+
+test('handleCanvasIframeMessage surfaces canvas boot errors from the frame', () => {
+  const frame = {};
+  let errorMessage;
+  const handled = handleCanvasIframeMessage(
+    { source: frame, data: { type: CANVAS_ERROR_MESSAGE_TYPE, message: 'MDXContent is not defined' } },
+    frame,
+    {
+      onCanvasError: (message) => { errorMessage = message; },
+    },
+  );
+  assert.equal(handled, true);
+  assert.equal(errorMessage, 'MDXContent is not defined');
+  assert.equal(CANVAS_PRINT_REQUEST_MESSAGE_TYPE, 'askpdf-canvas-request-print-html');
 });

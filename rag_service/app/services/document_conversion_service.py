@@ -262,15 +262,13 @@ def _bboxes_from_element_provenance(
             continue
         try:
             page = int(page_no)
-            left = float(bbox_data["l"])
-            top = float(bbox_data["t"])
-            right = float(bbox_data["r"])
-            bottom = float(bbox_data["b"])
-        except (KeyError, TypeError, ValueError):
+        except (TypeError, ValueError):
             continue
         page_height = float(page_dimensions.get(page, (0.0, default_page_height))[1])
-        page_width = float(page_dimensions.get(page, (612.0, default_page_height))[0])
-        x0, y0, x1, y1 = _convert_bottomleft_to_topleft((left, top, right, bottom), page_height)
+        converted = _provenance_box_topleft(prov, page_height)
+        if converted is None:
+            continue
+        x0, y0, x1, y1, _page = converted
         if (x1 - x0) <= 0.1 or (y1 - y0) <= 0.1:
             continue
         candidate = {"page": page, "x0": x0, "y0": y0, "x1": x1, "y1": y1}

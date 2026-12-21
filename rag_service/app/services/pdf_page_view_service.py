@@ -7,7 +7,7 @@ import base64
 from typing import Any, Mapping
 
 from app.services.content_store import get_content_store, pdf_content_key
-from app.services.document_visual_assets import element_dict_from_db_row
+from app.services.document_visual_assets import VISUAL_ASSET_TYPES, element_dict_from_db_row
 from app.services.document_projection_service import evaluate_document_freshness
 from app.services.pdf_render_service import (
     clamp_render_dpi,
@@ -77,8 +77,9 @@ async def render_document_page_png(
     region: str | None,
     dpi: int | None,
     run_id: str | None,
+    pad: float | None = None,
 ) -> dict[str, Any]:
-    """Render a PNG for view_pdf_page; returns metadata and raw png bytes."""
+    """Render a scoped document PNG; shared by HTTP /render and view_pdf_page."""
     freshness = await evaluate_document_freshness(document_id, embedding_model)
     canonical = freshness.get("canonical")
     if not freshness.get("canonical_ready") or canonical is None:
@@ -92,13 +93,13 @@ async def render_document_page_png(
         match = next((item for item in elements if str(item.element_id) == str(asset_id)), None)
         if match is None:
             raise LookupError("Visual asset not found")
-        if str(match.element_type or "") not in {"picture", "table"}:
+        if str(match.element_type or "") not in VISUAL_ASSET_TYPES:
             raise LookupError("Visual asset not found")
         asset_element = element_dict_from_db_row(match)
     page_number, crop_region = resolve_render_target(
         page=page,
         region_text=region,
-        pad=clamp_render_pad(None),
+        pad=clamp_render_pad(pad),
         asset_element=asset_element,
         docling_json=docling_json if isinstance(docling_json, dict) else None,
     )

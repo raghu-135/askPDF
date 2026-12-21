@@ -26,6 +26,24 @@ def test_provenance_bboxes_include_page_dimensions_and_stay_inside_page():
     assert _bbox_within_page(box, box["page_width"], box["page_height"])
 
 
+def test_provenance_bboxes_honor_topleft_coord_origin():
+    page_dimensions = {1: (400.0, 300.0)}
+    element = {
+        "element_id": "pic-1",
+        "provenance": [
+            {
+                "page_no": 1,
+                "bbox": {"l": 40.0, "t": 40.0, "r": 160.0, "b": 120.0, "coord_origin": "TOPLEFT"},
+            }
+        ],
+    }
+    bboxes = _bboxes_from_element_provenance(element, page_dimensions=page_dimensions)
+    assert len(bboxes) == 1
+    box = bboxes[0]
+    assert box["y0"] == 40.0
+    assert box["y1"] == 120.0
+
+
 def test_apply_page_dimensions_stamps_aligned_sentence_boxes():
     page_dimensions = {1: (400.0, 600.0)}
     sentences = [

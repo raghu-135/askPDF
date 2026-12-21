@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 from collections.abc import Mapping
@@ -177,7 +178,6 @@ class _InspectDocumentArguments(BaseModel):
                     return None
                 return stripped
         if isinstance(value, int):
-            import base64
             payload = json.dumps({"offset": max(0, int(value))}, separators=(",", ":"))
             return base64.urlsafe_b64encode(payload.encode()).decode()
         return value

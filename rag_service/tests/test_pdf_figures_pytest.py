@@ -164,3 +164,27 @@ def test_collect_visual_assets_table_kind():
     assert assets[0]["kind"] == "table"
     assert assets[0]["page"] == 2
     assert assets[0]["bbox"][0] < assets[0]["bbox"][2]
+
+
+def test_visual_asset_bbox_honors_topleft_coord_origin():
+    assets = collect_visual_assets(
+        [
+            {
+                "element_id": "pic-topleft",
+                "element_type": "picture",
+                "text": "Top-left figure",
+                "pages": [1],
+                "provenance": [
+                    {
+                        "page_no": 1,
+                        "bbox": {"l": 40, "t": 40, "r": 160, "b": 120, "coord_origin": "TOPLEFT"},
+                    }
+                ],
+            }
+        ],
+        docling_json={"pages": [{"size": {"width": 400.0, "height": 300.0}}]},
+    )
+    bbox = assets[0]["bbox"]
+    assert bbox[1] == pytest.approx(40 / 300)
+    assert bbox[3] == pytest.approx(120 / 300)
+    assert bbox[1] < bbox[3]

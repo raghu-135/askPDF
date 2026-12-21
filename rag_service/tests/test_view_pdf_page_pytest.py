@@ -180,3 +180,27 @@ async def test_view_pdf_page_text_only_model_error(monkeypatch):
     )
     assert result.ok is False
     assert "inspect_document" in result.content
+
+
+@pytest.mark.asyncio
+async def test_view_pdf_page_wraps_unexpected_render_errors(monkeypatch):
+    reset_render_count_for_tests()
+    monkeypatch.setattr("app.tools.document_scope.ensure_document_in_thread", AsyncMock())
+    monkeypatch.setattr(
+        "app.tools.pdf_visual.check_model_supports_vision",
+        AsyncMock(return_value=True),
+    )
+    monkeypatch.setattr(
+        "app.services.pdf_page_view_service.render_document_page_png",
+        AsyncMock(side_effect=RuntimeError("pixmap failed")),
+    )
+    result = await view_pdf_page(
+        ViewPdfPageRequest(document_id="doc-1", page=1),
+        ToolInvocationContext(
+            thread_id="t1", run_id="run-err", embedding_model="embed", extensions={"llm_model": "vision"},
+        ),
+    )
+    assert result.ok is False
+    assert result.error is not None
+    assert result.error.code == "view_pdf_page_failed"
+    assert "pixmap failed" in result.content

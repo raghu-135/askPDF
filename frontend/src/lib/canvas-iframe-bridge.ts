@@ -7,6 +7,7 @@ export const CANVAS_PRINT_HTML_MESSAGE_TYPE = 'askpdf-canvas-print-html';
 export const CANVAS_FIGURE_REQUEST_MESSAGE_TYPE = 'askpdf-canvas-figure-request';
 export const CANVAS_FIGURE_RESPONSE_MESSAGE_TYPE = 'askpdf-canvas-figure-response';
 export const CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE = 'askpdf-canvas-open-document';
+export const CANVAS_PRINT_REQUEST_MESSAGE_TYPE = 'askpdf-canvas-request-print-html';
 
 export type CanvasThemeMode = 'light' | 'dark';
 
@@ -46,6 +47,7 @@ export type CanvasIframeMessageHandlers = {
     page?: number;
     region?: string;
   }) => void | Promise<void>;
+  onCanvasError?: (message: string) => void;
 };
 
 export function postCanvasThemeToFrame(
@@ -58,7 +60,7 @@ export function postCanvasThemeToFrame(
 
 export function requestCanvasPrintHtmlFromFrame(frameWindow: Window | null | undefined): void {
   if (!frameWindow) return;
-  frameWindow.postMessage({ type: 'askpdf-canvas-request-print-html' }, '*');
+  frameWindow.postMessage({ type: CANVAS_PRINT_REQUEST_MESSAGE_TYPE }, '*');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -116,6 +118,13 @@ export function handleCanvasIframeMessage(
   if (data.type === CANVAS_OPEN_DOCUMENT_MESSAGE_TYPE && typeof data.documentId === 'string') {
     const page = typeof data.page === 'number' ? data.page : null;
     handlers.onOpenDocument?.({ documentId: data.documentId, page });
+    return true;
+  }
+  if (data.type === CANVAS_ERROR_MESSAGE_TYPE) {
+    const message = typeof data.message === 'string' && data.message.trim()
+      ? data.message.trim()
+      : 'Canvas failed to render';
+    handlers.onCanvasError?.(message);
     return true;
   }
   return false;

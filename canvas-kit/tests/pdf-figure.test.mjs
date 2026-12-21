@@ -24,6 +24,18 @@ test('PdfFigure source tracks resolved page from figure response', async () => {
   assert.match(kitSource, /View in PDF \(p\. \$\{resolvedPage\}\)/);
 });
 
+test('rejects PdfFigure without assetId or page', async () => {
+  const source = `# Figures
+
+<PdfFigure documentId="file-hash-1" caption="Missing target" />
+
+<Cite id="src_doc_a" />
+${LONG}`;
+  const result = await validateCanvasSource('mdx', source, ALLOWED);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join('; '), /assetId or page/);
+});
+
 test('blocks raw data img in authored source but allows PdfFigure', async () => {
   assert.ok(findSecurityViolation('<img src="data:image/png;base64,abc" />'));
   const source = `# Figures

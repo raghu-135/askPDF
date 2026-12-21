@@ -14,6 +14,7 @@ _CANVAS_SYNTHESIS_STATE = {
 
 from langgraph_runtime.workflows.canvas_publish import (
     resolve_supersedes_id_from_state,
+    apply_canvas_publish_identity,
     CanvasSpecNormalizeError,
     canvas_idempotency_key,
     prepare_publish_canvas_tool_input,
@@ -449,6 +450,18 @@ def test_resolve_supersedes_id_from_state_reads_quoted_canvas():
     assert resolve_supersedes_id_from_state(state, None) == canvas_id
     explicit = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     assert resolve_supersedes_id_from_state(state, explicit) == explicit
+
+
+def test_apply_canvas_publish_identity_keeps_explicit_supersedes_and_idempotency_key():
+    canvas_id = "41a7cdc2-1234-5678-9abc-def012345678"
+    state = {"agent_run_id": "run-42", "question": "Revise the canvas"}
+    payload = apply_canvas_publish_identity(
+        {"operation": "create", "title": "Updated", "source": "# Body"},
+        state,
+        canvas_id,
+    )
+    assert payload["supersedes_id"] == canvas_id
+    assert payload["idempotency_key"] == f"research_canvas:run-42:{canvas_id}"
 
 
 def test_sanitize_supersedes_id_drops_file_hash_and_garbage():
