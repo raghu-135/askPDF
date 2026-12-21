@@ -156,3 +156,4 @@ async def test_research_canvas_supersedes_quoted_canvas(monkeypatch):
     )
     assert result.ok is True
     assert create.await_args[0][1].supersedes_id == canvas_id
+    assert create.await_args.kwargs.get("agent_run_id") == "run-1"
