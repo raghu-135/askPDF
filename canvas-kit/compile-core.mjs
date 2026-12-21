@@ -66,14 +66,14 @@ export function compileMdxComponentBody(source) {
   body = body.replace(/^import\s+[^;]+from\s+['"]react\/jsx-runtime['"];?\s*/gm, '');
   body = body.replace(/^import\s+[^;]+from\s+['"]react['"];?\s*/gm, '');
   body = body.replace(
-    /const \{Fragment: _Fragment, jsx: _jsx, jsxs: _jsxs\} = arguments\[0\];\s*/g,
+    /^\s*(?:const|var|let)\s*\{[^}]*\}\s*=\s*arguments\[0\];?\s*$/gm,
     '',
   );
   body = body.replace(/\b_jsx\b/g, 'jsx');
   body = body.replace(/\b_jsxs\b/g, 'jsxs');
   body = body.replace(/\b_Fragment\b/g, 'Fragment');
   body = body.replace(/\.\.\.props\.components/g, '...kit, ...(props.components || {})');
-  body = body.replace(/return \{\s*default: MDXContent\s*\};/, '');
+  body = body.replace(/return\s*\{[^}]*\bdefault:\s*MDXContent\b[^}]*\};?/g, '');
   body = body.replace(/export\s+default\s+function\s+MDXContent/, 'function MDXContent');
   if (!/function\s+MDXContent/.test(body)) {
     throw new Error('MDX compile did not produce MDXContent');
