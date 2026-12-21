@@ -312,6 +312,13 @@ class CanvasService:
 
         if len(body) > MAX_SINGLE_ARTIFACT_BYTES:
             raise CanvasValidationError("canvas exceeds the 10 MB per-object limit")
+        stored_agent_run_id = agent_run_id
+        if stored_agent_run_id:
+            from app.product_orchestration.repository import AgentWorkflowRepository
+
+            run = await AgentWorkflowRepository().get_run(str(stored_agent_run_id))
+            if run is None or str(getattr(run, "thread_id", "") or "") != thread_id:
+                stored_agent_run_id = None
         artifact_id = str(uuid.uuid4())
         object_key = thread_artifact_content_key(thread_id, artifact_id)
         digest = hashlib.sha256(body).hexdigest()
@@ -320,7 +327,7 @@ class CanvasService:
         artifact = AgentTaskArtifact(
             id=artifact_id,
             task_id=task_id,
-            agent_run_id=agent_run_id,
+            agent_run_id=stored_agent_run_id,
             thread_id=thread_id,
             chat_turn_id=chat_turn_id,
             idempotency_key=request.idempotency_key,
@@ -332,7 +339,7 @@ class CanvasService:
             sha256=digest,
             provenance_json={
                 **({"chat_turn_id": chat_turn_id} if chat_turn_id else {}),
-                **({"agent_run_id": agent_run_id} if agent_run_id else {}),
+                **({"agent_run_id": stored_agent_run_id} if stored_agent_run_id else {}),
             },
             summary_json={"title": title, "schema_version": schema_version},
             supersedes_id=request.supersedes_id,
