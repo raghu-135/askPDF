@@ -111,13 +111,16 @@ async def ensure_canvas_document_visuals_in_state(
     records: list[dict[str, Any]] = []
     started = time.perf_counter()
     for document_id in document_ids:
-        tool_runtime = tool_config_for_node(
-            state,
-            config,
-            caller_node=node,
-            tool_name=ToolName.INSPECT_DOCUMENT.value,
-            started=started,
-        )
+        try:
+            tool_runtime = tool_config_for_node(
+                state,
+                config,
+                caller_node=node,
+                tool_name=ToolName.INSPECT_DOCUMENT.value,
+                started=started,
+            )
+        except Exception:
+            continue
         try:
             raw = await invoke_tool_for_node(
                 ToolName.INSPECT_DOCUMENT.value,

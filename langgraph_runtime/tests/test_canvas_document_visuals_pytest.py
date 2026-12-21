@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from langgraph_runtime.agent.tool_registry import validate_tool_call_allowed
 from langgraph_runtime.workflows.canvas_citation_menu import canvas_prompt_sections
 from langgraph_runtime.workflows.canvas_document_visuals import (
     document_visual_section_from_state,
@@ -9,7 +10,7 @@ from langgraph_runtime.workflows.canvas_document_visuals import (
     format_document_visual_section,
     thread_document_ids,
 )
-from langgraph_runtime.workflows.enums import ToolContractId
+from langgraph_runtime.workflows.enums import ToolContractId, ToolName
 
 
 def test_thread_document_ids_from_prefetch_bundle():
@@ -92,3 +93,46 @@ async def test_ensure_canvas_document_visuals_degrades_when_inspect_disabled():
     }
     await ensure_canvas_document_visuals_in_state(state, {}, node="synthesizer")
     assert state["document_visual_inspection"] == []
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        "synthesizer",
+        "direct_answer",
+        "answer_reviser",
+        "deep_task_synthesizer",
+        "finalizer",
+    ],
+)
+def test_inspect_document_allowed_from_canvas_synthesis_nodes(node: str):
+    validate_tool_call_allowed(ToolName.INSPECT_DOCUMENT.value, node)
+    validate_tool_call_allowed("view_pdf_page", node)
+
+
+@pytest.mark.asyncio
+async def test_ensure_canvas_document_visuals_uses_real_caller_node_contract(monkeypatch):
+    """Regression: synthesizer must pass tool_config_for_node caller-node validation."""
+    state = {
+        "allowed_tool_ids": [
+            ToolContractId.DOCUMENT_INSPECTION.value,
+            "research_canvas_publish",
+        ],
+        "agent_run_id": "run-contract-test",
+        "pre_fetch_bundle": {"documents": [{"file_hash": "a" * 32}]},
+    }
+
+    async def fake_invoke(tool_name, tool_input, **_kwargs):
+        return {
+            "ok": True,
+            "artifacts": {"page_count": 1, "visual_assets": []},
+        }
+
+    monkeypatch.setattr(
+        "langgraph_runtime.workflows.canvas_document_visuals.invoke_tool_for_node",
+        AsyncMock(side_effect=fake_invoke),
+    )
+
+    await ensure_canvas_document_visuals_in_state(state, {"configurable": {}}, node="synthesizer")
+    assert isinstance(state.get("document_visual_inspection"), list)
+    assert state["document_visual_inspection"][0]["document_id"] == "a" * 32

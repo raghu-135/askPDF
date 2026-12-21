@@ -284,11 +284,26 @@ class AgentRuntimeProjection:
             try:
                 from app.services.canvas_service import CanvasService
 
-                await CanvasService().link_published_canvases_to_turn(
-                    thread_id,
-                    agent_run_id=str(run_id),
-                    chat_turn_id=turn.id,
-                )
+                canvas_service = CanvasService()
+                link_run_ids = [str(run_id)]
+                if repository is not None:
+                    for child in await repository.list_runs_for_thread(thread_id, limit=100):
+                        if str(getattr(child, "parent_run_id", "") or "") == str(run_id):
+                            link_run_ids.append(str(child.id))
+                linked = 0
+                for candidate_run_id in dict.fromkeys(link_run_ids):
+                    linked += await canvas_service.link_published_canvases_to_turn(
+                        thread_id,
+                        agent_run_id=candidate_run_id,
+                        chat_turn_id=turn.id,
+                    )
+                if linked == 0 and len(link_run_ids) > 1:
+                    logger.debug(
+                        "No canvases linked for thread %s parent run %s (tried %s)",
+                        thread_id,
+                        run_id,
+                        link_run_ids,
+                    )
             except Exception as exc:
                 logger.warning(
                     "link_published_canvases_to_turn failed for thread %s run %s: %s",

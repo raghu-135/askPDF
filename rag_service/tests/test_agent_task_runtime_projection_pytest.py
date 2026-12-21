@@ -131,6 +131,24 @@ async def test_projection_recovery_task_is_reserved_for_reconciler(
 
 
 @pytest.mark.asyncio
+async def test_claim_next_task_claims_queued_task_after_start_command(
+    test_session_maker, sample_thread,
+):
+    task, _ = await _task_and_run(test_session_maker, sample_thread)
+    queued_task, _, _ = await repository.apply_command(
+        task.id,
+        action="start",
+        idempotency_key=str(uuid.uuid4()),
+        expected_version=task.version,
+    )
+    assert queued_task.status == "queued"
+    claimed = await repository.claim_next_task("deep-research-worker-regression")
+    assert claimed is not None
+    assert claimed.id == task.id
+    assert claimed.status == "running"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["cancelled", "failed"])
 async def test_timeout_intent_survives_terminal_projection_and_duplicate_delivery(test_session_maker, sample_thread, status):
     task, run = await _task_and_run(test_session_maker, sample_thread)

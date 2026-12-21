@@ -66,6 +66,26 @@ class TestHealthEndpoint:
         assert response.json()["status"] == "ok"
         assert response.json()["agent_task_worker"] == "failed"
 
+    def test_product_readiness_allows_degraded_hermes_when_langgraph_ready(self, client, monkeypatch):
+        from main import app, product_runtime_ready
+
+        monkeypatch.setenv("COMPOSE_PROFILES", "hermes")
+        assert product_runtime_ready({
+            "langgraph:langgraph_graph": {"status": "ready"},
+            "hermes:hermes_agent": {"status": "unavailable", "reason": "runtime_not_ready"},
+        }) is True
+        app.state.runtime_readiness = {
+            "checked_at": __import__("time").time(),
+            "runtimes": {
+                "langgraph:langgraph_graph": {"status": "ready"},
+                "hermes:hermes_agent": {"status": "unavailable"},
+            },
+            "ready": True,
+            "all_runtimes_ready": False,
+        }
+        app.state.agent_task_worker_status = "running"
+        assert client.get("/ready").status_code == 200
+
     def test_product_readiness_requires_worker_and_fresh_runtime_probe(self, client):
         from main import app
 

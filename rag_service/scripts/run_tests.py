@@ -67,6 +67,7 @@ UNIT_TEST_FILES = [
     "test_research_canvas_task_linking_pytest.py",
     "test_thread_canvas_format_settings_pytest.py",
     "test_canvas_chat_turn_link_pytest.py",
+    "test_delegated_canvas_chat_turn_link_pytest.py",
     "test_canvas_spec_pytest.py",
     "test_canvas_service_pytest.py",
     "test_deep_research_controls_pytest.py",
