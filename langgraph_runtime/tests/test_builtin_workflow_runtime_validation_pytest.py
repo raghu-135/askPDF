@@ -11,20 +11,27 @@ from langgraph_runtime.compiler import WorkflowCompiler
 from langgraph_runtime.workflows.graph_validation import GenericGraphValidator
 from langgraph_runtime.workflows.node_catalog import get_node_catalog
 from langgraph_runtime.workflows.validator import WorkflowValidator
-from langgraph_runtime.agent.tool_registry import tool_contracts_by_id
+from langgraph_runtime.workflows.tool_permission_validation import collect_tool_permission_errors
+from langgraph_runtime.workflows.tool_permission_validation import tool_contracts_by_id
 
 _BUILTIN_DIR = Path(__file__).resolve().parents[2] / "rag_service/app/workflow_catalog/builtins"
-_RUNTIME_BUILTINS = (
-    "auto_rag_agent",
-    "router_rag_agent",
-    "orchestrator_worker_rag_agent",
-    "corrective_self_rag_agent",
-)
+
+
+def _load_builtin_payload(builtin_key: str) -> dict:
+    return json.loads((_BUILTIN_DIR / f"{builtin_key}.json").read_text(encoding="utf-8"))
 
 
 def _load_spec(builtin_key: str) -> dict:
-    payload = json.loads((_BUILTIN_DIR / f"{builtin_key}.json").read_text(encoding="utf-8"))
-    return payload["spec_json"]
+    return _load_builtin_payload(builtin_key)["spec_json"]
+
+
+def _langgraph_graph_builtin_keys() -> tuple[str, ...]:
+    keys: list[str] = []
+    for path in sorted(_BUILTIN_DIR.glob("*.json")):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("framework") == "langgraph" and payload.get("builder_id") == "langgraph_graph":
+            keys.append(str(payload["builtin_key"]))
+    return tuple(keys)
 
 
 def test_node_catalog_prefetch_tools_align_with_tool_registry():
@@ -33,9 +40,22 @@ def test_node_catalog_prefetch_tools_align_with_tool_registry():
     assert errors == []
 
 
-@pytest.mark.parametrize("builtin_key", _RUNTIME_BUILTINS)
+@pytest.mark.parametrize("builtin_key", _langgraph_graph_builtin_keys())
 def test_builtin_workflow_validates_and_compiles(builtin_key: str):
     spec = _load_spec(builtin_key)
     WorkflowValidator().validate(spec)
-    assert GenericGraphValidator().collect_errors(spec) == []
+    allowed_tool_ids = set(spec.get("config", {}).get("allowed_tool_ids") or [])
+    graph_errors = GenericGraphValidator().collect_errors(spec)
+    permission_errors = collect_tool_permission_errors(spec, allowed_tool_ids)
+    assert graph_errors == []
+    assert permission_errors == []
     WorkflowCompiler().compile(spec, checkpointer=None)
+
+
+def test_deep_research_agent_admits_document_pdf_page_view():
+    allowed = set(_load_spec("deep_research_agent")["config"]["allowed_tool_ids"])
+    assert "document_pdf_page_view" in allowed
+    role_tools = (
+        _load_spec("deep_research_agent")["config"]["task_policy"]["orchestration"]["tool_policy"]["role_tools"]
+    )
+    assert "view_pdf_page" in role_tools["document_researcher"]

@@ -309,6 +309,7 @@ class ToolContractId(str, Enum):
     THREAD_SHAPE = "thread_shape"
     DOCUMENT_SEARCH_KNOWLEDGE = "document_search_knowledge"
     DOCUMENT_INSPECTION = "document_inspection"
+    DOCUMENT_PDF_PAGE_VIEW = "document_pdf_page_view"
     DOCUMENT_CONTEXT = "document_context"
     THREAD_CONVERSATION_HISTORY = "thread_conversation_history"
     DURABLE_MEMORY = "durable_memory"
