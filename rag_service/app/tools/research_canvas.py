@@ -204,7 +204,7 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
         created = await service.create(
             thread_id,
             CanvasCreateRequest(spec=pipeline.spec, supersedes_id=supersedes_id, idempotency_key=idempotency_key),
-            agent_run_id=None,
+            agent_run_id=str(context.run_id).strip() if context.run_id else None,
             task_id=task_id,
         )
         if context.run_id and task_id and created.get("id"):
