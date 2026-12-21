@@ -460,68 +460,33 @@ async def _render_scoped_pdf_png(
     dpi: int | None,
     pad: float | None,
 ) -> Response:
-    from app.db.repositories.canonical_document_repo import get_canonical_document_repo
-    from app.services.document_visual_assets import element_dict_from_db_row
-    from app.services.document_projection_service import evaluate_document_freshness
-    from app.services.pdf_render_service import (
-        clamp_render_dpi,
-        clamp_render_pad,
-        render_pdf_region_png,
-        resolve_render_target,
-    )
+    from app.services.pdf_page_view_service import render_document_page_png
 
-    freshness = await evaluate_document_freshness(file_hash, embedding_model)
-    canonical = freshness.get("canonical")
-    if not freshness.get("canonical_ready") or canonical is None:
-        raise HTTPException(status_code=404, detail="Document is not ready for rendering")
-    repo = get_canonical_document_repo()
-    row = await repo.get(file_hash)
-    docling_json = (row.document_json or {}).get("docling") if row and isinstance(row.document_json, dict) else None
-    asset_element = None
-    if asset_id:
-        elements = await repo.get_elements(file_hash, canonical.generation)
-        match = next((item for item in elements if str(item.element_id) == str(asset_id)), None)
-        if match is None:
-            raise HTTPException(status_code=404, detail="Visual asset not found")
-        if str(match.element_type or "") not in {"picture", "table"}:
-            raise HTTPException(status_code=404, detail="Visual asset not found")
-        asset_element = element_dict_from_db_row(match)
     try:
-        page_number, crop_region = resolve_render_target(
+        rendered = await render_document_page_png(
+            thread_id="",
+            document_id=file_hash,
+            embedding_model=embedding_model,
             page=page,
-            region_text=region,
-            pad=clamp_render_pad(pad),
-            asset_element=asset_element,
-            docling_json=docling_json if isinstance(docling_json, dict) else None,
+            asset_id=asset_id,
+            region=region,
+            dpi=dpi,
+            run_id=None,
+            pad=pad,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    store = get_content_store()
-    key = pdf_content_key(file_hash)
-    if not await store.exists(key):
-        raise HTTPException(status_code=404, detail="PDF not found")
-    pdf_bytes = await store.read(key)
-    try:
-        png_bytes, width, height = render_pdf_region_png(
-            pdf_bytes,
-            page_number=page_number,
-            region=crop_region,
-            dpi=clamp_render_dpi(dpi),
-        )
-    except ValueError as exc:
-        message = str(exc)
-        if "out of range" in message:
-            raise HTTPException(status_code=422, detail=message) from exc
-        raise HTTPException(status_code=422, detail=message) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc) or "PDF render failed") from exc
     headers = {
         "Cache-Control": "private, max-age=3600",
-        "X-AskPDF-Render-Width": str(width),
-        "X-AskPDF-Render-Height": str(height),
-        "X-AskPDF-Render-Page": str(page_number),
+        "X-AskPDF-Render-Width": str(rendered["width"]),
+        "X-AskPDF-Render-Height": str(rendered["height"]),
+        "X-AskPDF-Render-Page": str(rendered["page"]),
     }
-    return Response(content=png_bytes, media_type="image/png", headers=headers)
+    return Response(content=rendered["png_bytes"], media_type="image/png", headers=headers)
 
 
 @router.get("/threads/{thread_id}/files/{file_hash}/render")

@@ -522,7 +522,7 @@ export function PdfFigure(props) {
       setLoading(false);
       return undefined;
     }
-    const requestId = `fig-${++figureRequestCounter}`;
+    const requestId = `fig-${++figureRequestCounter}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     requestIdRef.current = requestId;
     setLoading(true);
     setError('');

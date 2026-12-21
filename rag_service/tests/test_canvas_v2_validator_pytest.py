@@ -80,3 +80,26 @@ def test_validate_allows_https_in_prose_rejects_remote_img():
     )
     blocked = validate_canvas_source(format="mdx", source=bad, allowed_cite_ids=_allowed())
     assert not blocked.ok
+
+
+def test_validate_rejects_pdffigure_without_asset_or_page():
+    source = (
+        "# Figures\n\n"
+        "Enough body text here to pass the minimum length gate for validation in tests. "
+        f'<PdfFigure documentId="{"a" * 32}" caption="Missing target" /> '
+        "<Cite id=\"src_doc_a\"/>"
+    )
+    result = validate_canvas_source(format="mdx", source=source, allowed_cite_ids=_allowed())
+    assert not result.ok
+    assert any("assetId or page" in err for err in result.errors)
+
+
+def test_validate_accepts_grounded_pdffigure():
+    source = (
+        "# Figures\n\n"
+        "Enough body text here to pass the minimum length gate for validation in tests. "
+        f'<PdfFigure documentId="{"a" * 32}" assetId="pic-1" caption="Revenue" /> '
+        "<Cite id=\"src_doc_a\"/>"
+    )
+    result = validate_canvas_source(format="mdx", source=source, allowed_cite_ids=_allowed())
+    assert result.ok, result.errors

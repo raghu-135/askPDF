@@ -1,7 +1,15 @@
-import { API_BASE } from './api-config';
+import { API_BASE } from './api-config.ts';
 
 const FIGURE_CACHE_MAX = 48;
-const figureDataUrlCache = new Map<string, string>();
+
+export type CanvasFigureRenderResult = {
+  dataUrl: string;
+  page?: number;
+  width?: number;
+  height?: number;
+};
+
+const figureRenderCache = new Map<string, CanvasFigureRenderResult>();
 
 export type CanvasFigureRequestPayload = {
   requestId: string;
@@ -21,26 +29,30 @@ function cacheKey(threadId: string, payload: CanvasFigureRequestPayload): string
   ].join('|');
 }
 
-export function rememberFigureDataUrl(key: string, dataUrl: string): void {
-  if (figureDataUrlCache.has(key)) {
-    figureDataUrlCache.delete(key);
+export function rememberFigureRender(key: string, rendered: CanvasFigureRenderResult): void {
+  if (figureRenderCache.has(key)) {
+    figureRenderCache.delete(key);
   }
-  figureDataUrlCache.set(key, dataUrl);
-  while (figureDataUrlCache.size > FIGURE_CACHE_MAX) {
-    const oldest = figureDataUrlCache.keys().next().value;
+  figureRenderCache.set(key, rendered);
+  while (figureRenderCache.size > FIGURE_CACHE_MAX) {
+    const oldest = figureRenderCache.keys().next().value;
     if (!oldest) break;
-    figureDataUrlCache.delete(oldest);
+    figureRenderCache.delete(oldest);
   }
+}
+
+export function resetFigureRenderCacheForTests(): void {
+  figureRenderCache.clear();
 }
 
 export async function fetchThreadFigureDataUrl(
   threadId: string,
   payload: CanvasFigureRequestPayload,
-): Promise<{ dataUrl: string; page?: number; width?: number; height?: number }> {
+): Promise<CanvasFigureRenderResult> {
   const key = cacheKey(threadId, payload);
-  const cached = figureDataUrlCache.get(key);
+  const cached = figureRenderCache.get(key);
   if (cached) {
-    return { dataUrl: cached, page: payload.page };
+    return cached;
   }
   const params = new URLSearchParams();
   if (payload.assetId) params.set('asset_id', payload.assetId);
@@ -60,14 +72,15 @@ export async function fetchThreadFigureDataUrl(
     binary += String.fromCharCode(bytes[index]);
   }
   const dataUrl = `data:image/png;base64,${btoa(binary)}`;
-  rememberFigureDataUrl(key, dataUrl);
   const width = Number(response.headers.get('X-AskPDF-Render-Width') || '') || undefined;
   const height = Number(response.headers.get('X-AskPDF-Render-Height') || '') || undefined;
   const pageHeader = Number(response.headers.get('X-AskPDF-Render-Page') || '') || undefined;
-  return {
+  const rendered: CanvasFigureRenderResult = {
     dataUrl,
     width,
     height,
     page: pageHeader || payload.page,
   };
+  rememberFigureRender(key, rendered);
+  return rendered;
 }

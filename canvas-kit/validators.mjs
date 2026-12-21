@@ -83,6 +83,23 @@ function validateUppercaseComponents(text, errors) {
   }
 }
 
+function validatePdfFigureProps(text, errors) {
+  const figureRe = /<PdfFigure\b([^>]*)\/?>/g;
+  let match;
+  while ((match = figureRe.exec(text))) {
+    const attrs = match[1] || '';
+    const hasDocumentId = /\b(?:documentId|doc)\s*=/.test(attrs);
+    const hasAssetId = /\b(?:assetId|id)\s*=/.test(attrs);
+    const hasPage = /\bpage\s*=/.test(attrs);
+    if (!hasDocumentId) {
+      errors.push(structured('pdf_figure_document_required', 'PdfFigure requires documentId'));
+    }
+    if (!hasAssetId && !hasPage) {
+      errors.push(structured('pdf_figure_target_required', 'PdfFigure requires assetId or page'));
+    }
+  }
+}
+
 function validateMdxSurface(text) {
   const errors = [];
   if (/^import\s/m.test(text)) {
@@ -90,6 +107,7 @@ function validateMdxSurface(text) {
   }
   validateJsxMemberComponents(text, errors);
   validateUppercaseComponents(text, errors);
+  validatePdfFigureProps(text, errors);
   return errors;
 }
 
@@ -115,6 +133,7 @@ export async function validateCanvasSource(format, source, allowedCiteIds) {
     errors.push(...validateTsxSyntax(text));
     validateJsxMemberComponents(text, errors);
     validateUppercaseComponents(text, errors);
+    validatePdfFigureProps(text, errors);
   } else if (format === 'mdx') {
     errors.push(...validateMdxSurface(text));
     if (!/#\s+/.test(text)) {

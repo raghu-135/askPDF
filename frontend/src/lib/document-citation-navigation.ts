@@ -29,6 +29,7 @@ export const documentCitationKey = (
   fileHash: string,
   sentenceIds?: Array<number | string> | null,
   sentenceId?: number | string | null,
+  page?: number | null,
 ): string => {
   const ids = citationHighlightIds({
     fileHash,
@@ -38,8 +39,18 @@ export const documentCitationKey = (
     sentenceId: toSentenceId(sentenceId),
     play: false,
   });
+  if (!ids.length && page != null && Number.isInteger(page) && page > 0) {
+    return `${normalizeFileHash(fileHash)}:page:${page}`;
+  }
   return `${normalizeFileHash(fileHash)}:${ids.join(',')}`;
 };
+
+export const isPageOnlyCitationTarget = (target: DocumentCanvasCitationTarget): boolean => (
+  citationHighlightIds(target).length === 0
+  && target.page != null
+  && Number.isInteger(target.page)
+  && target.page > 0
+);
 
 export const shouldPreserveCitationHighlight = (
   pending: DocumentCanvasCitationTarget | null,

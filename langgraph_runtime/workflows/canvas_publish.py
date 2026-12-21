@@ -187,6 +187,24 @@ def strip_unpublished_canvas_claims(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
+def apply_canvas_publish_identity(
+    tool_input: dict[str, Any],
+    state: Mapping[str, Any],
+    explicit_supersedes: Any = None,
+) -> dict[str, Any]:
+    """Attach sanitized supersedes_id and a run-scoped idempotency key."""
+
+    sanitized_supersedes = resolve_supersedes_id_from_state(state, explicit_supersedes)
+    if sanitized_supersedes:
+        tool_input["supersedes_id"] = sanitized_supersedes
+    else:
+        tool_input.pop("supersedes_id", None)
+    key = canvas_idempotency_key(state, supersedes_id=sanitized_supersedes)
+    if key:
+        tool_input["idempotency_key"] = key
+    return tool_input
+
+
 def canvas_idempotency_key(state: Mapping[str, Any], *, supersedes_id: str | None = None) -> str:
     run_id = str(state.get("agent_run_id") or state.get("run_id") or "").strip()
     if not run_id:
@@ -334,12 +352,7 @@ async def synthesize_with_canvas_publish(
                 conversation.append(ToolMessage(content=tool_body, tool_call_id=call_id))
                 failed_attempts += 1
                 continue
-            sanitized_supersedes = resolve_supersedes_id_from_state(state, args.get("supersedes_id"))
-            if sanitized_supersedes:
-                tool_input["supersedes_id"] = sanitized_supersedes
-            key = canvas_idempotency_key(state, supersedes_id=sanitized_supersedes)
-            if key:
-                tool_input["idempotency_key"] = key
+            apply_canvas_publish_identity(tool_input, state, args.get("supersedes_id"))
             try:
                 raw = await invoke_tool_for_node(
                     _PUBLISH_TOOL,
@@ -490,7 +503,11 @@ async def synthesize_with_canvas_draft(
                 conversation.append(ToolMessage(content=f"{exc.message}\n{_DRAFT_COACHING}", tool_call_id=call_id))
                 failed_attempts += 1
                 continue
-            captured_draft = tool_input
+            captured_draft = apply_canvas_publish_identity(
+                dict(tool_input),
+                state,
+                args.get("supersedes_id"),
+            )
             conversation.append(ToolMessage(content=_DRAFT_CAPTURED, tool_call_id=call_id))
         if captured_draft or failed_attempts:
             continue
@@ -526,15 +543,7 @@ async def publish_deep_research_canvas_draft(
     if not draft:
         return None
     started = time.perf_counter()
-    tool_input = dict(draft)
-    sanitized_supersedes = resolve_supersedes_id_from_state(state, tool_input.get("supersedes_id"))
-    if sanitized_supersedes:
-        tool_input["supersedes_id"] = sanitized_supersedes
-    else:
-        tool_input.pop("supersedes_id", None)
-    key = canvas_idempotency_key(state, supersedes_id=sanitized_supersedes)
-    if key:
-        tool_input["idempotency_key"] = key
+    tool_input = apply_canvas_publish_identity(dict(draft), state, draft.get("supersedes_id"))
     tool_runtime = tool_config_for_node(
         state, config, caller_node=node, tool_name=_PUBLISH_TOOL, started=started
     )

@@ -145,6 +145,22 @@ async def view_pdf_page(
             metrics=ToolMetrics(warning_count=0),
             trace=trace,
         )
+    except Exception as exc:
+        return ToolResult(
+            ok=False,
+            content=str(exc)[:700] or "PDF render failed",
+            sources=[],
+            artifacts={},
+            warnings=[],
+            error=ToolError(
+                code="view_pdf_page_failed",
+                message=str(exc)[:700] or "PDF render failed",
+                type=type(exc).__name__,
+                retryable=False,
+            ),
+            metrics=ToolMetrics(warning_count=0),
+            trace=trace,
+        )
     page = int(rendered["page"])
     summary = (
         f"Rendered document {request.document_id} page {page}"

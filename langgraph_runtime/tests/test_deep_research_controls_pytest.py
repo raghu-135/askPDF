@@ -30,6 +30,12 @@ def test_inspect_document_cursor_zero_is_coerced():
     assert payload["cursor"]
 
 
+def test_inspect_document_base64_cursor_does_not_crash():
+    encoded = coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": 12})["cursor"]
+    payload = coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": encoded})
+    assert payload["cursor"] == encoded
+
+
 def test_read_context_expansion_synonyms_are_coerced():
     payload = coerce_tool_arguments(
         "read_context",

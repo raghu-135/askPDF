@@ -11,6 +11,8 @@ from app.services.document_conversion_service import (
 )
 
 VISUAL_ASSET_TYPES = frozenset({"picture", "table"})
+DEFAULT_RENDER_PAD = 0.025
+MAX_RENDER_PAD = 0.05
 _CAPTION_MAX_LEN = 240
 
 
@@ -219,7 +221,7 @@ def apply_padding_to_region(
     pad: float,
 ) -> tuple[float, float, float, float]:
     x0, y0, x1, y1 = region
-    pad = max(0.0, min(0.05, float(pad)))
+    pad = max(0.0, min(MAX_RENDER_PAD, float(pad)))
     return (
         max(0.0, x0 - pad),
         max(0.0, y0 - pad),
@@ -252,6 +254,8 @@ def asset_region_from_element(
 
 __all__ = [
     "VISUAL_ASSET_TYPES",
+    "DEFAULT_RENDER_PAD",
+    "MAX_RENDER_PAD",
     "asset_region_from_element",
     "collect_visual_assets",
     "element_dict_from_db_row",
