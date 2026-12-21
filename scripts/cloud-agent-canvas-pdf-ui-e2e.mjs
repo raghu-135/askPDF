@@ -56,6 +56,38 @@ function canvasFrame(page) {
   return page.locator('iframe[sandbox="allow-scripts"]').last();
 }
 
+async function approvePendingChatReviews(page, timeoutMs = 900_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const footer = page.getByTestId('review-decision-footer');
+    if (await footer.isVisible({ timeout: 2000 }).catch(() => false)) {
+      const approveOnce = page.getByRole('button', { name: /^Approve once$/i }).first();
+      const approveRun = page.getByRole('button', { name: /^Approve for this run$/i }).first();
+      const approve = page.getByRole('button', { name: /^Approve$/i }).first();
+      if (await approveOnce.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await approveOnce.click();
+      } else if (await approveRun.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await approveRun.click();
+      } else if (await approve.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await approve.click();
+      }
+      await page.waitForTimeout(4000);
+      continue;
+    }
+    const canvasCard = page.getByTestId('chat-message-list').getByText('Research canvas').first();
+    if (await canvasCard.isVisible({ timeout: 1500 }).catch(() => false)) {
+      return;
+    }
+    const sending = page.getByPlaceholder(/Sending/i);
+    if (await sending.isVisible({ timeout: 500 }).catch(() => false)) {
+      await page.waitForTimeout(4000);
+      continue;
+    }
+    await page.waitForTimeout(3000);
+  }
+  throw new Error('Timed out waiting for canvas publish (review / assistant)');
+}
+
 async function waitForCanvasTab(page, timeoutMs = 900_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -67,11 +99,11 @@ async function waitForCanvasTab(page, timeoutMs = 900_000) {
       const openBtn = page.getByRole('button', { name: /^Open$/i }).last();
       if (await openBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
         await openBtn.click();
-        await canvasFrame(page).waitFor({ state: 'attached', timeout: 120_000 });
+        await canvasFrame(page).waitFor({ state: 'attached', timeout: 300_000 });
         return;
       }
       await openFromMessage.click();
-      await canvasFrame(page).waitFor({ state: 'attached', timeout: 120_000 }).catch(() => {});
+      await canvasFrame(page).waitFor({ state: 'attached', timeout: 300_000 }).catch(() => {});
       return;
     }
     const canvasTab = page.getByRole('tab', { name: /canvas/i }).first();
@@ -180,6 +212,7 @@ async function run() {
   const canvasPrompt =
     'Create a visual research canvas that embeds figures from the uploaded PDF using <PdfFigure /> components with captions. Include at least one figure from an inner page and cite the document.';
   await typeAndSendChat(page, canvasPrompt);
+  await approvePendingChatReviews(page, 1_200_000);
   await waitForAssistantAnswer(page, { sendingTimeoutMs: 1_200_000 });
   await waitForCanvasTab(page);
   await guard.capture(page, 'flow-a-02-canvas-opened.png', { requireChatWorkspace: true });
