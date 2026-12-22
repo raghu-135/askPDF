@@ -35,6 +35,7 @@ export default function CanvasSandboxFrame({
   onCiteClick,
   onOpenDocument,
   onFollowUp,
+  canvasId = null,
   onPrintHtml,
   printRequestId = 0,
   renderError,
@@ -42,10 +43,11 @@ export default function CanvasSandboxFrame({
   spec: CanvasSpecV2;
   themeMode?: CanvasThemeMode;
   threadId?: string | null;
+  canvasId?: string | null;
   allowedFileHashes?: string[];
   onCiteClick?: (citeId: string) => void;
   onOpenDocument?: (payload: CanvasOpenDocumentPayload) => void;
-  onFollowUp?: (payload: { sectionTitle: string; excerpt: string }) => void;
+  onFollowUp?: (payload: { canvasId: string; sectionTitle: string; excerpt: string }) => void;
   onPrintHtml?: (payload: { title: string; html: string }) => void;
   /** Increment to request a fresh HTML snapshot from the iframe for PDF export. */
   printRequestId?: number;
@@ -123,7 +125,12 @@ export default function CanvasSandboxFrame({
         onCiteClick,
         onOpenUrl: openExternalCanvasUrl,
         onOpenDocument,
-        onFollowUp,
+        onFollowUp: onFollowUp
+          ? (payload) => onFollowUp({
+            ...payload,
+            canvasId: (canvasId || payload.canvasId || '').trim(),
+          })
+          : undefined,
         onPrintHtml,
         onCanvasError: (message) => {
           setIframeError(message);
@@ -160,7 +167,7 @@ export default function CanvasSandboxFrame({
         },
       });
     },
-    [allowedDocumentIds, onCiteClick, onFollowUp, onOpenDocument, onPrintHtml, threadId],
+    [allowedDocumentIds, canvasId, onCiteClick, onFollowUp, onOpenDocument, onPrintHtml, threadId],
   );
 
   useEffect(() => {

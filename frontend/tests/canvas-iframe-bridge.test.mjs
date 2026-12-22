@@ -57,7 +57,18 @@ test('handleCanvasIframeMessage routes follow-up and print html payloads', () =>
       onFollowUp: (payload) => { followUp = payload; },
     },
   );
-  assert.deepEqual(followUp, { sectionTitle: 'Results', excerpt: 'Alpha' });
+  assert.deepEqual(followUp, { canvasId: '', sectionTitle: 'Results', excerpt: 'Alpha' });
+  handleCanvasIframeMessage(
+    {
+      source: frame,
+      data: { type: CANVAS_FOLLOWUP_MESSAGE_TYPE, canvasId: 'canvas-9', sectionTitle: 'Results', excerpt: 'Alpha' },
+    },
+    frame,
+    {
+      onFollowUp: (payload) => { followUp = payload; },
+    },
+  );
+  assert.deepEqual(followUp, { canvasId: 'canvas-9', sectionTitle: 'Results', excerpt: 'Alpha' });
   handleCanvasIframeMessage(
     { source: frame, data: { type: CANVAS_PRINT_HTML_MESSAGE_TYPE, title: 'Canvas', html: '<p>Hi</p>' } },
     frame,

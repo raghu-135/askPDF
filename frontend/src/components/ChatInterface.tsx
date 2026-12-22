@@ -28,6 +28,11 @@ import {
     type ConversationSentenceCache,
 } from '../lib/chat-sentence-cache';
 import { CANVAS_COMPOSER_SEED_EVENT, type CanvasComposerSeedDetail } from '../lib/canvas-composer-bridge';
+import {
+  deepResearchStateAfterThreadChange,
+  routeCanvasComposerSeed,
+  shouldSeedChatComposer,
+} from '../lib/composer-seed-routing';
 import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { getChatComposerState } from '../lib/chat-composer-state';
 import {
@@ -876,6 +881,9 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     const theme = useTheme();
     const [composerSeed, setComposerSeed] = useState('');
     const [composerSeedVersion, setComposerSeedVersion] = useState(0);
+    const [deepResearchComposerSeed, setDeepResearchComposerSeed] = useState('');
+    const [deepResearchComposerSeedVersion, setDeepResearchComposerSeedVersion] = useState(0);
+    const [deepResearchStructuredSeed, setDeepResearchStructuredSeed] = useState<CanvasComposerSeedDetail | null>(null);
     const [loading, setLoading] = useState(false);
     const normalRuntime = useNormalThreadChatRuntime();
     const builderRuntime = useBuilderTestChatRuntime(testRuntime, setMessages);
@@ -1064,9 +1072,10 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     }, [pendingHumanReview?.interrupt?.interrupt_id, stackedWorkbench]);
 
     const setComposerText = useCallback((text: string) => {
+        if (deepResearchOpen) return;
         setComposerSeed(text);
         setComposerSeedVersion((version) => version + 1);
-    }, []);
+    }, [deepResearchOpen]);
 
     const focusComposer = useCallback(() => {
         requestAnimationFrame(() => composerInputRef.current?.focus());
@@ -1086,14 +1095,22 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
     useEffect(() => {
         const handleCanvasComposerSeed = (event: Event) => {
-            const text = (event as CustomEvent<CanvasComposerSeedDetail>).detail?.text;
-            if (!text) return;
-            setComposerText(text);
+            const detail = (event as CustomEvent<CanvasComposerSeedDetail>).detail;
+            if (!detail?.text) return;
+            if (routeCanvasComposerSeed(deepResearchOpen) === 'deep_research') {
+                setDeepResearchComposerSeed(detail.text);
+                setDeepResearchComposerSeedVersion((version) => version + 1);
+                setDeepResearchStructuredSeed(detail);
+                return;
+            }
+            if (!shouldSeedChatComposer(deepResearchOpen)) return;
+            setComposerSeed(detail.text);
+            setComposerSeedVersion((version) => version + 1);
             focusComposer();
         };
         window.addEventListener(CANVAS_COMPOSER_SEED_EVENT, handleCanvasComposerSeed);
         return () => window.removeEventListener(CANVAS_COMPOSER_SEED_EVENT, handleCanvasComposerSeed);
-    }, [focusComposer, setComposerText]);
+    }, [deepResearchOpen, focusComposer]);
 
     const applyThreadSettingsToState = useCallback((
         settings?: Thread['settings'],
@@ -1198,7 +1215,20 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         void recoverPendingHumanReview(activeThread.id);
     }, [deepResearchOpen, activeThread?.id, isTestRuntime]);
 
+    const previousThreadIdRef = useRef<string | null>(activeThread?.id ?? null);
     useEffect(() => {
+        const reset = deepResearchStateAfterThreadChange(
+            previousThreadIdRef.current,
+            activeThread?.id ?? null,
+        );
+        previousThreadIdRef.current = activeThread?.id ?? null;
+        if (reset) {
+            setDeepResearchOpen(reset.deepResearchOpen);
+            setDeepResearchTaskId(reset.deepResearchTaskId);
+            setDeepResearchComposerSeed('');
+            setDeepResearchComposerSeedVersion(0);
+            setDeepResearchStructuredSeed(null);
+        }
         if (activeThread) {
             setClarificationOptions(null);
             setEditingMessageId(null);
@@ -3377,8 +3407,11 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             contextWindow={contextWindow}
             contextBudget={contextBudget}
             defaultContextBudget={defaultContextBudget}
-            contextBudgetDisabled={!contextBudgetReady}
+            contextBudgetDisabled={!contextBudgetReady || Boolean(deepResearchTaskId)}
             selectedTaskId={deepResearchTaskId}
+            composerSeed={deepResearchComposerSeed}
+            composerSeedVersion={deepResearchComposerSeedVersion}
+            structuredComposerSeed={deepResearchStructuredSeed}
             embeddingControl={<EmbeddingModelReadinessIndicator model={activeThread.embeddingModel} ready={isEmbeddingModelValid} showStatusLabel />}
             renderWebControl={(mode, disabled) => <WebSearchModeControl
                 mode={mode}

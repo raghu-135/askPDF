@@ -26,8 +26,8 @@ the example file.
 The frontend is a client-heavy Next.js application. The main workspace is
 assembled in frontend/src/pages/index.tsx. Chat, thread/project navigation,
 PDF viewing, memory management, workflow building, traces, research canvases
-(first-party `canvas_spec_v1` renderer, not a TSX compiler), and deep-research
-panels are implemented under frontend/src/components.
+(v2 MDX/TSX in a sandboxed iframe via `ResearchCanvasWorkspace`), and
+deep-research panels are implemented under frontend/src/components.
 
 The frontend normally calls the Next server proxy at /api/backend. The proxy
 forwards requests to the control plane and adds the server-side admin bearer
@@ -91,9 +91,9 @@ excluded. Document-scope decline uses the canonical
       → control-plane embedding readiness check
       → thread settings and workflow resolution
       → normalized frozen AgentRun
-      → prompt assembly (layout skills only if publish_canvas is admitted)
+      → prompt assembly (canvas v2 authoring only if `research_canvas_publish` is admitted)
       → LangGraph/Hermes adapter
-      → retrieval MCP tools, then optional publish_canvas from answer/synthesis
+      → retrieval MCP tools, then optional `research_canvas` from answer/synthesis
       → canonical runtime events
       → product ChatTurn projection (optional canvas_ref)
       → optional research_canvas artifact in the content store

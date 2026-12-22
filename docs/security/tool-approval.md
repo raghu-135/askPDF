@@ -35,9 +35,10 @@ every `CAT_WEB` and `CAT_EXTERNAL_RESEARCH` tool, even if the tools map asked
 to gate them. That deny is not a human skip.
 
 Thread setting `hitl_canvas_publish` (default false) is the product shortcut
-for `publish_canvas`. When true, the compiler adds `{ "mode": "ask", "scope":
-"run" }` unless the tools map already names that tool. Canvas publish is not a
-web-search category tool.
+for the **`research_canvas`** MCP tool (registry id `research_canvas_publish`;
+legacy alias **`publish_canvas`**). When true, the compiler adds
+`{ "mode": "ask", "scope": "run" }` for `research_canvas` unless the tools map
+already names that tool. Canvas publish is not a web-search category tool.
 
 ## Approval lifecycle
 

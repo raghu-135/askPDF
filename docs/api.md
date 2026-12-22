@@ -49,13 +49,16 @@ The implementation is in rag_service/app/api/messages.py.
 
 ## Research canvases
 
-POST /api/threads/{thread_id}/canvases stores a `canvas_spec_v1` document as a
-`research_canvas` artifact. GET lists current canvases (`current_only` defaults
-true); GET by id returns one document. Chat responses may include `canvas_ref`
-on the assistant turn. Revisions use `supersedes_id`.
+POST /api/threads/{thread_id}/canvases accepts only **`schema_version: 2`**
+(MDX or TSX `source`, `compiled_script`, `citations`). Other versions return HTTP
+400 `{ "code": "invalid_canvas", ... }`. Stored payloads are persisted as
+`research_canvas` artifacts. GET lists current canvases (`current_only` defaults
+true); GET by id returns one document with `status` `ok`, `invalid_canvas`, or
+`unsupported_canvas` (legacy v1 bytes: `spec: null`). Chat responses may include
+`canvas_ref` on the assistant turn. Revisions use `supersedes_id`.
 
-Agent emit, admission, layout skills, and the workbench tab are documented in
-[Research canvases](research-canvases.md).
+Agent MCP emit, admission (`research_canvas_publish`), and the v2 sandboxed
+workbench tab are documented in [Research canvases](research-canvases.md).
 
 The routers are rag_service/app/api/canvases.py and the `canvas_ref` projection
 in rag_service/app/api/messages.py.
@@ -66,6 +69,12 @@ Task creation and mutating commands require Idempotency-Key. Task reads are
 scoped by task, thread, and current principal. Commands include start, pause,
 resume, cancel, and retry. Task events, artifacts, evidence, timelines, and
 reviews are separate read/write surfaces.
+
+Task GET/list payloads include **`research_canvases`**: published v2 canvas refs
+(`id`, `title`, `run_id`, `attempt`, `created_at`, `is_current_on_thread`,
+`chat_turn_id`, `supersedes_id`). Run-scoped reads may also surface
+`run_research_canvases`. Dedicated listing:
+`GET /api/agent-tasks/{task_id}/research-canvases`.
 
 The implementation is in rag_service/app/api/agent_tasks.py.
 

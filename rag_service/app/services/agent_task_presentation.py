@@ -210,7 +210,7 @@ async def timeline_report_markdown(
     *,
     research_canvas_kind: str = "research_canvas",
 ) -> str | None:
-    from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+    from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 
     run_id = str(getattr(run, "id", "") or "")
     has_valid_canvas = any(

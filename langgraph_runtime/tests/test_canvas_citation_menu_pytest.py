@@ -22,17 +22,15 @@ def test_canvas_prompt_sections_includes_quoted_canvas_revision_baseline():
                 {
                     "canvas_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                     "lineage_head_id": "aaaaaaaa-aaaa-aaaa-8aaa-aaaaaaaaaaaa",
-                    "claim_count": 3,
-                    "source_count": 3,
+                    "claim_count": 0,
+                    "source_count": 1,
                     "publish_canvas_draft": {
-                        "layout": "matrix",
+                        "operation": "rewrite",
+                        "canvas_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                         "title": "Existing",
-                        "summary": "Keep me",
-                        "claims": [
-                            {"text": "A", "source_ids": ["web:https://example.com/a"]},
-                            {"text": "B", "source_ids": ["web:https://example.com/b"]},
-                            {"text": "C", "source_ids": ["web:https://example.com/c"]},
-                        ],
+                        "format": "mdx",
+                        "source": "# Existing\n\nKeep me <Cite id=\"src_a\"/>",
+                        "allowed_cite_ids": ["src_a"],
                     },
                 }
             ],

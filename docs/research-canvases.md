@@ -1,100 +1,38 @@
 # Research canvases
 
-A research canvas is a durable, chat-native workspace document. The agent (or
-the product API) publishes a typed JSON spec; the frontend renders it with
-first-party React. There is no TSX compiler and no new graph runtime for
-compare-papers, evidence-matrix, or timeline layouts.
+A research canvas is a durable, chat-native document published as **schema_version 2**: MDX or TSX `source`, a sandbox `compiled_script`, and a typed `citations` list (`cite_id`, locators). The workbench renders v2 canvases in a sandboxed iframe (`ResearchCanvasWorkspace`).
 
-## Product shape
-
-The document is `canvas_spec_v1`: a title, optional summary, and sections of
-typed blocks. Allowed blocks are `stat`, `table`, `callout`, `markdown`,
-`sources`, `dag`, `quote`, `timeline`, and `claim_pair`. Unknown types,
-scripts, and javascript URLs are rejected.
-
-Citations may appear in:
-
-- a `sources` block (`document`, `web`, `memory`, `conversation`)
-- each `timeline` event (`citation`)
-- each side of a `claim_pair` (`citation`)
-- a `quote` block (`file_hash` plus `sentence_id`; canonical text is resolved
-  server-side from parsed sentences)
-
-Document locators:
-
-- `document`: `file_hash` (must be attached to the thread), optional `sentence_id`
-- `web`: http(s) `url`
-- `memory`: `memory_id`
-- `conversation`: `message_id`
-
-Table cells may be plain strings or `{ "text", "tone" }` with tone
-`supported`, `contradicted`, `partial`, or `absent`. DAG edges may include
-optional `relation` (`supports`, `contradicts`, `precedes`).
-
-Agent publish requires at least one cited evidence locator (sources, timeline,
-claim_pair, and/or quote). Document hashes that are not on the thread fail
-admission.
-
-The Pydantic contract is rag_service/app/models/canvas.py. The renderer and
-client types are frontend/src/components/canvas/CanvasDocument.tsx and
-frontend/src/lib/canvas-spec.ts.
+There is **no** v1 block schema, no server-side conversion from stored v1 payloads, and no quote-block resolution path. Legacy v1 bytes still in the store return `status: "unsupported_canvas"` on GET with `spec: null`.
 
 ## Persistence
 
-Canvases are `research_canvas` artifacts
-(`application/vnd.askpdf.canvas+json`) in the shared content store, not a
-separate blob table. Chat-only publishes are thread-owned and do not need an
-AgentTask. Agent publishes may store `agent_run_id` so the ChatTurn can show
-an Open canvas card.
+Canvases are `research_canvas` artifacts (`application/vnd.askpdf.canvas+json`) in the shared content store. Models: `rag_service/app/models/canvas_v2.py` (spec), `rag_service/app/models/canvas_artifact.py` (create envelope and artifact kind).
 
-Revisions use `supersedes_id`. List defaults to current (non-superseded)
-documents. Idempotent creates use `idempotency_key` (agent publishes hash the
-spec when the caller omits one).
+`POST /api/threads/{thread_id}/canvases` accepts **only** `schema_version: 2`. Any other version (including missing version and `1`) returns HTTP 400 `{ "code": "invalid_canvas", ... }`.
 
-When the user quotes a canvas id or share URL (`?canvas=<id>`) and asks for
-changes, `publish_canvas` supersedes that canvas automatically (version history
-is retained). `GET /threads/{id}/canvases/{canvas_id}` follows the lineage to
-the current head so an open tab can refresh in place.
+GET/list use `runtime_protocol/canvas_payload.load_canvas_artifact_safe`:
 
-The introducing migration is `c7f2a9d4e1b8_store_research_canvases_as_artifacts`.
-Implementation: rag_service/app/services/canvas_service.py and
-rag_service/app/api/canvases.py.
+| Stored payload | GET result |
+| --- | --- |
+| v2 parse ok | `status: "ok"`, `spec` populated |
+| v2 parse fails | `status: "invalid_canvas"`, `spec: null` |
+| missing `schema_version` | `status: "invalid_canvas"` |
+| `schema_version` not 2 | `status: "unsupported_canvas"`, `spec: null` |
 
-## Workbench and chat
+Revisions use `supersedes_id`. Quoted canvas ids in user messages load v2 rewrite baselines only (`runtime_protocol/canvas_revision_context.py`).
 
-Each thread workspace includes a Research canvas tab. Chat messages that
-own a canvas expose `canvas_ref` (`id`, `title`); the Open canvas control
-opens that tab. Document citations in the canvas jump to the PDF highlight
-when the file is on the thread.
+## Agent tools
 
-## Agent emit
+The MCP tool id is **`research_canvas`** (`research_canvas_publish` in the tool registry). **`publish_canvas`** remains a **current alias** for the same handler — it is not a v1 payload converter.
 
-The MCP tool is `publish_canvas` (contract id `research_canvas_publish`).
-Admission and persist happen in rag_service/app/tools/publish_canvas.py.
+Implementation: `rag_service/app/tools/research_canvas.py`, persistence in `rag_service/app/services/canvas_service.py`, API in `rag_service/app/api/canvases.py`.
 
-Layout skills (`canvas_compare_papers`, `canvas_evidence_matrix`,
-`canvas_timeline`) are prompt recipes over the same blocks. They are injected
-only when that tool is in `allowed_tool_ids`. They are not separate workflows.
+Deep Research publishes may create a chat turn via `ensure_deep_task_canvas_chat_turn` when `run_id`, `task_id`, and the new canvas id are all present.
 
-### LangGraph
+## Workbench
 
-Evidence workers stay query-only. Answer and synthesis nodes bind
-`publish_canvas` when the workflow admits it: `synthesizer`, `direct_answer`,
-`answer_reviser`, and `deep_task_synthesizer`. The runtime lifts flattened
-block-shaped arguments into `canvas_spec_v1` before MCP validation and strips
-prose `publish_canvas(...)` fakes from the visible answer.
-
-Implementation: langgraph_runtime/workflows/canvas_publish.py.
-
-### Hermes
-
-Hermes builtins list `publish_canvas` as an MCP tool. At definition resolve,
-layout skill ids and the skill markdown are appended to instructions when the
-tool is admitted; they are stripped when it is not. Hermes `config.skills`
-remains opaque ids; the recipe text lives in the system prompt.
+The Research canvas tab hosts the v2 iframe renderer. **Ask follow-up** posts `askpdf-canvas-followup` from the iframe; the parent attaches `canvas_id` and seeds the **visible** composer (chat or Deep Research) — not a hidden chat field behind the Deep Research panel.
 
 ## Human approval
 
-Thread setting `hitl_canvas_publish` (default off) compiles an ASK policy for
-`publish_canvas` at the MCP boundary, the same mechanism as other human-gated
-tools. See [Tool approval](security/tool-approval.md).
+Thread setting `hitl_canvas_publish` compiles an ASK policy for `research_canvas` at the MCP boundary. See [Tool approval](security/tool-approval.md).

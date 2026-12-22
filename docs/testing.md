@@ -35,10 +35,15 @@ pytest group (`TEST_GROUP` defaults to `all`), and standalone checks.
 LangGraph and Hermes Compose proofs still require `--langgraph-runtime` and
 `--hermes-runtime`.
 
-Canvas backend coverage lives in test_canvas_spec_pytest.py,
-test_canvas_emit_pytest.py, test_canvas_layout_skills_pytest.py, and
-test_canvas_api_pytest.py. LangGraph answer-node emit is
-langgraph_runtime/tests/test_canvas_publish_pytest.py.
+Canvas v2 backend coverage includes test_canvas_spec_pytest.py (v2 parse only),
+test_canvas_v2_validator_pytest.py, test_canvas_v2_pipeline_pytest.py,
+test_canvas_v2_render_pytest.py, test_canvas_v2_iframe_bundle_pytest.py,
+test_canvas_emit_pytest.py, test_research_canvas_tool_pytest.py,
+test_canvas_api_pytest.py, and test_canvas_invalid_payload_api_pytest.py
+(`unsupported_canvas` for stored v1). LangGraph synthesis emit is
+langgraph_runtime/tests/test_canvas_publish_pytest.py. Frontend iframe bridge
+tests live under frontend/tests/canvas-iframe-bridge.test.mjs and
+frontend/tests/canvas-spec.test.mjs.
 
 ## Highlight geometry and retrieval
 

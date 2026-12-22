@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 from app.services.agent_task_research_canvases import list_research_canvas_refs_for_task_ids
 
 

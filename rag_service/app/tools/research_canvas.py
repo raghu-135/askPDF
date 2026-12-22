@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.agent.tool_contract import make_tool_error_result, make_tool_result, tool_started
 from app.db.repositories.thread_repo_sqlmodel import ThreadRepository
-from app.models.canvas import CanvasCreateRequest
+from app.models.canvas_artifact import CanvasCreateRequest
 from app.models.canvas_v2 import CanvasAuthoringFormat, CanvasSpecV2
 from app.services.agent_task_canvas_chat import (
     ensure_deep_task_canvas_chat_turn,
@@ -209,10 +209,12 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
         )
         if context.run_id and task_id and created.get("id"):
             await ensure_deep_task_canvas_chat_turn(
+                task_id=task_id,
+                agent_run_id=str(context.run_id).strip(),
                 thread_id=thread_id,
-                agent_run_id=context.run_id,
                 canvas_id=str(created["id"]),
-                canvas_title=str(created.get("title") or title),
+                title=str(created.get("title") or title),
+                summary=None,
             )
         return make_tool_result(
             tool_name=tool_name,

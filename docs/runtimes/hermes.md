@@ -16,16 +16,20 @@ Hermes definitions resolve into deterministic managed profiles containing MCP
 and tool policy, model/provider policy, skills, memory, delegation, and limits.
 Credentials are environment-owned and must not appear in definitions.
 
-When `publish_canvas` is in `allowed_tool_ids`, resolve appends layout-skill
-ids and the canvas layout prompt to instructions. Those skills are omitted
-when the tool is not admitted. See [Research canvases](../research-canvases.md).
+When `research_canvas_publish` is in `allowed_tool_ids`, profile resolve appends
+the shared **canvas v2 authoring** prompt (`canvas_v2_authoring.md`) to
+instructions. It is omitted when the contract is not admitted. Hermes binds the
+**`research_canvas`** MCP tool (alias `publish_canvas`). See
+[Research canvases](../research-canvases.md).
 
 ## Capabilities and limitations
 
 Hermes supports execution, event streaming, approvals, and cooperative
-cancellation. In the current v1 adapter it does not support every LangGraph
-operation, including active-run course correction, general state updates,
-follow-ups, or the full pause/resume surface.
+cancellation. `GET /v1/capabilities` marks these **run** verbs unsupported
+(`runtime_capability_unsupported`): `run.cleanup`, `run.resume`,
+`run.steer_live`, `run.update_state`, `run.send_followup`,
+`run.interrupt_with_input`. There is no active-run course correction or general
+pause/resume surface.
 
 The product capability gate must be consulted before exposing or invoking an
 operation. See [Capability matrix](capability-matrix.md).

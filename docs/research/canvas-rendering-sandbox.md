@@ -1,7 +1,8 @@
 # Deep Research canvas rendering sandbox (spike)
 
-**Status:** research spike (Dec 2025). **Production code unchanged.** Throwaway harness:
-`spike/canvas-rendering-sandbox/`.
+**Status:** design research (Dec 2025); **production** v2 rendering follows this model in
+`ResearchCanvasWorkspace` / `CanvasSandboxFrame`. The throwaway harness remains under
+`spike/canvas-rendering-sandbox/` for cross-browser regression checks.
 
 ## Executive recommendation
 
@@ -101,17 +102,14 @@ Full console captures: `spike/canvas-rendering-sandbox/test-results/console-{chr
 
 ---
 
-## 6. Phase 2 build plan
+## 6. Production mapping (Milestone 1)
 
-1. **Backend:** validate TSX against React + askPDF kit allowlist; esbuild (or sucrase) to self-contained IIFE; reject network URLs, `dangerouslySetInnerHTML`, raw `<script>`.
-2. **Frontend:** `CanvasSandboxFrame` component:
-   - `sandbox="allow-scripts"` (optional `allow-popups` only if product needs links in new tab).
-   - Canvas served from `NEXT_PUBLIC_CANVAS_ORIGIN` or inline srcdoc after CSP review.
-   - Parent hook `useCanvasCiteNavigation()` wired to PDF viewer.
-3. **CSP:** frame document `connect-src 'none'`; parent `frame-src` lists canvas origin only.
-4. **Failure UI:** error boundary inside frame + collapsed “Canvas failed to render” card in parent; never throw through Next root.
-5. **Tests:** port spike Playwright into `frontend` or CI job; assert no regression on sandbox attribute set.
-6. **Docs:** update `docs/research-canvases.md` when TSX path supersedes JSON `canvas_spec_v1` (or document dual mode).
+1. **Backend:** MDX/TSX validation, esbuild compile to `compiled_script`, cite allowlists — see `rag_service` canvas v2 pipeline tests.
+2. **Frontend:** sandboxed iframe renderer (`sandbox="allow-scripts"` without `allow-same-origin`); typed `postMessage` for cites and follow-ups.
+3. **CSP:** inner frame `connect-src 'none'`; prebundled React + kit (no CDN).
+4. **Failure UI:** per-section boundaries in-frame; parent shows a contained card on total failure; legacy v1 store payloads surface `unsupported_canvas` (no v1 renderer).
+5. **Tests:** `frontend/tests/canvas-iframe-bridge.test.mjs`, `rag_service/tests/test_canvas_v2_iframe_bundle_pytest.py`, and optional spike Playwright reruns.
+6. **Docs:** [research-canvases.md](../research-canvases.md) documents v2-only persistence and API behavior.
 
 ---
 

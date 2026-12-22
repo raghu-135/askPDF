@@ -12,6 +12,7 @@ export const CANVAS_PRINT_REQUEST_MESSAGE_TYPE = 'askpdf-canvas-request-print-ht
 export type CanvasThemeMode = 'light' | 'dark';
 
 export type CanvasFollowUpPayload = {
+  canvasId: string;
   sectionTitle: string;
   excerpt: string;
 };
@@ -96,7 +97,8 @@ export function handleCanvasIframeMessage(
   if (data.type === CANVAS_FOLLOWUP_MESSAGE_TYPE) {
     const sectionTitle = typeof data.sectionTitle === 'string' ? data.sectionTitle : '';
     const excerpt = typeof data.excerpt === 'string' ? data.excerpt : '';
-    handlers.onFollowUp?.({ sectionTitle, excerpt });
+    const canvasId = typeof data.canvasId === 'string' ? data.canvasId : '';
+    handlers.onFollowUp?.({ canvasId, sectionTitle, excerpt });
     return true;
   }
   if (data.type === CANVAS_PRINT_HTML_MESSAGE_TYPE) {

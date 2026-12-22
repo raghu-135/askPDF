@@ -5,7 +5,7 @@ import pytest
 import pytest_asyncio
 
 from app.db.models_sqlmodel import AgentTaskArtifact
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND, RESEARCH_CANVAS_MEDIA_TYPE
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND, RESEARCH_CANVAS_MEDIA_TYPE
 from app.services.content_store import get_content_store, thread_artifact_content_key
 
 

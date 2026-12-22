@@ -13,16 +13,10 @@ from app.db.models_sqlmodel import AgentTaskArtifact
 from app.db.repositories.canvas_repo_sqlmodel import CanvasRepository
 from app.db.repositories.message_repo_sqlmodel import MessageRepository
 from app.db.repositories.thread_repo_sqlmodel import ThreadRepository
-from app.db import get_file_parsed_sentences
-from app.models.canvas import (
+from app.models.canvas_artifact import (
     RESEARCH_CANVAS_ARTIFACT_KIND,
     RESEARCH_CANVAS_MEDIA_TYPE,
-    CanvasAdmissionError,
     CanvasCreateRequest,
-    QuoteBlock,
-    iter_canvas_quote_file_hashes,
-    parse_canvas_spec,
-    resolve_quote_blocks,
 )
 from app.models.canvas_v2 import CANVAS_V2_SPEC_VERSION, CanvasSpecV2, enrich_canvas_v2_spec_raw, parse_canvas_v2_spec
 from app.services.content_store import get_content_store, thread_artifact_content_key
@@ -92,7 +86,11 @@ async def load_quoted_canvas_revisions(thread_id: str, text: str) -> list[dict[s
             record = await service.get(thread_id, ref, resolve_current=True)
         except CanvasNotFoundError:
             continue
-        spec = record.get("spec") if isinstance(record.get("spec"), dict) else {}
+        if str(record.get("status") or "") != "ok":
+            continue
+        spec = record.get("spec")
+        if not isinstance(spec, dict) or int(spec.get("schema_version") or 0) != CANVAS_V2_SPEC_VERSION:
+            continue
         quoted_id = str(record.get("requested_id") or record.get("id") or ref)
         lineage_head_id = str(record.get("id") or ref)
         revisions.append(
@@ -229,41 +227,10 @@ class CanvasService:
     ) -> dict[str, Any]:
         await self._require_thread(thread_id)
         spec = request.spec
-        if hasattr(spec, "schema_version") and int(getattr(spec, "schema_version", 0) or 0) == CANVAS_V2_SPEC_VERSION:
-            if not isinstance(spec, CanvasSpecV2):
-                spec = parse_canvas_v2_spec(spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec)
-            body = json.dumps(spec.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode("utf-8")
-            return await self._store_canvas_artifact(
-                thread_id,
-                request=request,
-                body=body,
-                title=spec.title,
-                schema_version=spec.schema_version,
-                agent_run_id=agent_run_id,
-                task_id=task_id,
-            )
-        if hasattr(spec, "schema_version") and int(getattr(spec, "schema_version", 0) or 0) < CANVAS_V2_SPEC_VERSION:
-            raise CanvasValidationError("canvas_spec_v1 is no longer supported; use research_canvas with MDX or TSX")
-        quote_hashes = sorted(set(iter_canvas_quote_file_hashes(spec)))
-        if quote_hashes:
-            sentences_by_file = {
-                file_hash: await get_file_parsed_sentences(file_hash)
-                for file_hash in quote_hashes
-            }
-            try:
-                spec = resolve_quote_blocks(spec, sentences_by_file=sentences_by_file)
-            except CanvasAdmissionError as exc:
-                raise CanvasValidationError(str(exc)) from exc
-            for block in (
-                item
-                for section in spec.sections
-                for item in section.blocks
-                if isinstance(item, QuoteBlock)
-            ):
-                if not block.text:
-                    raise CanvasValidationError(
-                        f"quote sentence_id {block.sentence_id} could not be resolved for {block.file_hash}"
-                    )
+        if not isinstance(spec, CanvasSpecV2):
+            spec = parse_canvas_v2_spec(spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec)
+        if int(spec.schema_version) != CANVAS_V2_SPEC_VERSION:
+            raise CanvasValidationError("canvas schema_version 2 is required")
         body = json.dumps(spec.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode("utf-8")
         return await self._store_canvas_artifact(
             thread_id,
@@ -446,15 +413,12 @@ def validate_canvas_payload(payload: Any) -> CanvasCreateRequest:
             spec_raw = envelope
             envelope = {}
         if isinstance(spec_raw, dict):
-            version = int(spec_raw.get("schema_version") or 0)
-            if version == CANVAS_V2_SPEC_VERSION:
-                spec: Any = parse_canvas_v2_spec(enrich_canvas_v2_spec_raw(spec_raw))
-            elif version == 1:
-                raise CanvasValidationError(
-                    "canvas_spec_v1 is no longer supported; use research_canvas with MDX or TSX"
-                )
-            else:
-                spec = parse_canvas_spec(spec_raw)
+            version = spec_raw.get("schema_version")
+            if version is None:
+                raise CanvasValidationError("canvas schema_version 2 is required")
+            if int(version) != CANVAS_V2_SPEC_VERSION:
+                raise CanvasValidationError("canvas schema_version 2 is required")
+            spec: Any = parse_canvas_v2_spec(enrich_canvas_v2_spec_raw(spec_raw))
             return CanvasCreateRequest(
                 spec=spec,
                 chat_turn_id=envelope.get("chat_turn_id"),
