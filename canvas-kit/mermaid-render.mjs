@@ -1,6 +1,7 @@
 /** Node-only Mermaid → SVG (not bundled into the CSP iframe runtime). */
 import { Window } from 'happy-dom';
 import createDOMPurify from 'dompurify';
+import { sanitizeMermaidChart } from './mermaid-sanitize.mjs';
 
 let mermaidApi;
 let renderSerial = Promise.resolve();
@@ -39,7 +40,7 @@ async function getMermaid() {
 }
 
 export async function renderMermaidSvg(chart) {
-  const definition = String(chart || '').trim();
+  const definition = sanitizeMermaidChart(String(chart || '').trim());
   if (!definition) {
     return { ok: false, error: 'empty mermaid chart', svg: '' };
   }

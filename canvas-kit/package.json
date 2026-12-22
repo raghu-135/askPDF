@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build-iframe.mjs",
+    "build": "node build-iframe.mjs && node generate-export-styles.mjs",
     "test": "node --experimental-loader ./jsx-loader.mjs --test tests/*.test.mjs"
   },
   "dependencies": {

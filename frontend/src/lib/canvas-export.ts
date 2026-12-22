@@ -1,4 +1,6 @@
 import type { CanvasSpecV2 } from './canvas-spec';
+import { CANVAS_FRAME_PRINT_STYLES, KATEX_PRINT_STYLES } from './canvas-export-styles.generated.ts';
+import { buildCanvasMarkdownExport as buildCanvasMarkdownExportFromMdx } from './canvas-mdx-to-gfm.ts';
 
 export function sanitizeCanvasExportFilename(title: string, extension: string): string {
   const base = title
@@ -11,15 +13,7 @@ export function sanitizeCanvasExportFilename(title: string, extension: string): 
 }
 
 export function buildCanvasMarkdownExport(spec: CanvasSpecV2): string {
-  const title = spec.title?.trim() || 'Research canvas';
-  const body = String(spec.source || '').trim();
-  if (!body) {
-    return `# ${title}\n`;
-  }
-  if (/^#\s/m.test(body)) {
-    return body.endsWith('\n') ? body : `${body}\n`;
-  }
-  return `# ${title}\n\n${body}\n`;
+  return buildCanvasMarkdownExportFromMdx(spec);
 }
 
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
@@ -51,28 +45,7 @@ export const CANVAS_PRINT_FRAME_ID = 'askpdf-canvas-print-frame';
 
 const PRINT_FRAME_SANDBOX = 'allow-modals allow-same-origin';
 
-const PRINT_DOCUMENT_STYLES = `
-  :root { color-scheme: light dark; }
-  body {
-    font-family: system-ui, sans-serif;
-    margin: 24px;
-    line-height: 1.5;
-    color: #111827;
-    background: #ffffff;
-  }
-  @media (prefers-color-scheme: dark) {
-    body { color: #e5e7eb; background: #111827; }
-    th, td { border-color: #334155; }
-  }
-  img, svg { max-width: 100%; height: auto; }
-  table { border-collapse: collapse; width: 100%; }
-  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
-  .askpdf-section-followup { display: none !important; }
-  @media print {
-    body { margin: 12mm; }
-    .askpdf-section-followup { display: none !important; }
-  }
-`;
+const PRINT_DOCUMENT_STYLES = `${CANVAS_FRAME_PRINT_STYLES}\n${KATEX_PRINT_STYLES}`;
 
 function stripUnsafeElementAttributes(element: Element): void {
   for (const attr of [...element.attributes]) {
