@@ -2507,6 +2507,12 @@ export interface AgentTaskSummary {
     submitted_at?: string | null;
   }>;
   research_canvases?: AgentTaskResearchCanvasRef[];
+  contract_status?: 'invalid' | null;
+  contract_error?: {
+    code: string;
+    message: string;
+    missing_fields?: string[];
+  } | null;
 }
 
 export interface AgentTaskResearchCanvasRef {

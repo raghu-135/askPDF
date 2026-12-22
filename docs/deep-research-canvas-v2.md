@@ -15,7 +15,8 @@ canvas gate) remains on `main` ([PR #139](https://github.com/raghu-135/askPDF/pu
 Thread setting `canvas_format` (`mdx` \| `tsx`) overrides `.env`; new threads inherit the env default.
 No per-model setting.
 
-Agents use the **`research_canvas`** tool (not `publish_canvas`):
+Agents use the **`research_canvas`** MCP tool (`publish_canvas` is a **current
+alias** for the same handler; not a v1 converter):
 
 | Operation | Purpose |
 | --- | --- |
@@ -66,4 +67,4 @@ Human approval: `hitl_canvas_publish` applies to `research_canvas` at the MCP bo
 
 - [canvas-rendering-sandbox.md](research/canvas-rendering-sandbox.md) — iframe spike (PR #140)
 - [canvas-format-for-free-models.md](research/canvas-format-for-free-models.md) — MDX vs TSX (PR #141)
-- [research-canvases.md](research-canvases.md) — historical v1 product doc (superseded by this file for v2)
+- [research-canvases.md](research-canvases.md) — canonical v2 persistence, API GET statuses, and workbench behavior

@@ -20,6 +20,7 @@ from app.models.deep_research import (
     AgentTaskResultReviewRequest,
 )
 from app.services import agent_task_repository as repository
+from app.services.agent_task_contract import apply_task_contract_fields, require_valid_task_contract
 from app.services.agent_task_runtime import (
     ensure_task_run,
 )
@@ -139,7 +140,7 @@ async def _task_payload(task: Any) -> dict[str, Any]:
     cancelled_by = None
     if getattr(task, "terminal_reason", None) == "cancelled_by_user":
         cancelled_by = await repository.cancel_actor_for_task(task.id)
-    return {
+    payload = {
         "id": task.id,
         "thread_id": task.thread_id,
         "project_id": task.project_id,
@@ -165,6 +166,7 @@ async def _task_payload(task: Any) -> dict[str, Any]:
         "expires_at": maybe_iso_utc_z(task.expires_at),
         "cancelled_by": cancelled_by,
     }
+    return apply_task_contract_fields(payload, task)
 
 
 def _todo_payload(todo: Any) -> dict[str, Any]:
@@ -407,6 +409,7 @@ async def command_agent_task(
             status_code=409,
             detail={"code": "workflow_contract_invalidated", "retryable": False},
         )
+    require_valid_task_contract(task)
     await _require_task_capability(task, action)
     existing_run = await repository.get_task_run(task.id) if action == "cancel" else None
     from app.product_orchestration.interrupts import product_owned_review_pending
@@ -578,6 +581,7 @@ async def respond_to_agent_task_result_review(
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
 ):
     task = await _owned_task(task_id, thread_id)
+    require_valid_task_contract(task)
     run = await AgentWorkflowRepository().get_run(req.run_id)
     if run is None or run.task_id != task.id:
         raise HTTPException(status_code=404, detail={"code": "task_run_missing"})
@@ -632,6 +636,7 @@ async def respond_to_agent_task_budget_review(
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
 ):
     task = await _owned_task(task_id, thread_id)
+    require_valid_task_contract(task)
     run = await repository.get_task_run(task.id)
     if run is None or run.id != req.run_id:
         raise HTTPException(status_code=404, detail={"code": "task_run_missing"})
@@ -723,6 +728,7 @@ async def submit_agent_task_course_correction(
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
 ):
     task = await _owned_task(task_id, thread_id)
+    require_valid_task_contract(task)
     try:
         existing = await repository.get_course_correction_command(
             task.id, idempotency_key=idempotency_key,
@@ -1035,7 +1041,7 @@ async def get_agent_task_timeline(task_id: str, run_id: str, thread_id: str = Qu
             approval_items[interrupt_id]["status"] = str(payload.get("action") or "resolved")
             approval_items[interrupt_id]["folds"]["decision"] = payload
     items.extend(approval_items.values())
-    from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+    from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 
     run_canvas = next((
         artifact for artifact in artifacts

@@ -1,74 +1,61 @@
+import pytest
+
 from runtime_protocol.canvas_revision_context import (
     build_revision_snapshot,
     format_quoted_canvas_revisions_for_prompt,
 )
 
 
-def _matrix_spec_with_five_claims():
-    rows = []
-    citations = []
-    for index in range(5):
-        url = f"https://example.com/source-{index}"
-        rows.append([
-            {"text": f"Claim {index}"},
-            {"text": f"Source label {index}"},
-            {"text": "supported", "tone": "supported"},
-            {"text": ""},
-        ])
-        citations.append({"kind": "web", "label": f"Source label {index}", "url": url})
+def _v2_spec():
     return {
-        "schema_version": 1,
+        "schema_version": 2,
+        "format": "mdx",
         "title": "Baseline canvas",
-        "summary": "Original summary",
-        "sections": [
-            {
-                "title": "Overview",
-                "blocks": [
-                    {"type": "stat", "value": "5", "label": "Claims reviewed", "tone": "info"},
-                ],
-            },
-            {
-                "title": "Evidence matrix",
-                "blocks": [
-                    {
-                        "type": "table",
-                        "caption": "Evidence matrix",
-                        "headers": ["Claim", "Source", "Support", "Notes"],
-                        "rows": rows,
-                    }
-                ],
-            },
-            {
-                "title": "Sources",
-                "blocks": [{"type": "sources", "citations": citations}],
-            },
-        ],
+        "source": "# Baseline\n\n<Cite id=\"src_a\"/>",
+        "compiled_script": "/* compiled */",
+        "citations": [{"cite_id": "src_a", "kind": "web", "label": "Source A", "url": "https://example.com/a"}],
     }
 
 
-def test_build_revision_snapshot_preserves_claim_and_source_counts():
-    spec = _matrix_spec_with_five_claims()
+def test_build_revision_snapshot_v2_includes_source_format_and_cite_ids():
+    spec = _v2_spec()
     snapshot = build_revision_snapshot(
         canvas_id="canvas-quoted",
         lineage_head_id="canvas-head",
         title="Baseline canvas",
         spec=spec,
     )
-    assert snapshot["claim_count"] == 5
-    assert snapshot["source_count"] == 5
-    assert len(snapshot["publish_canvas_draft"]["claims"]) == 5
+    assert snapshot["claim_count"] == 0
+    assert snapshot["source_count"] == 1
+    draft = snapshot["research_canvas_baseline"]
+    assert draft["format"] == "mdx"
+    assert "Baseline" in draft["source"]
+    assert draft["allowed_cite_ids"] == ["src_a"]
 
 
-def test_canvas_prompt_includes_revision_baseline():
-    spec = _matrix_spec_with_five_claims()
+def test_build_revision_snapshot_rejects_v1_spec():
+    spec = {
+        "schema_version": 1,
+        "title": "Legacy",
+        "sections": [{"title": "Overview", "blocks": [{"type": "stat", "value": "1", "label": "One"}]}],
+    }
+    with pytest.raises(ValueError, match="schema_version 2"):
+        build_revision_snapshot(
+            canvas_id="canvas-legacy",
+            lineage_head_id="canvas-legacy",
+            title="Legacy",
+            spec=spec,
+        )
+
+
+def test_canvas_prompt_includes_v2_revision_baseline():
     snapshot = build_revision_snapshot(
         canvas_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         lineage_head_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         title="Baseline canvas",
-        spec=spec,
+        spec=_v2_spec(),
     )
     section = format_quoted_canvas_revisions_for_prompt([snapshot])
     assert "Quoted canvas revision baseline" in section
-    assert "Claim 4" in section
-    assert "Claims: 5" in section
     assert "supersedes_id" in section
+    assert "src_a" in section

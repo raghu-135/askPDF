@@ -1,61 +1,61 @@
 import pytest
 
-from app.models.canvas import CanvasCreateRequest, parse_canvas_spec, resolve_quote_blocks
-from app.services.canvas_service import CanvasService, CanvasValidationError
+from app.services.canvas_service import CanvasValidationError, validate_canvas_payload
 
 
-def _quote_spec(file_hash: str = "doc1", sentence_id: int = 1):
-    return parse_canvas_spec({
-        "schema_version": 1,
-        "title": "Quoted canvas",
-        "sections": [
-            {
-                "title": "Passage",
-                "blocks": [
-                    {
-                        "type": "quote",
-                        "file_hash": file_hash,
-                        "sentence_id": sentence_id,
-                        "label": "Key line",
-                    },
-                ],
+def test_validate_canvas_payload_rejects_schema_version_one():
+    with pytest.raises(CanvasValidationError, match="schema_version 2"):
+        validate_canvas_payload({
+            "spec": {
+                "schema_version": 1,
+                "title": "Legacy",
+                "sections": [],
             }
-        ],
-    })
+        })
 
 
-def test_resolve_quote_blocks_fills_canonical_text():
-    spec = _quote_spec()
-    resolved = resolve_quote_blocks(
-        spec,
-        sentences_by_file={
-            "doc1": {
-                "sentences": [
-                    {"id": 0, "text": "Ignored.", "page": 1},
-                    {"id": 1, "text": "Canonical sentence.", "page": 2},
-                ]
+def test_validate_canvas_payload_rejects_missing_schema_version():
+    with pytest.raises(CanvasValidationError, match="schema_version 2"):
+        validate_canvas_payload({
+            "spec": {
+                "format": "mdx",
+                "title": "Missing version",
+                "source": "# Missing",
+                "compiled_script": "/* x */",
             }
-        },
-    )
-    quote = resolved.sections[0].blocks[0]
-    assert quote.type == "quote"
-    assert quote.text == "Canonical sentence."
-    assert quote.page == 2
+        })
 
 
 @pytest.mark.asyncio
-async def test_canvas_service_create_quote_failure_surfaces_validation_error(monkeypatch):
-    spec = _quote_spec(sentence_id=5)
+async def test_load_quoted_canvas_revisions_skips_unsupported(monkeypatch):
+    from app.services.canvas_service import load_quoted_canvas_revisions
 
-    async def fake_sentences(file_hash: str):
-        return {"sentences": [{"id": 1, "text": "Other."}]}
+    async def fake_get(thread_id, canvas_id, *, resolve_current=True):
+        return {
+            "id": canvas_id,
+            "status": "unsupported_canvas",
+            "spec": None,
+            "title": "Legacy",
+        }
 
-    monkeypatch.setattr("app.services.canvas_service.get_file_parsed_sentences", fake_sentences)
+    class FakeService:
+        async def get(self, thread_id, canvas_id, *, resolve_current=True):
+            return await fake_get(thread_id, canvas_id, resolve_current=resolve_current)
 
-    class FakeRepo:
-        async def get(self, thread_id: str):
-            return object()
+    monkeypatch.setattr("app.services.canvas_service.CanvasService", FakeService)
+    canvas_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    revisions = await load_quoted_canvas_revisions("thread-1", f"Revise canvas {canvas_id} please.")
+    assert revisions == []
 
-    service = CanvasService(canvases=object(), threads=FakeRepo())
-    with pytest.raises(CanvasValidationError):
-        await service.create("thread-1", CanvasCreateRequest(spec=spec))
+
+def test_validate_canvas_payload_rejects_unknown_schema_version():
+    with pytest.raises(CanvasValidationError, match="schema_version 2"):
+        validate_canvas_payload({
+            "spec": {
+                "schema_version": 3,
+                "format": "mdx",
+                "title": "Bad",
+                "source": "# Bad with enough characters for schema parsing.",
+                "compiled_script": "/* x */",
+            }
+        })

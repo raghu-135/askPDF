@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from app.db import connection_sqlmodel
 from app.db.models_sqlmodel import AgentTask, AgentTaskArtifact
 from app.db.repositories.message_repo_sqlmodel import MessageRepository
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND, RESEARCH_CANVAS_MEDIA_TYPE
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND, RESEARCH_CANVAS_MEDIA_TYPE
 from app.services.content_store import get_content_store
 
 

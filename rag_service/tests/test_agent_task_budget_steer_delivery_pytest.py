@@ -24,7 +24,12 @@ def _task():
         current_phase="budget_correction_delivery_pending",
         terminal_reason=None,
         budgets_json={},
-        config_json={},
+        config_json={
+            "llm_model": "openai/gpt-4.1-mini",
+            "context_window": 32768,
+            "web_search_mode": "off",
+            "browser_access_mode": "off",
+        },
         created_at=None,
         updated_at=None,
         started_at=None,

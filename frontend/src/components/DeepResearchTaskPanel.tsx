@@ -12,7 +12,12 @@ import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import BugReportIcon from '@mui/icons-material/BugReport';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import TravelExploreIcon from '@mui/icons-material/TravelExplore';
-import { packingBudgetPayload, type ContextBudgetRatios } from '../lib/context-budget';
+import { packingBudgetPayload, normalizeStoredContextBudget, type ContextBudgetRatios } from '../lib/context-budget';
+import type { CanvasComposerSeedDetail } from '../lib/canvas-composer-bridge';
+import {
+  deepResearchComposerSurface,
+  deepResearchReadOnlySeedHelperText,
+} from '../lib/composer-seed-routing';
 import {
   API_BASE,
   commandAgentTask,
@@ -30,9 +35,6 @@ import {
   respondToAgentTaskResultReview,
   respondToAgentTaskBudgetReview,
   submitAgentTaskCourseCorrection,
-  sendAgentRunFollowup,
-  interruptAgentRunWithInput,
-  steerAgentRunLive,
   type AgentTaskRun,
   type AgentTaskStatus,
   type AgentTaskResearchCanvasRef,
@@ -360,6 +362,9 @@ export default function DeepResearchTaskPanel({
   contextBudget,
   defaultContextBudget,
   selectedTaskId,
+  composerSeed = '',
+  composerSeedVersion = 0,
+  structuredComposerSeed = null,
   embeddingControl,
   renderWebControl,
   webSearchMode,
@@ -389,6 +394,9 @@ export default function DeepResearchTaskPanel({
   defaultContextBudget: ContextBudgetRatios | null;
   contextBudgetDisabled?: boolean;
   selectedTaskId: string | null;
+  composerSeed?: string;
+  composerSeedVersion?: number;
+  structuredComposerSeed?: CanvasComposerSeedDetail | null;
   embeddingControl: React.ReactNode;
   renderWebControl: (mode: 'off' | 'ask' | 'on', disabled: boolean) => React.ReactNode;
   webSearchMode: 'off' | 'ask' | 'on';
@@ -425,7 +433,6 @@ export default function DeepResearchTaskPanel({
   const [definitions, setDefinitions] = useState<AgentDefinitionCatalogEntry[]>([]);
   const [definitionId, setDefinitionId] = useState('');
   const [deepResearchDiscoveryError, setDeepResearchDiscoveryError] = useState('');
-  const [interactionOperation, setInteractionOperation] = useState<'run.send_followup' | 'run.interrupt_with_input' | 'run.steer_live'>('run.send_followup');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const lastSequence = useRef(0);
   const sequenceRunId = useRef<string | null>(null);
@@ -757,11 +764,15 @@ export default function DeepResearchTaskPanel({
   const compactLifecycle = useMediaQuery(theme.breakpoints.down('md'));
   const stackedWorkbench = useMediaQuery(`(max-width:${WORKBENCH_AUTO_SIDE_MIN_WIDTH - 1}px)`);
   const [lifecycleMenuAnchor, setLifecycleMenuAnchor] = useState<HTMLElement | null>(null);
-  const frozen = Boolean(selectedRun);
+  const frozen = Boolean(task);
+  const taskContractInvalid = task?.contract_status === 'invalid';
   const displayedContextWindow = frozen
-    ? Number(task?.configuration?.context_window || contextWindow)
+    ? Number(task?.configuration?.context_window)
     : contextWindow;
-  const configuredWebMode = String(task?.configuration?.web_search_mode || 'off') as 'off' | 'ask' | 'on';
+  const configuredWebMode = String(task?.configuration?.web_search_mode ?? '') as 'off' | 'ask' | 'on';
+  const displayedContextBudget = frozen
+    ? normalizeStoredContextBudget(task?.configuration?.context_budget)
+    : contextBudget;
   const selectedDefinition = definitions.find((entry) => entry.definition_id === definitionId);
   const selectedAgentId = frozen ? String(task?.workflow_id || definitionId) : definitionId;
   const agentSelectOptions = useMemo(() => {
@@ -836,16 +847,6 @@ export default function DeepResearchTaskPanel({
   });
   useEffect(() => setDecisionError(''), [pendingInterrupt?.interrupt_id]);
 
-  const interactionDescriptors = useMemo(() => {
-    const candidates: Array<{ id: 'run.send_followup' | 'run.interrupt_with_input' | 'run.steer_live'; label: string; placeholder: string }> = [
-      { id: 'run.send_followup' as const, label: 'Follow up', placeholder: 'Send input after the current run finishes…' },
-      { id: 'run.interrupt_with_input' as const, label: 'Interrupt with input', placeholder: 'Interrupt the run and continue with new input…' },
-      { id: 'run.steer_live' as const, label: 'Steer live', placeholder: 'Guide the active run without replacing it…' },
-    ];
-    return candidates
-      .map((item) => ({ ...item, availability: runtimeOperationAvailability(effectiveSelectedRunCapabilities, item.id) }))
-      .filter((item) => item.availability.visible);
-  }, [effectiveSelectedRunCapabilities]);
   const responseOperation = runtimeInterruptResponseOperation(pendingInterrupt);
   const isResultReview = pendingInterrupt?.response_operation === 'task.result_review.respond';
   const isBudgetReview = pendingInterrupt?.response_operation === 'task.budget_review.respond';
@@ -857,19 +858,31 @@ export default function DeepResearchTaskPanel({
   const decisionVisible = isTaskPauseInterrupt || (isResultReview ? resultReviewAvailability.visible
     : responseOperation ? runtimeOperationAvailability(effectiveSelectedRunCapabilities, responseOperation).visible : false);
   const courseCorrectionAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.course_correction.submit');
-  const showCourseCorrectionForm = Boolean(
+  const showSteerForm = Boolean(
     task
     && selectedRun
+    && !taskContractInvalid
     && courseCorrectionAvailability.visible
     && ['queued', 'running'].includes(task.status),
   );
-  const hasCourseCorrectionHistory = Boolean(task?.course_corrections?.length);
   const invalidInterruptContract = Boolean(pendingInterrupt && !responseOperation && !isResultReview && !isBudgetReview);
   const reviewPanelOpen = Boolean(
     !taskIsTerminal
     && pendingInterrupt
     && decisionVisible
     && (isResultReview || isBudgetReview),
+  );
+  const composerSurface = deepResearchComposerSurface({
+    hasTask: Boolean(task),
+    taskStatus: task?.status,
+    contractInvalid: taskContractInvalid,
+    reviewPanelOpen,
+    steerVisible: showSteerForm,
+  });
+  const showComposerStatusHint = Boolean(
+    task
+    && !showSteerForm
+    && !(composerSurface === 'read_only_seed' && composerSeed.trim()),
   );
   const cancelControl = taskControls.find((control) => control.action === 'cancel');
   const timelineCitationSources = useMemo(
@@ -998,14 +1011,13 @@ export default function DeepResearchTaskPanel({
     finally { setDecisionSubmitting(null); }
   };
   useEffect(() => {
-    if (interactionDescriptors.length && !interactionDescriptors.some((operation) => operation.id === interactionOperation)) {
-      setInteractionOperation(interactionDescriptors[0].id);
-    }
-  }, [interactionDescriptors, interactionOperation]);
-
-  useEffect(() => {
     if (!reviewPanelOpen) setReviewTranscriptOpen(false);
   }, [reviewPanelOpen]);
+
+  useEffect(() => {
+    if (composerSurface !== 'steer' || !composerSeed.trim()) return;
+    setCourseCorrection(composerSeed);
+  }, [composerSeed, composerSeedVersion, composerSurface]);
 
   useEffect(() => {
     if (!reviewPanelOpen || !stackedWorkbench) return undefined;
@@ -1036,27 +1048,27 @@ export default function DeepResearchTaskPanel({
     } : undefined}
     header={<ConversationHeader
       models={models}
-      model={frozen ? String(task?.configuration?.llm_model || model) : model}
+      model={frozen ? String(task?.configuration?.llm_model ?? '') : model}
       contextWindow={displayedContextWindow}
-      contextBudget={contextBudget}
+      contextBudget={displayedContextBudget}
       defaultContextBudget={defaultContextBudget}
-      disabled={frozen || modelField?.read_only === true}
-      contextWindowDisabled={frozen || contextWindowField?.read_only === true}
-      contextBudgetDisabled={contextBudgetDisabled}
+      disabled={frozen || taskContractInvalid || modelField?.read_only === true}
+      contextWindowDisabled={frozen || taskContractInvalid || contextWindowField?.read_only === true}
+      contextBudgetDisabled={contextBudgetDisabled || frozen || taskContractInvalid}
       onModelChange={onModelChange}
       onContextWindowChange={onContextWindowChange}
       onContextBudgetChange={onContextBudgetChange}
       leading={<><Tooltip title="Back to chat"><IconButton size="small" onClick={onBack}><ArrowBackIcon fontSize="small" /></IconButton></Tooltip>{embeddingControl}</>}
       beforeModelControls={webSearchField ? renderWebControl(
         frozen ? configuredWebMode : webSearchMode,
-        frozen || webSearchField.enabled === false,
+        frozen || taskContractInvalid || webSearchField.enabled === false,
       ) : null}
       afterModelControls={agentSelectValue ? (
         <WorkbenchSelect
           label="Select agent"
           aria-label="Agent definition"
           value={agentSelectValue}
-          disabled={frozen}
+          disabled={frozen || taskContractInvalid}
           onChange={setDefinitionId}
         >
           {agentSelectOptions.map((entry) => (
@@ -1077,9 +1089,12 @@ export default function DeepResearchTaskPanel({
       {task?.status === 'recovery_required' && <Alert severity="warning" sx={{ mb: 1 }}>
         Runtime execution finished, but its product-state update could not be applied safely. Retry the task or ask an administrator to reconcile this run.
       </Alert>}
-      {frozen && task && <Alert severity="info" sx={{ mb: 1 }} icon={false}>
-        Model, agent, and context window are locked for this task. Start a new Deep Research task to change them.
-      </Alert>}
+      {taskContractInvalid && task?.contract_error ? <Alert severity="error" sx={{ mb: 1 }}>
+        {task.contract_error.message || 'This Deep Research task has invalid configuration.'}
+      </Alert> : null}
+      {frozen && task && !taskContractInvalid ? <Alert severity="info" sx={{ mb: 1 }} icon={false}>
+        Model, agent, context window, and context budget are locked for this task. Start a new Deep Research task to change them.
+      </Alert> : null}
       {liveBudgetSnapshot && task && !reviewPanelOpen ? <Box sx={{ mb: 1 }}>
         <DeepResearchBudgetChips snapshot={liveBudgetSnapshot} />
       </Box> : null}
@@ -1224,7 +1239,7 @@ export default function DeepResearchTaskPanel({
       rootRef={panelRef}
       onAction={(action, options) => void decide(action, options)}
     /> : undefined}
-    composer={reviewPanelOpen ? null : <Box sx={{ pb: 1 }}>
+    composer={reviewPanelOpen || taskContractInvalid ? null : <Box sx={{ pb: 1 }}>
       {task && <Box sx={{ borderTop: 1, borderColor: 'divider', py: 0.75, px: 1, mb: 1 }}>
         <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap">
           <Chip size="small" label={formatAgentTaskStatus(task.status)} color={task.status === 'completed' ? 'success' : task.status === 'failed' ? 'error' : task.status === 'recovery_required' ? 'warning' : 'primary'} />
@@ -1271,10 +1286,24 @@ export default function DeepResearchTaskPanel({
       </Box>}
       {!task ? (
         <ConversationComposer placeholder="Describe a new Deep Research objective…" busy={busy} disabled={!model || requestedWebUnavailable} onSubmit={(value) => void launch(value)} />
-      ) : interactionDescriptors.length > 0 || showCourseCorrectionForm || hasCourseCorrectionHistory ? <>
-      {showCourseCorrectionForm ? <Stack direction="row" spacing={1} sx={{ mb: 1 }} alignItems="flex-start">
-        <TextField fullWidth multiline minRows={2} label="Redirect research after active workers finish" value={courseCorrection} onChange={(event) => setCourseCorrection(event.target.value)} />
-        <Button variant="outlined" disabled={!courseCorrection.trim() || !courseCorrectionAvailability.enabled || !selectedRun} onClick={() => {
+      ) : <>
+      {composerSurface === 'steer' && showSteerForm ? <Stack direction="row" spacing={1} sx={{ mb: 1 }} alignItems="flex-start">
+        <TextField
+          fullWidth
+          multiline
+          minRows={2}
+          label="Steer"
+          placeholder="Guide the active research run at the next safe boundary…"
+          value={courseCorrection}
+          onChange={(event) => setCourseCorrection(event.target.value)}
+          disabled={!courseCorrectionAvailability.enabled}
+          helperText={courseCorrectionAvailability.disabledReason || 'Uses task.course_correction.submit'}
+        />
+        <Button
+          variant="outlined"
+          disabled={!courseCorrection.trim() || !courseCorrectionAvailability.enabled || !selectedRun}
+          title={courseCorrectionAvailability.disabledReason}
+          onClick={() => {
           if (!selectedRun || !task) return;
           void submitAgentTaskCourseCorrection(task.id, threadId, { run_id: selectedRun.id, expected_version: task.version, instruction: courseCorrection.trim() })
             .then((response) => {
@@ -1295,8 +1324,20 @@ export default function DeepResearchTaskPanel({
               return refresh();
             })
             .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
-        }}>Redirect research</Button>
+        }}
+        >Steer</Button>
       </Stack> : null}
+      {composerSurface === 'read_only_seed' && (composerSeed.trim() || structuredComposerSeed) ? <Box sx={{ mb: 1, px: 1 }}>
+        <TextField
+          fullWidth
+          multiline
+          minRows={2}
+          label="Canvas follow-up"
+          value={composerSeed}
+          InputProps={{ readOnly: true }}
+          helperText={deepResearchReadOnlySeedHelperText(task?.status)}
+        />
+      </Box> : null}
       {courseCorrectionStatus ? <Alert severity="info" sx={{ mb: 1 }}>{courseCorrectionStatus}</Alert> : null}
       {task.course_corrections?.length ? <Stack spacing={0.75} sx={{ mb: 1 }}>
         {task.course_corrections.map((correction) => <Alert
@@ -1313,55 +1354,30 @@ export default function DeepResearchTaskPanel({
           </Typography> : null}
         </Alert>)}
       </Stack> : null}
-      <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
-        {interactionDescriptors.map((operation) => <Button
-          key={operation.id}
-          size="small"
-          variant={interactionOperation === operation.id ? 'contained' : 'outlined'}
-          disabled={!operation.availability.enabled}
-          title={operation.availability.disabledReason}
-          onClick={() => setInteractionOperation(operation.id)}
-        >{operation.label}</Button>)}
-      </Stack>
-      {interactionDescriptors.length > 0 && <ConversationComposer
-          placeholder={interactionDescriptors.find((operation) => operation.id === interactionOperation)?.placeholder || 'Send runtime input…'}
-          busy={busy}
-          disabled={!interactionDescriptors.find((operation) => operation.id === interactionOperation)?.availability.enabled}
-          onSubmit={async (value) => {
-            if (!selectedRun) return;
-            setBusy(true); setError('');
-            try {
-              if (interactionOperation === 'run.send_followup') await sendAgentRunFollowup(selectedRun.id, threadId, value);
-              else if (interactionOperation === 'run.interrupt_with_input') await interruptAgentRunWithInput(selectedRun.id, threadId, value);
-              else await steerAgentRunLive(selectedRun.id, threadId, value);
-              await refresh();
-            } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
-            finally { setBusy(false); }
-          }}
-        />}
-      </> : (
+      {showComposerStatusHint ? (
         <Box sx={{ px: 2, py: 1 }}>
           <Typography variant="body2" color="text.secondary">
-            {task.status === 'cancelled'
+            {task?.status === 'cancelled'
               ? 'This task was cancelled. Start a new Deep Research task for a new objective.'
-              : task.status === 'running' || task.status === 'queued'
+              : task?.status === 'running' || task?.status === 'queued'
                 ? (taskControls.some((control) => control.action === 'pause' && control.availability.enabled)
                   ? 'Research is running. Use Actions above to pause or cancel.'
                   : 'Research is running. Use Actions above to cancel if needed.')
-                : task.status === 'awaiting_approval'
+                : task?.status === 'awaiting_approval'
                   ? 'Review the request above to continue or finish.'
-                  : task.status === 'paused'
+                  : task?.status === 'paused'
                     ? 'Research is paused. Resume or cancel from Actions above.'
-                    : task.status === 'recovery_required'
+                    : task?.status === 'recovery_required'
                       ? 'Runtime execution stopped at a recovery boundary. Retry or cancel from Actions above.'
-                      : task.status === 'completed'
+                      : task?.status === 'completed'
                         ? 'This run is complete. Select New Deep Research task for a follow-up objective.'
                         : taskControls.length
                           ? 'Use Actions above for the next step.'
                           : 'No further actions are available for this task.'}
           </Typography>
         </Box>
-      )}
+      ) : null}
+      </>}
     </Box>}
   />;
 }

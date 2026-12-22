@@ -1,5 +1,5 @@
 import { API_BASE } from './api-config';
-import type { CanvasSpec, ThreadCanvasRecord } from './canvas-spec';
+import type { CanvasSpecV2, ThreadCanvasRecord } from './canvas-spec';
 
 async function readError(res: Response): Promise<string> {
   const text = await res.text();
@@ -16,7 +16,7 @@ async function readError(res: Response): Promise<string> {
 }
 
 export type CanvasCreateRequest = {
-  spec: CanvasSpec;
+  spec: CanvasSpecV2;
   chat_turn_id?: string;
   supersedes_id?: string;
   idempotency_key?: string;

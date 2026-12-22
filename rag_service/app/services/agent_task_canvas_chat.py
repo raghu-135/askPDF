@@ -10,7 +10,7 @@ from app.db import ChatTurnStatus, create_chat_turn
 from app.db.connection_sqlmodel import async_session_maker
 from app.db.models_sqlmodel import AgentTaskArtifact
 from app.db.repositories.message_repo_sqlmodel import MessageRepository
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 from app.services import agent_task_repository as repository
 from app.services.agent_task_chat_publish import _index_published_turn
 

@@ -49,6 +49,7 @@ UNIT_TEST_FILES = [
     "test_agent_task_review_state_alignment_pytest.py",
     "test_agent_task_events_pytest.py",
     "test_agent_task_routes_pytest.py",
+    "test_agent_task_contract_pytest.py",
     "test_agent_task_pause_command_pytest.py",
     "test_canonical_trace_projection_pytest.py",
     "test_canvas_api_pytest.py",

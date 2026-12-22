@@ -9,7 +9,7 @@ from sqlalchemy.future import select
 
 from app.db.connection_sqlmodel import async_session_maker
 from app.db.models_sqlmodel import AgentRun, AgentTaskArtifact
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 from app.time_utils import maybe_iso_utc_z
 
 

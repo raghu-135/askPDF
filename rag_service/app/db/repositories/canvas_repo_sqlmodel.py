@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.connection_sqlmodel import async_session_maker
 from app.db.models_sqlmodel import AgentTaskArtifact
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 
 
 class CanvasRepository:

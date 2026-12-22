@@ -4,7 +4,7 @@ import pytest
 
 from app.db.enums import AgentRunStatus
 from app.db.jsonb_utils import replace_jsonb_field
-from app.models.canvas import RESEARCH_CANVAS_ARTIFACT_KIND
+from app.models.canvas_artifact import RESEARCH_CANVAS_ARTIFACT_KIND
 from app.models.deep_research import AgentTaskStatus
 from app.services.agent_task_repository import AgentTaskConflict, respond_to_result_review
 from test_agent_task_runtime_projection_pytest import _task_and_run

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, CircularProgress, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
@@ -49,6 +49,7 @@ export default function ResearchCanvasWorkspace({
   allowedFileHashes?: string[];
 }) {
   const [printRequestId, setPrintRequestId] = useState(0);
+  const [followUpError, setFollowUpError] = useState<string | null>(null);
   const hydratingIds = useRef(new Set<string>());
 
   const hydrateTab = useCallback(async (canvasId: string) => {
@@ -100,9 +101,26 @@ export default function ResearchCanvasWorkspace({
     ? activeTab.record.spec
     : null;
 
-  const handleFollowUp = useCallback((payload: { sectionTitle: string; excerpt: string }) => {
-    dispatchCanvasComposerSeed(formatCanvasSectionFollowUpPrompt(payload.sectionTitle, payload.excerpt));
-  }, []);
+  const handleFollowUp = useCallback((payload: { canvasId: string; sectionTitle: string; excerpt: string }) => {
+    const canvasId = (activeTab?.id || payload.canvasId || '').trim();
+    if (!canvasId) {
+      setFollowUpError('Canvas id is missing; cannot seed a follow-up.');
+      return;
+    }
+    if (!activeTab?.record || activeTab.record.status !== 'ok' || !isCanvasSpecV2(activeTab.record.spec)) {
+      setFollowUpError('Ask follow-up is only available for a loaded v2 canvas in good standing.');
+      return;
+    }
+    setFollowUpError(null);
+    const sectionTitle = payload.sectionTitle;
+    const excerpt = payload.excerpt;
+    dispatchCanvasComposerSeed({
+      text: formatCanvasSectionFollowUpPrompt(canvasId, sectionTitle, excerpt),
+      canvasId,
+      sectionTitle,
+      excerpt,
+    });
+  }, [activeTab]);
 
   const handleExportMarkdown = useCallback(() => {
     if (!activeSpec) return;
@@ -203,17 +221,25 @@ export default function ResearchCanvasWorkspace({
               {activeTab.record.canvas_error?.message || 'This canvas could not be loaded.'}
             </Typography>
           ) : isCanvasSpecV2(activeTab.record.spec) ? (
-            <CanvasSandboxFrame
-              spec={activeTab.record.spec}
-              threadId={threadId}
-              allowedFileHashes={allowedFileHashes}
-              themeMode={darkMode ? 'dark' : 'light'}
-              onCiteClick={onCiteClick}
-              onOpenDocument={onOpenDocument}
-              onFollowUp={handleFollowUp}
-              onPrintHtml={handlePrintHtml}
-              printRequestId={printRequestId}
-            />
+            <>
+              {followUpError ? (
+                <Alert severity="error" sx={{ m: 2 }} onClose={() => setFollowUpError(null)}>
+                  {followUpError}
+                </Alert>
+              ) : null}
+              <CanvasSandboxFrame
+                spec={activeTab.record.spec}
+                threadId={threadId}
+                canvasId={activeTab.id}
+                allowedFileHashes={allowedFileHashes}
+                themeMode={darkMode ? 'dark' : 'light'}
+                onCiteClick={onCiteClick}
+                onOpenDocument={onOpenDocument}
+                onFollowUp={handleFollowUp}
+                onPrintHtml={handlePrintHtml}
+                printRequestId={printRequestId}
+              />
+            </>
           ) : (
             <Typography color="error" sx={{ p: 2 }}>Unsupported canvas payload.</Typography>
           )

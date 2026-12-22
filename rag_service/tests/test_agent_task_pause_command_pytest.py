@@ -9,7 +9,24 @@ from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
 @pytest.mark.asyncio
 async def test_pause_runtime_run_not_found_returns_conflict_not_500(monkeypatch):
-    task = type("Task", (), {"id": "task-1", "version": 2, "status": "pausing", "config_json": {}})()
+    task = type(
+        "Task",
+        (),
+        {
+            "id": "task-1",
+            "version": 2,
+            "status": "pausing",
+            "thread_id": "thread-1",
+            "workflow_id": "workflow-1",
+            "objective": "Pause test",
+            "config_json": {
+                "llm_model": "openai/gpt-4.1-mini",
+                "context_window": 32768,
+                "web_search_mode": "off",
+                "browser_access_mode": "off",
+            },
+        },
+    )()
     run = type("Run", (), {"id": "run-1"})()
     command = type("Command", (), {"id": "cmd-1"})()
 
