@@ -54,6 +54,48 @@ test('buildPrintSrcdoc sets strict CSP and print styles', () => {
   assert.match(srcdoc, /<p>Body<\/p>/);
 });
 
+test('buildPrintSrcdoc bundles canvas frame and KaTeX CSS', () => {
+  const srcdoc = buildPrintSrcdoc('Canvas', '<button type="button" class="askpdf-cite">[1]</button>');
+  assert.match(srcdoc, /\.askpdf-callout/);
+  assert.match(srcdoc, /\.askpdf-cite/);
+  assert.match(srcdoc, /\.katex/);
+  assert.match(srcdoc, /appearance: none/);
+});
+
+test('buildCanvasMarkdownExport converts MDX kit tags to portable GFM', () => {
+  const md = buildCanvasMarkdownExport({
+    schema_version: 2,
+    format: 'mdx',
+    title: 'Research',
+    source: [
+      '<Callout type="info" title="The problem in one sentence">',
+      'Details here.',
+      '</Callout>',
+      '',
+      'Tag <Badge>TRIP</Badge> and cite <Cite id="src_abc123"/> please.',
+      '',
+      '<Table columns={[\'Metric\', \'Value\']} rows={[[\'Loss\', \'0.1\']]} />',
+    ].join('\n'),
+    compiled_script: '',
+    citations: [
+      {
+        cite_id: 'src_abc123',
+        kind: 'document',
+        label: 'Smith et al., p. 4',
+        url: null,
+      },
+    ],
+  });
+  assert.doesNotMatch(md, /<Callout/);
+  assert.doesNotMatch(md, /<Badge/);
+  assert.doesNotMatch(md, /<Cite/);
+  assert.doesNotMatch(md, /<Table/);
+  assert.match(md, />\s*\*\*The problem in one sentence\*\*/);
+  assert.match(md, /`TRIP`/);
+  assert.match(md, /\*\*\[Smith et al\., p\. 4\]\*\*/);
+  assert.match(md, /\| Metric \| Value \|/);
+});
+
 test('openCanvasPrintDocument uses hidden sandboxed iframe, not window.open', async () => {
   const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
   const { window } = dom.window;

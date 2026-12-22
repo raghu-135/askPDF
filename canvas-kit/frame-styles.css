@@ -171,9 +171,44 @@ body {
   padding: 12px 16px;
   margin: 12px 0;
   border: 1px solid var(--askpdf-border);
+  background: var(--askpdf-surface);
+}
+.askpdf-callout-title {
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--askpdf-fg);
+}
+.askpdf-callout-body > :first-child {
+  margin-top: 0;
+}
+.askpdf-callout-body > :last-child {
+  margin-bottom: 0;
+}
+.askpdf-callout-info,
+.askpdf-callout-note {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+html[data-theme='dark'] .askpdf-callout-info,
+html[data-theme='dark'] .askpdf-callout-note {
+  background: #1e3a5f;
+  border-color: #334155;
 }
 .askpdf-callout-warning {
   background: #fff8e1;
+  border-color: #ffe08a;
+}
+html[data-theme='dark'] .askpdf-callout-warning {
+  background: #422006;
+  border-color: #854d0e;
+}
+.askpdf-callout-danger {
+  background: #fff5f5;
+  border-color: #ffc9c9;
+}
+.askpdf-callout-success {
+  background: #ebfbee;
+  border-color: #b2f2bb;
 }
 .askpdf-badge {
   display: inline-block;
@@ -203,6 +238,10 @@ body {
 .askpdf-table-wrap {
   margin: 12px 0;
 }
+.askpdf-table-wrap > table,
+.askpdf-table-wrap > .askpdf-table {
+  margin: 0;
+}
 .askpdf-table-search input {
   width: 100%;
   max-width: 280px;
@@ -212,15 +251,29 @@ body {
   border-radius: 6px;
   font: inherit;
 }
-.askpdf-table {
+.askpdf-table,
+table {
   border-collapse: collapse;
   width: 100%;
+  margin: 12px 0;
 }
 .askpdf-table th,
-.askpdf-table td {
-  border: 1px solid #ddd;
-  padding: 6px 8px;
+.askpdf-table td,
+table th,
+table td {
+  border: 1px solid var(--askpdf-border);
+  padding: 6px 10px;
   text-align: left;
+  vertical-align: top;
+}
+.askpdf-table th,
+table th {
+  background: var(--askpdf-surface);
+  font-weight: 600;
+}
+.askpdf-table td,
+table td {
+  background: var(--askpdf-bg);
 }
 .askpdf-table-sort {
   background: none;
@@ -334,12 +387,19 @@ body {
   color: #94a3b8;
   margin-top: 6px;
 }
-.askpdf-math {
-  margin: 8px 0;
-}
 .askpdf-math-display {
   display: block;
+  margin: 12px 0;
   text-align: center;
+  overflow-x: auto;
+}
+.askpdf-math-inline {
+  display: inline;
+  margin: 0;
+  vertical-align: baseline;
+}
+.askpdf-math-inline math {
+  display: inline;
 }
 .askpdf-mermaid {
   margin: 12px 0;

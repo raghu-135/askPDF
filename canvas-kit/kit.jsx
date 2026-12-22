@@ -1,6 +1,7 @@
 /** Fixed askPDF research canvas component kit (iframe + validation allowlist). */
 import React from 'react';
 import { resolveChartKeys } from './chart-keys.mjs';
+import { resolveKitTone } from './callout-tone.mjs';
 import katex from 'katex';
 
 const CITE_MESSAGE_TYPE = 'askpdf-canvas-cite';
@@ -80,17 +81,36 @@ export function Cite({ id, children }) {
   );
 }
 
-export function Callout({ tone = 'info', children }) {
+export function Callout({ tone, type, title, children }) {
+  const resolved = resolveKitTone({ tone, type, fallback: 'info' });
   return (
-    <aside className={`askpdf-callout askpdf-callout-${tone}`} data-tone={tone}>
-      {children}
+    <aside className={`askpdf-callout askpdf-callout-${resolved}`} data-tone={resolved}>
+      {title ? <div className="askpdf-callout-title">{title}</div> : null}
+      <div className="askpdf-callout-body">{children}</div>
     </aside>
   );
 }
 
-export function Badge({ tone = 'neutral', children }) {
+const BADGE_TONE_ALIASES = {
+  neutral: 'neutral',
+  info: 'neutral',
+  note: 'neutral',
+  success: 'success',
+  warning: 'warning',
+  warn: 'warning',
+  danger: 'danger',
+  error: 'danger',
+};
+
+function resolveBadgeTone({ tone, type }) {
+  const raw = String(tone ?? type ?? 'neutral').trim().toLowerCase();
+  return BADGE_TONE_ALIASES[raw] || 'neutral';
+}
+
+export function Badge({ tone, type, children }) {
+  const resolved = resolveBadgeTone({ tone, type });
   return (
-    <span className={`askpdf-badge askpdf-badge-${tone}`} data-tone={tone}>
+    <span className={`askpdf-badge askpdf-badge-${resolved}`} data-tone={resolved}>
       {children}
     </span>
   );
@@ -637,12 +657,9 @@ export function MathBlock({ children, display }) {
   } catch {
     html = text;
   }
-  return (
-    <div
-      className={display ? 'askpdf-math askpdf-math-display' : 'askpdf-math askpdf-math-inline'}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
+  const className = display ? 'askpdf-math askpdf-math-display' : 'askpdf-math askpdf-math-inline';
+  const Tag = display ? 'div' : 'span';
+  return <Tag className={className} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 export const ASKPDF_CANVAS_KIT = {
