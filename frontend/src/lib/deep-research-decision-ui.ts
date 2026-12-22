@@ -291,6 +291,29 @@ export function isNoiseCriticIssue(text: string): boolean {
   );
 }
 
+const CANVAS_PUBLISH_FAILURE_WARNING_CODES = new Set([
+  'research_canvas_unpublished',
+  'research_canvas_publish_failed',
+  'publish_canvas_ungrounded',
+]);
+
+export function resultReviewCanvasBlocksAcceptance(
+  pending: AgentRunPendingInterrupt | null | undefined,
+  options?: { hasPublishedCanvas?: boolean },
+): boolean {
+  if (options?.hasPublishedCanvas) return false;
+  const gaps = Array.isArray(pending?.gaps) ? pending!.gaps.map((gap) => String(gap)) : [];
+  if (gaps.some((gap) => gap.startsWith('research_canvas_unpublished'))) return true;
+  const warnings = Array.isArray(pending?.warnings) ? pending!.warnings : [];
+  return warnings.some((entry) => {
+    const code = String((entry as { code?: string }).code || '');
+    return CANVAS_PUBLISH_FAILURE_WARNING_CODES.has(code);
+  });
+}
+
+export const RESULT_REVIEW_MISSING_CANVAS_ACCEPT_REASON =
+  'Publish a research canvas on this task before finishing with this result.';
+
 export function countReviewIssues(
   pending: AgentRunPendingInterrupt | null | undefined,
   todoTitles?: Record<string, string>,

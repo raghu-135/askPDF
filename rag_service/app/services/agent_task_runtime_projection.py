@@ -30,11 +30,13 @@ from app.services.content_store import get_content_store, task_artifact_content_
 from app.time_utils import utc_now
 from runtime_protocol.contracts import RuntimeUsageSnapshot, TaskOrchestrationDelta
 from runtime_protocol.research_gaps import (
+    canvas_gap_blocks_result_acceptance,
     dedupe_critic_issues,
     filter_stale_index_readiness_gaps,
     gap_display_line,
     guidance_waives_web_benchmarks,
     limitation_topic_keys,
+    reconcile_research_canvas_delivery_gates,
 )
 from app.services.agent_task_presentation import merge_delivery_evidence_into_gap_context
 from app.runtime.budgets import configured_budget_value
@@ -338,10 +340,10 @@ def _result_review_body(
     dimensions = exhausted_dimensions(budget) if budget else []
     warning_count = len(warnings)
     gap_count = len([value for value in gaps if str(value).strip()])
-    if _canvas_gap_blocks_result_acceptance(gaps, warnings):
+    if canvas_gap_blocks_result_acceptance(gaps, warnings):
         return (
             "The research canvas was not published, so this run cannot be accepted as completed. "
-            "Finish with guidance to retry publication, or cancel the task."
+            "Continue with guidance to retry publication, or cancel the task."
         )
     if dimensions:
         names = ", ".join(_BUDGET_DIMENSION_LABELS.get(key, key.replace("_", " ")) for key in dimensions)
@@ -517,19 +519,6 @@ def _delivery_gap_context(
     return context
 
 
-def _canvas_gap_blocks_result_acceptance(
-    gaps: list[str],
-    warnings: list[Mapping[str, Any]],
-) -> bool:
-    for gap in gaps:
-        if str(gap).startswith("research_canvas_unpublished"):
-            return True
-    for entry in warnings:
-        if str(entry.get("code") or "") == "research_canvas_unpublished":
-            return True
-    return False
-
-
 def _enrich_result_gaps(
     budget: Mapping[str, Any],
     gaps: list[str],
@@ -559,6 +548,18 @@ def _enrich_result_gaps(
     if isinstance(plan_todos, list) and len(plan_todos) == 0 and str(task_result.get("framework") or "") == "hermes":
         merged.append("Hermes reported zero planned steps; the agent may have looped on tools without advancing the plan.")
     return list(dict.fromkeys(merged))
+
+
+def _reconcile_review_canvas_gates(
+    gaps: list[str],
+    warnings: list[dict[str, Any]],
+    delivery_context: Mapping[str, Any] | None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    return reconcile_research_canvas_delivery_gates(
+        gaps,
+        warnings,
+        delivery_context=delivery_context,
+    )
 
 
 def _product_cancellation_overrides_result(task: AgentTask, run: AgentRun) -> bool:
@@ -778,6 +779,7 @@ async def apply_neutral_task_completion(
                 provisional_text,
                 task_result,
             )
+            gaps, warnings = _reconcile_review_canvas_gates(gaps, warnings, delivery_context)
             warnings = _scrub_review_warnings(warnings, gaps)
             display_gaps = _merge_review_display_gaps(gaps, warnings)
             disposition = runtime_status
@@ -1335,6 +1337,7 @@ async def apply_runtime_task_delta(
                         provisional_text,
                         task_result,
                     )
+                    gaps, warnings = _reconcile_review_canvas_gates(gaps, warnings, delivery_context)
                     warnings = _scrub_review_warnings(warnings, gaps)
                     policy, max_rounds, review_round = _incomplete_disposition(run, task_result)
                     needs_review = bool(warnings or gaps or task_result.get("status") == "completed_with_warnings")

@@ -1,10 +1,12 @@
 from runtime_protocol.research_gaps import (
     augment_task_delivery_gaps,
     canvas_draft_grounded_in_manifest,
+    canvas_gap_blocks_result_acceptance,
     dedupe_critic_issues,
     filter_false_canvas_absence_limitations,
     filter_stale_index_readiness_gaps,
     gap_display_line,
+    reconcile_research_canvas_delivery_gates,
     strip_false_canvas_limitations_block,
     web_evidence_plan_gaps,
 )
@@ -57,6 +59,37 @@ def test_gap_display_line_prefers_message_on_structured_gap():
     assert gap_display_line({"code": "MISSING_SALES_FIGURES", "message": "Sales figures were not found."}) == (
         "Sales figures were not found."
     )
+
+
+def test_reconcile_strips_stale_canvas_gaps_when_published():
+    gaps = ["research_canvas_unpublished: Required research canvas was not published for this run."]
+    warnings = [{"code": "research_canvas_publish_failed", "message": "blocked"}]
+    cleaned_gaps, cleaned_warnings = reconcile_research_canvas_delivery_gates(
+        gaps,
+        warnings,
+        delivery_context={"task_canvas_published": True},
+    )
+    assert cleaned_gaps == []
+    assert cleaned_warnings == []
+
+
+def test_augment_task_delivery_gaps_does_not_readd_canvas_gap_when_published():
+    state = {
+        "workflow_id": "deep_research_agent",
+        "task_canvas_published": True,
+        "task_result_warnings": [{"code": "research_canvas_publish_failed"}],
+    }
+    gaps = augment_task_delivery_gaps(
+        state,
+        ["research_canvas_unpublished: Canvas publish was blocked or failed."],
+    )
+    assert not any("research_canvas_unpublished" in gap for gap in gaps)
+
+
+def test_canvas_gap_blocks_acceptance_respects_reconciliation():
+    gaps = ["research_canvas_unpublished: missing"]
+    assert canvas_gap_blocks_result_acceptance(gaps, [], canvas_published=True) is False
+    assert canvas_gap_blocks_result_acceptance(gaps, [], canvas_published=False) is True
 
 
 def test_augment_task_delivery_gaps_flags_canvas_and_document_read_failures():

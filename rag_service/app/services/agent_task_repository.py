@@ -2367,16 +2367,35 @@ async def respond_to_result_review(
                 ))
 
             if decision == "accept":
-                from app.services.agent_task_runtime_projection import (
-                    _canvas_gap_blocks_result_acceptance,
-                    _ensure_final_report_artifact,
+                from app.services.agent_task_research_canvases import list_research_canvas_refs_for_task_ids
+                from app.services.agent_task_runtime_projection import _ensure_final_report_artifact
+                from runtime_protocol.research_gaps import (
+                    canvas_gap_blocks_result_acceptance,
+                    reconcile_research_canvas_delivery_gates,
                 )
 
                 review_gaps = [str(value) for value in pending.get("gaps") or [] if str(value).strip()]
                 review_warnings = [
                     dict(value) for value in pending.get("warnings") or [] if isinstance(value, Mapping)
                 ]
-                if _canvas_gap_blocks_result_acceptance(review_gaps, review_warnings):
+                canvas_refs = await list_research_canvas_refs_for_task_ids(
+                    str(task.thread_id or ""),
+                    [task.id],
+                )
+                canvas_published = bool(canvas_refs.get(task.id))
+                review_gaps, review_warnings = reconcile_research_canvas_delivery_gates(
+                    review_gaps,
+                    review_warnings,
+                    canvas_published=canvas_published,
+                )
+                if canvas_published:
+                    pending["gaps"] = review_gaps
+                    pending["warnings"] = review_warnings
+                if canvas_gap_blocks_result_acceptance(
+                    review_gaps,
+                    review_warnings,
+                    canvas_published=canvas_published,
+                ):
                     raise AgentTaskConflict(
                         "result_review_canvas_required",
                         "A research canvas is required before this result can be accepted as completed.",

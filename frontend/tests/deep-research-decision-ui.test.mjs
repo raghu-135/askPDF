@@ -14,6 +14,8 @@ import {
   reviewLimitationItems,
   normalizeReviewGapText,
   resultReviewContinueLabel,
+  resultReviewCanvasBlocksAcceptance,
+  RESULT_REVIEW_MISSING_CANVAS_ACCEPT_REASON,
   normalizeInterruptNewlines,
   stripUnresolvedWorkSection,
 } from '../src/lib/deep-research-decision-ui.ts';
@@ -100,6 +102,16 @@ test('normalizeReviewGapText extracts structured gap messages', () => {
     message: 'Sales figures were not found in the document.',
   });
   assert.equal(text, 'Sales figures were not found in the document.');
+});
+
+test('resultReviewCanvasBlocksAcceptance respects published canvas override', () => {
+  const pending = {
+    gaps: ['research_canvas_unpublished: missing'],
+    warnings: [{ code: 'research_canvas_publish_failed' }],
+  };
+  assert.equal(resultReviewCanvasBlocksAcceptance(pending), true);
+  assert.equal(resultReviewCanvasBlocksAcceptance(pending, { hasPublishedCanvas: true }), false);
+  assert.match(RESULT_REVIEW_MISSING_CANVAS_ACCEPT_REASON, /research canvas/i);
 });
 
 test('resultReviewContinueLabel shortens when no limitations', () => {
