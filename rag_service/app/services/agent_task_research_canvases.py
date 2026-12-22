@@ -31,31 +31,59 @@ async def list_research_canvas_refs_for_task_ids(
     }
 
     async with async_session_maker() as session:
+        task_runs = list(
+            (
+                await session.execute(
+                    select(AgentRun.id, AgentRun.task_id, AgentRun.task_attempt).where(
+                        AgentRun.task_id.in_(ids),
+                        AgentRun.thread_id == thread_id,
+                    )
+                )
+            ).all()
+        )
+        run_to_task: dict[str, str] = {str(row.id): str(row.task_id) for row in task_runs}
+        run_ids_for_tasks = set(run_to_task)
+        attempts = {str(row.id): int(row.task_attempt or 0) for row in task_runs}
+
+        from sqlalchemy import or_
+
+        artifact_scope = AgentTaskArtifact.task_id.in_(ids)
+        if run_ids_for_tasks:
+            artifact_scope = or_(artifact_scope, AgentTaskArtifact.agent_run_id.in_(run_ids_for_tasks))
+
         artifacts = list(
             (
                 await session.execute(
                     select(AgentTaskArtifact)
                     .where(
-                        AgentTaskArtifact.task_id.in_(ids),
                         AgentTaskArtifact.kind == RESEARCH_CANVAS_ARTIFACT_KIND,
                         AgentTaskArtifact.validity == "valid",
                         AgentTaskArtifact.deleted_at.is_(None),
+                        AgentTaskArtifact.thread_id == thread_id,
+                        artifact_scope,
                     )
                     .order_by(AgentTaskArtifact.created_at.desc(), AgentTaskArtifact.id.desc())
                 )
             ).scalars().all()
         )
-        run_ids = {artifact.agent_run_id for artifact in artifacts if artifact.agent_run_id}
-        attempts: dict[str, int] = {}
-        if run_ids:
+        missing_run_ids = {
+            str(artifact.agent_run_id)
+            for artifact in artifacts
+            if artifact.agent_run_id and str(artifact.agent_run_id) not in attempts
+        }
+        if missing_run_ids:
             for run in (
-                await session.execute(select(AgentRun).where(AgentRun.id.in_(run_ids)))
+                await session.execute(select(AgentRun).where(AgentRun.id.in_(missing_run_ids)))
             ).scalars():
                 attempts[run.id] = int(run.task_attempt or 0)
+                if run.task_id:
+                    run_to_task[str(run.id)] = str(run.task_id)
 
     grouped: dict[str, list[dict[str, Any]]] = {task_id: [] for task_id in ids}
     for artifact in artifacts:
         task_id = str(artifact.task_id or "")
+        if task_id not in grouped and artifact.agent_run_id:
+            task_id = run_to_task.get(str(artifact.agent_run_id), "")
         if task_id not in grouped:
             continue
         summary = dict(artifact.summary_json or {})

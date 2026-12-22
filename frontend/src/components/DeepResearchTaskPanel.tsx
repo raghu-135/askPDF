@@ -100,6 +100,8 @@ import {
   countReviewIssues,
   effectiveObjectiveRequestsLiveWeb,
   resultReviewContinueLabel,
+  resultReviewCanvasBlocksAcceptance,
+  RESULT_REVIEW_MISSING_CANVAS_ACCEPT_REASON,
 } from '../lib/deep-research-decision-ui';
 import { citationSourcesFromTimelineItems } from '../lib/research-citation-display';
 import type { CitationDisplaySource } from '../lib/research-citation-display';
@@ -814,6 +816,16 @@ export default function DeepResearchTaskPanel({
     () => countReviewIssues(pendingInterrupt, reviewTodoTitles),
     [pendingInterrupt, reviewTodoTitles],
   );
+  const hasPublishedResearchCanvas = useMemo(() => {
+    const canvases = task?.research_canvases || [];
+    if (!canvases.length) return false;
+    if (!selectedRun?.id) return true;
+    return canvases.some((canvas) => canvas.run_id === selectedRun.id);
+  }, [task?.research_canvases, selectedRun?.id]);
+  const resultReviewCanvasBlocksAccept = useMemo(
+    () => resultReviewCanvasBlocksAcceptance(pendingInterrupt, { hasPublishedCanvas: hasPublishedResearchCanvas }),
+    [pendingInterrupt, hasPublishedResearchCanvas],
+  );
   const isTaskPauseInterrupt = pendingInterrupt?.type === 'task_pause' || pendingInterrupt?.node_id === 'task_pause_gate';
   const approvalTodoIds = Array.isArray(pendingInterrupt?.approval_scope?.todo_ids)
     ? pendingInterrupt.approval_scope.todo_ids.map(String)
@@ -1162,8 +1174,16 @@ export default function DeepResearchTaskPanel({
           <Button
             size="small"
             variant="contained"
-            disabled={Boolean(decisionSubmitting) || !resultReviewAvailability.enabled}
-            title={resultReviewAvailability.disabledReason}
+            disabled={
+              Boolean(decisionSubmitting)
+              || !resultReviewAvailability.enabled
+              || resultReviewCanvasBlocksAccept
+            }
+            title={
+              resultReviewCanvasBlocksAccept
+                ? RESULT_REVIEW_MISSING_CANVAS_ACCEPT_REASON
+                : resultReviewAvailability.disabledReason
+            }
             onClick={() => void respondToResultReview('accept')}
           >
             {reviewIssueCounts.limitationCount > 0
@@ -1172,7 +1192,7 @@ export default function DeepResearchTaskPanel({
           </Button>
           <Button
             size="small"
-            variant="outlined"
+            variant={resultReviewCanvasBlocksAccept ? 'contained' : 'outlined'}
             disabled={Boolean(decisionSubmitting) || !reviewGuidance.trim() || !resultReviewAvailability.enabled}
             title={resultReviewAvailability.disabledReason}
             onClick={() => void respondToResultReview('retry_with_input')}

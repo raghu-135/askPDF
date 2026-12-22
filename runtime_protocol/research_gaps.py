@@ -292,21 +292,91 @@ def deep_research_canvas_required(result: Mapping[str, Any]) -> bool:
     return definition_id.endswith("deep_research_agent") or definition_id == "deep_research_agent"
 
 
+_RESEARCH_CANVAS_UNPUBLISHED_GAP_PREFIX = "research_canvas_unpublished"
+_CANVAS_PUBLISH_FAILURE_WARNING_CODES = frozenset(
+    {"research_canvas_publish_failed", "publish_canvas_ungrounded", "research_canvas_unpublished"}
+)
+
+
+def research_canvas_published_for_delivery(state: Mapping[str, Any] | None) -> bool:
+    if not isinstance(state, Mapping):
+        return False
+    if state.get("task_canvas_published"):
+        return True
+    return canvas_publish_outcome(state) == "published"
+
+
+def is_research_canvas_unpublished_gap(gap: Any) -> bool:
+    text = gap_display_line(gap)
+    return text.startswith(_RESEARCH_CANVAS_UNPUBLISHED_GAP_PREFIX)
+
+
+def is_research_canvas_unpublished_warning(entry: Mapping[str, Any]) -> bool:
+    return str(entry.get("code") or "") in _CANVAS_PUBLISH_FAILURE_WARNING_CODES
+
+
+def reconcile_research_canvas_delivery_gates(
+    gaps: Iterable[Any],
+    warnings: Iterable[Any],
+    *,
+    delivery_context: Mapping[str, Any] | None = None,
+    canvas_published: bool | None = None,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Drop stale canvas-unpublished gaps/warnings when a research canvas is published."""
+
+    published = research_canvas_published_for_delivery(delivery_context)
+    if canvas_published is True:
+        published = True
+    gap_lines = list(dict.fromkeys(gap_display_line(value) for value in gaps if gap_display_line(value)))
+    warning_items = [dict(value) for value in warnings if isinstance(value, Mapping)]
+    if not published:
+        return gap_lines, warning_items
+    scrubbed_gaps = [gap for gap in gap_lines if not is_research_canvas_unpublished_gap(gap)]
+    scrubbed_warnings = [
+        entry for entry in warning_items if not is_research_canvas_unpublished_warning(entry)
+    ]
+    return scrubbed_gaps, scrubbed_warnings
+
+
+def canvas_gap_blocks_result_acceptance(
+    gaps: Iterable[Any],
+    warnings: Iterable[Any],
+    *,
+    delivery_context: Mapping[str, Any] | None = None,
+    canvas_published: bool | None = None,
+) -> bool:
+    reconciled_gaps, reconciled_warnings = reconcile_research_canvas_delivery_gates(
+        gaps,
+        warnings,
+        delivery_context=delivery_context,
+        canvas_published=canvas_published,
+    )
+    if any(is_research_canvas_unpublished_gap(gap) for gap in reconciled_gaps):
+        return True
+    return any(is_research_canvas_unpublished_warning(entry) for entry in reconciled_warnings)
+
+
 def augment_task_delivery_gaps(
     result: Mapping[str, Any],
     gaps: list[str],
 ) -> list[str]:
     """Add explicit delivery gaps when canvas or document evidence did not land."""
-    merged = list(dict.fromkeys(str(value).strip() for value in gaps if str(value).strip()))
+    result_warnings = result.get("task_result_warnings") or result.get("warnings") or []
+    merged, _ = reconcile_research_canvas_delivery_gates(
+        gaps,
+        result_warnings,
+        delivery_context=result,
+    )
+    merged = list(dict.fromkeys(str(value).strip() for value in merged if str(value).strip()))
+    canvas_published = research_canvas_published_for_delivery(result)
     objective = str(result.get("objective") or result.get("question") or "")
     canvas_required = (
         bool(result.get("task_canvas_publish_required"))
         or objective_requests_canvas_artifact(objective)
         or deep_research_canvas_required(result)
     )
-    if canvas_required and not result.get("task_canvas_published"):
-        if canvas_publish_outcome(result) != "published":
-            merged.append("research_canvas_unpublished: Required research canvas was not published for this run.")
+    if canvas_required and not canvas_published:
+        merged.append("research_canvas_unpublished: Required research canvas was not published for this run.")
     manifest = result.get("task_evidence_manifest")
     has_doc_manifest = manifest_has_document_evidence(manifest)
     final_text = str(result.get("final_answer") or result.get("answer") or "")
@@ -314,15 +384,19 @@ def augment_task_delivery_gaps(
         merged.append("document_read_failed: Page text from the attached PDF was not retrieved before synthesis.")
     if not has_doc_manifest and _subagent_document_read_failures(result):
         merged.append("document_read_failed: A document retrieval worker timed out or failed before evidence was available.")
-    warnings = result.get("task_result_warnings") or result.get("warnings") or []
-    for warning in warnings:
+    if not canvas_published:
+        for warning in result_warnings:
+            if not isinstance(warning, Mapping):
+                continue
+            code = str(warning.get("code") or "")
+            if code in {"research_canvas_publish_failed", "publish_canvas_ungrounded"}:
+                merged.append("research_canvas_unpublished: Canvas publish was blocked or failed.")
+    for warning in result_warnings:
         if not isinstance(warning, Mapping):
             continue
-        code = str(warning.get("code") or "")
-        if code in {"research_canvas_publish_failed", "publish_canvas_ungrounded"}:
-            merged.append("research_canvas_unpublished: Canvas publish was blocked or failed.")
-        if code == "grounding_requirement_unsatisfied":
+        if str(warning.get("code") or "") == "grounding_requirement_unsatisfied":
             merged.append("document_read_failed: Required document evidence was not established for this result.")
+    merged, _ = reconcile_research_canvas_delivery_gates(merged, result_warnings, delivery_context=result)
     return list(dict.fromkeys(merged))
 
 

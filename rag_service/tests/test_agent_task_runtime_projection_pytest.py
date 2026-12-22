@@ -1012,6 +1012,16 @@ def test_enrich_result_gaps_labels_todo_ids():
     assert gaps[0] == "Gather live web evidence (todo-1)"
 
 
+def test_result_review_body_canvas_missing_mentions_continue_with_guidance():
+    body = _result_review_body(
+        {},
+        [],
+        ["research_canvas_unpublished: Required research canvas was not published for this run."],
+    )
+    assert "Continue with guidance" in body
+    assert "Finish with guidance" not in body
+
+
 def test_result_review_body_mentions_budget_and_issues():
     budget = initial_budget_state({"max_model_calls": 3, "max_model_tokens": 1000, "max_tool_calls": 10, "max_active_runtime_ms": 60000})
     budget["tranche_usage"]["model_calls"] = 3

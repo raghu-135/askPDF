@@ -39,7 +39,11 @@ async def test_merge_delivery_evidence_uses_mcp_tool_audit_for_document_manifest
         run_events=[run_event],
     )
 
-    gaps = augment_task_delivery_gaps(context, [])
+    gaps = augment_task_delivery_gaps(
+        context,
+        ["research_canvas_unpublished: Required research canvas was not published for this run."],
+    )
     joined = "\n".join(gaps)
     assert "document_read_failed" not in joined
+    assert "research_canvas_unpublished" not in joined
     assert context.get("task_canvas_published") is True
