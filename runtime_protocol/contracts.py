@@ -444,6 +444,7 @@ class RuntimeCapabilityDisabledReason(str, Enum):
     TASK_NOT_PAUSEABLE = "task_not_pauseable"
     TASK_NOT_RESUMABLE = "task_not_resumable"
     TASK_NOT_RETRYABLE = "task_not_retryable"
+    TASK_NOT_COMPLETED = "task_not_completed"
     TASK_TERMINAL = "task_terminal"
     RUNTIME_BINDING_UNAVAILABLE = "runtime_binding_unavailable"
     RUN_NOT_CHECKPOINT_BOUNDARY = "run_not_checkpoint_boundary"

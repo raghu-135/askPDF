@@ -196,9 +196,21 @@ async def test_submit_task_turn_rejects_running_task(test_session_maker, sample_
 
 @pytest.mark.asyncio
 async def test_submit_task_turn_rejects_cancelled_task(test_session_maker, sample_thread):
-    task = await _completed_task(test_session_maker, sample_thread, key="turn-task-cancelled")
-    await repository.complete_task(task.id, status=AgentTaskStatus.CANCELLED.value, reason="cancelled_by_user")
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id=None,
+        workflow_id="deep_research_agent",
+        objective="Cancelled task",
+        idempotency_key="turn-task-cancelled",
+        config=_config(),
+    )
+    task, _, _ = await repository.apply_command(
+        task.id, action="cancel", idempotency_key="cancel", expected_version=task.version,
+    )
     task = await repository.get_task(task.id)
+    assert task.status == AgentTaskStatus.CANCELLED.value
     with pytest.raises(AgentTaskConflict) as exc:
         await repository.submit_task_turn(
             task.id,
