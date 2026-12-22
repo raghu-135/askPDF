@@ -153,7 +153,7 @@ def test_application_migrations_upgrade_without_resetting_data(test_database_url
 
     asyncio.run(verify_migrated_permissions())
     current = _alembic(test_database_url, "current")
-    assert "c7f2a9d4e1b8" in current.stdout
+    assert "a1d3e8f6b2c4" in current.stdout
 
     async def verify_existing_data() -> tuple[int, int, int, int, dict]:
         engine = create_async_engine(test_database_url, poolclass=NullPool)

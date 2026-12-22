@@ -92,6 +92,7 @@ TASK_ONLY_OPERATIONS = frozenset({
     RuntimeOperationId.TASK_RESULT_REVIEW_RESPOND,
     RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND,
     RuntimeOperationId.TASK_COURSE_CORRECTION_SUBMIT,
+    RuntimeOperationId.TASK_TURN_SUBMIT,
 })
 
 def deployment_id(adapter: Any) -> str:
@@ -571,6 +572,30 @@ async def resolve_run_capability_resolution(
                 if task_status in TERMINAL_TASK_STATES else RuntimeCapabilityDisabledReason.TASK_NOT_PAUSEABLE,
             )
         operations[RuntimeOperationId.TASK_COURSE_CORRECTION_SUBMIT] = course_correction
+    task_turn = operations.get(RuntimeOperationId.TASK_TURN_SUBMIT)
+    if task_turn is not None:
+        from app.services.agent_task_contract import validate_task_contract
+
+        if (
+            task is not None
+            and task_status == AgentTaskStatus.COMPLETED.value
+            and validate_task_contract(task) is None
+        ):
+            task_turn = replace(
+                task_turn,
+                enabled=True,
+                disabled_reason=None,
+            )
+        else:
+            disabled = (
+                RuntimeCapabilityDisabledReason.RUNTIME_CONFIGURATION_INVALID
+                if task is not None and validate_task_contract(task) is not None
+                else RuntimeCapabilityDisabledReason.TASK_NOT_COMPLETED
+                if task_status != AgentTaskStatus.COMPLETED.value
+                else RuntimeCapabilityDisabledReason.RUNTIME_CAPABILITY_UNSUPPORTED
+            )
+            task_turn = _disabled(task_turn, disabled)
+        operations[RuntimeOperationId.TASK_TURN_SUBMIT] = task_turn
     run_metadata = getattr(run, "run_metadata_json", None)
     cancellation_pending = (
         status not in TERMINAL_RUN_STATES
@@ -710,7 +735,10 @@ async def require_capability(
             builder_id=definition.builder_id,
             explanation="The runtime does not provide this operation",
         )
-    if run is None and operation_id in TASK_ONLY_OPERATIONS - {RuntimeOperationId.TASK_START}:
+    if run is None and operation_id in TASK_ONLY_OPERATIONS - {
+        RuntimeOperationId.TASK_START,
+        RuntimeOperationId.TASK_TURN_SUBMIT,
+    }:
         raise RuntimeError.capability_unavailable(
             operation_id=operation_id.value,
             framework=definition.framework,

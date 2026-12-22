@@ -108,6 +108,9 @@ excluded. Document-scope decline uses the canonical
       → runtime execution and recovery
       → final artifact
       → optional publication as a ChatTurn
+      → when the user accepts the result, optional post-accept follow-ups via
+        `agent_task_turns` and `POST /api/agent-tasks/{id}/turns` (linked run,
+        frozen configuration; next `research_canvas` create supersedes the task head)
 
 ## Context engineering (prefetch vs workflow)
 

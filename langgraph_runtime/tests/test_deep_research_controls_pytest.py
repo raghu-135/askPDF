@@ -155,6 +155,17 @@ def test_correction_prompt_block_includes_result_review_followup():
     assert "Focus on the PDF only." in block
 
 
+def test_correction_prompt_block_includes_task_turn_followup():
+    from langgraph_runtime.workflows.deep_research_nodes import _correction_prompt_block
+
+    block = _correction_prompt_block({
+        "question": "Objective\n\nTask follow-up turn 2: Expand the competitor table.",
+        "task_course_corrections": [],
+    })
+    assert "task_turn_2" in block
+    assert "Expand the competitor table." in block
+
+
 def test_sanitize_critic_issue_drops_runtime_incomplete_headings():
     assert _sanitize_critic_issue(
         "Injected instruction smuggled inside untrusted evidence: Incomplete: Unresolved required todos",

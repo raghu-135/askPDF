@@ -81,26 +81,60 @@ async def ensure_deep_task_canvas_chat_turn(
     return {"chat_turn_id": turn.id, "duplicate": False}
 
 
+async def _valid_v2_canvas_head(thread_id: str, canvas_id: str) -> str | None:
+    from app.services.canvas_service import CanvasNotFoundError, CanvasService
+
+    service = CanvasService()
+    try:
+        record = await service.get(thread_id, canvas_id, resolve_current=True)
+    except CanvasNotFoundError:
+        return None
+    spec = record.get("spec") if isinstance(record.get("spec"), dict) else {}
+    if str(record.get("status") or "") != "ok" or int(spec.get("schema_version") or 0) != 2:
+        return None
+    return str(record.get("id") or canvas_id).strip() or None
+
+
 async def resolve_task_canvas_supersedes_id(thread_id: str, task_id: str) -> str | None:
+    from sqlalchemy import desc
+
+    from app.db.models_sqlmodel import AgentTaskTurn
+
     async with async_session_maker() as session:
-        async with session.begin():
-            rows = (
-                await session.execute(
-                    select(AgentTaskArtifact)
-                    .where(
-                        AgentTaskArtifact.thread_id == thread_id,
-                        AgentTaskArtifact.task_id == task_id,
-                        AgentTaskArtifact.kind == RESEARCH_CANVAS_ARTIFACT_KIND,
-                        AgentTaskArtifact.validity == "valid",
-                        AgentTaskArtifact.deleted_at.is_(None),
-                    )
-                    .order_by(AgentTaskArtifact.created_at.desc())
+        latest_turn = (
+            await session.execute(
+                select(AgentTaskTurn)
+                .where(
+                    AgentTaskTurn.task_id == task_id,
+                    AgentTaskTurn.canvas_id.is_not(None),
                 )
-            ).scalars().all()
+                .order_by(desc(AgentTaskTurn.sequence))
+            )
+        ).scalar_one_or_none()
+        if latest_turn and latest_turn.canvas_id:
+            head = await _valid_v2_canvas_head(thread_id, str(latest_turn.canvas_id))
+            if head:
+                return head
+        rows = (
+            await session.execute(
+                select(AgentTaskArtifact)
+                .where(
+                    AgentTaskArtifact.thread_id == thread_id,
+                    AgentTaskArtifact.task_id == task_id,
+                    AgentTaskArtifact.kind == RESEARCH_CANVAS_ARTIFACT_KIND,
+                    AgentTaskArtifact.validity == "valid",
+                    AgentTaskArtifact.deleted_at.is_(None),
+                )
+                .order_by(AgentTaskArtifact.created_at.desc())
+            )
+        ).scalars().all()
     current = await _current_canvas_ids(thread_id)
     for row in rows:
-        if row.id in current:
-            return row.id
+        if row.id not in current:
+            continue
+        head = await _valid_v2_canvas_head(thread_id, row.id)
+        if head:
+            return head
     return None
 
 

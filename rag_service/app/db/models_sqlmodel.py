@@ -755,6 +755,43 @@ class AgentTaskArtifact(SQLModel, table=True):
     )
 
 
+class AgentTaskTurn(SQLModel, table=True):
+    __tablename__ = "agent_task_turns"
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    task_id: str = Field(sa_column=Column(String, ForeignKey("agent_tasks.id", ondelete="CASCADE"), index=True))
+    thread_id: str = Field(index=True)
+    sequence: int
+    instruction: str = Field(sa_column=Column(Text, nullable=False))
+    canvas_id: Optional[str] = None
+    section_title: Optional[str] = Field(default=None, max_length=200)
+    excerpt: Optional[str] = Field(default=None, max_length=400)
+    source_run_id: Optional[str] = None
+    linked_run_id: Optional[str] = None
+    idempotency_key: str
+    status: str = Field(default="queued", index=True)
+    created_at: datetime = Field(default_factory=utc_now, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()))
+    updated_at: datetime = Field(default_factory=utc_now, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()))
+
+    __table_args__ = (
+        CheckConstraint("sequence >= 1", name="ck_agent_task_turns_sequence"),
+        CheckConstraint(
+            "length(btrim(instruction)) > 0 and length(instruction) <= 20000",
+            name="ck_agent_task_turns_instruction",
+        ),
+        CheckConstraint(
+            "status in ('queued','running','completed','failed','cancelled')",
+            name="ck_agent_task_turns_status",
+        ),
+        CheckConstraint(
+            "length(btrim(idempotency_key)) > 0 and length(idempotency_key) <= 200",
+            name="ck_agent_task_turns_idempotency",
+        ),
+        UniqueConstraint("task_id", "idempotency_key", name="uq_agent_task_turn_task_idempotency"),
+        UniqueConstraint("task_id", "sequence", name="uq_agent_task_turn_sequence"),
+    )
+
+
 class AgentTaskEvent(SQLModel, table=True):
     __tablename__ = "agent_task_events"
 

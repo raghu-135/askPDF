@@ -24,6 +24,7 @@ from app.db.models_sqlmodel import (
     AgentTaskRuntimeDelta,
     AgentTaskSubagentRun,
     AgentTaskTodo,
+    AgentTaskTurn,
 )
 from app.models.deep_research import AgentTaskStatus, DeepResearchPlanProposal
 from app.time_utils import parse_datetime_utc, utc_now
@@ -37,6 +38,7 @@ from runtime_protocol.contracts import TERMINAL_RUNTIME_EVENT_KINDS
 from runtime_protocol.events import create_runtime_event, normalize_product_event_kind
 from app.runtime.behavior import continuation_is_linked, supports_course_correction
 from app.runtime.termination import cancellation_reason, confirmed_cancellation_details
+from app.services.agent_task_research_canvases import list_research_canvas_refs_for_task_ids
 from app.services.agent_task_budgets import (
     exhausted_dimensions,
     initial_budget_state,
@@ -983,6 +985,7 @@ async def apply_command(
                 task.lease_expires_at = None
                 task.expires_at = now + timedelta(days=7)
             if target == AgentTaskStatus.CANCELLED.value:
+                await _set_open_turn_status(session, task.id, status="cancelled")
                 task.completed_at = now
                 task.terminal_reason = "cancelled_by_user"
                 task.lease_owner = None
@@ -1805,6 +1808,8 @@ async def complete_task(task_id: str, *, status: str, reason: Optional[str] = No
             task = (await session.execute(select(AgentTask).where(AgentTask.id == task_id).with_for_update())).scalar_one()
             if task.status in TERMINAL_TASK_STATUSES:
                 return task
+            if status == AgentTaskStatus.CANCELLED.value:
+                await _set_open_turn_status(session, task_id, status="cancelled")
             task.status = status
             task.current_phase = status
             task.terminal_reason = reason
@@ -3201,6 +3206,316 @@ async def queue_linked_course_correction(task_id: str, *, run_id: str) -> AgentT
             })
         await session.refresh(task)
         return task
+
+
+OPEN_TURN_STATUSES = frozenset({"queued", "running"})
+
+
+def turn_to_payload(turn: AgentTaskTurn) -> dict[str, Any]:
+    return {
+        "id": turn.id,
+        "task_id": turn.task_id,
+        "sequence": turn.sequence,
+        "instruction": turn.instruction,
+        "canvas_id": turn.canvas_id,
+        "section_title": turn.section_title,
+        "excerpt": turn.excerpt,
+        "source_run_id": turn.source_run_id,
+        "linked_run_id": turn.linked_run_id,
+        "status": turn.status,
+        "created_at": turn.created_at.isoformat(),
+    }
+
+
+async def list_task_turns(task_id: str) -> list[AgentTaskTurn]:
+    async with async_session_maker() as session:
+        result = await session.execute(
+            select(AgentTaskTurn)
+            .where(AgentTaskTurn.task_id == task_id)
+            .order_by(AgentTaskTurn.sequence.asc(), AgentTaskTurn.created_at.asc())
+        )
+        return list(result.scalars().all())
+
+
+async def get_active_turn_for_run(task_id: str, run_id: str) -> AgentTaskTurn | None:
+    async with async_session_maker() as session:
+        turn = (await session.execute(
+            select(AgentTaskTurn).where(
+                AgentTaskTurn.task_id == task_id,
+                AgentTaskTurn.linked_run_id == run_id,
+            ).order_by(AgentTaskTurn.sequence.desc())
+        )).scalar_one_or_none()
+        if turn is not None:
+            return turn
+        return (await session.execute(
+            select(AgentTaskTurn).where(
+                AgentTaskTurn.task_id == task_id,
+                AgentTaskTurn.status.in_(tuple(OPEN_TURN_STATUSES)),
+            ).order_by(AgentTaskTurn.sequence.desc())
+        )).scalar_one_or_none()
+
+
+async def resolve_task_source_run_id(task_id: str) -> str | None:
+    task = await get_task(task_id)
+    if task is None:
+        return None
+    if task.primary_run_id:
+        return task.primary_run_id
+    runs = await list_task_runs(task_id)
+    completed = [row for row in runs if row.status == AgentRunStatus.COMPLETED.value]
+    return completed[-1].id if completed else None
+
+
+async def pending_task_turn_metadata(task_id: str) -> dict[str, Any] | None:
+    async with async_session_maker() as session:
+        turn = (await session.execute(
+            select(AgentTaskTurn).where(
+                AgentTaskTurn.task_id == task_id,
+                AgentTaskTurn.status.in_(tuple(OPEN_TURN_STATUSES)),
+            ).order_by(AgentTaskTurn.sequence.desc())
+        )).scalar_one_or_none()
+    if turn is None:
+        return None
+    return {
+        "task_turn_id": turn.id,
+        "task_turn_sequence": turn.sequence,
+        "task_turn_idempotency_key": turn.idempotency_key,
+        "task_turn_source_run_id": turn.source_run_id,
+    }
+
+
+async def _set_open_turn_status(session, task_id: str, *, status: str, linked_run_id: str | None = None) -> None:
+    query = select(AgentTaskTurn).where(
+        AgentTaskTurn.task_id == task_id,
+        AgentTaskTurn.status.in_(tuple(OPEN_TURN_STATUSES)),
+    )
+    if linked_run_id:
+        query = query.where(AgentTaskTurn.linked_run_id == linked_run_id)
+    turns = list((await session.execute(query.with_for_update())).scalars().all())
+    now = utc_now()
+    for turn in turns:
+        turn.status = status
+        turn.updated_at = now
+
+
+async def sync_turn_outcome_for_run(
+    task_id: str,
+    agent_run_id: str,
+    *,
+    outcome: str,
+) -> None:
+    if outcome not in {"completed", "failed", "cancelled"}:
+        return
+    async with async_session_maker() as session:
+        async with session.begin():
+            await _set_open_turn_status(session, task_id, status=outcome, linked_run_id=agent_run_id)
+
+
+async def attach_turn_linked_run(turn_id: str, linked_run_id: str) -> AgentTaskTurn:
+    async with async_session_maker() as session:
+        async with session.begin():
+            turn = (await session.execute(
+                select(AgentTaskTurn).where(AgentTaskTurn.id == turn_id).with_for_update()
+            )).scalar_one_or_none()
+            if turn is None:
+                raise AgentTaskConflict("task_turn_missing", "Task turn not found")
+            now = utc_now()
+            turn.linked_run_id = linked_run_id
+            turn.status = "running"
+            turn.updated_at = now
+        await session.refresh(turn)
+        return turn
+
+
+async def _resolve_turn_canvas_lineage_head(
+    thread_id: str,
+    canvas_id: str,
+) -> tuple[str, dict[str, Any]]:
+    from app.services.canvas_service import CanvasNotFoundError, CanvasService
+
+    service = CanvasService()
+    try:
+        record = await service.get(thread_id, canvas_id, resolve_current=True)
+    except CanvasNotFoundError as exc:
+        raise AgentTaskConflict("not_found", "Canvas not found") from exc
+    status = str(record.get("status") or "")
+    spec = record.get("spec") if isinstance(record.get("spec"), dict) else {}
+    if status != "ok" or int(spec.get("schema_version") or 0) != 2:
+        raise AgentTaskConflict("task_turn_canvas_invalid", "Canvas is unsupported or invalid")
+    head_id = str(record.get("id") or canvas_id).strip()
+    return head_id, record
+
+
+async def submit_task_turn(
+    task_id: str,
+    *,
+    thread_id: str,
+    expected_version: int,
+    instruction: str,
+    canvas_id: str | None,
+    section_title: str | None,
+    excerpt: str | None,
+    idempotency_key: str,
+) -> tuple[AgentTask, AgentTaskTurn, bool]:
+    normalized_instruction = " ".join(instruction.split()).strip()
+    if not normalized_instruction:
+        raise AgentTaskConflict("task_turn_instruction_required", "instruction is required")
+    if bool(section_title or excerpt) and not canvas_id:
+        raise AgentTaskConflict("task_turn_canvas_required", "canvas_id is required when section or excerpt is provided")
+
+    async with async_session_maker() as session:
+        async with session.begin():
+            task = (await session.execute(
+                select(AgentTask).where(AgentTask.id == task_id, AgentTask.thread_id == thread_id).with_for_update()
+            )).scalar_one_or_none()
+            if task is None:
+                raise AgentTaskConflict("task_missing", "Agent task not found")
+
+            existing = (await session.execute(
+                select(AgentTaskTurn).where(
+                    AgentTaskTurn.task_id == task_id,
+                    AgentTaskTurn.idempotency_key == idempotency_key,
+                )
+            )).scalar_one_or_none()
+            if existing is not None:
+                await session.refresh(task)
+                await session.refresh(existing)
+                return task, existing, True
+
+            if task.version != expected_version:
+                raise AgentTaskConflict("task_version_conflict", "Task version is stale", current_version=task.version)
+
+            status = task.status
+            if status == AgentTaskStatus.AWAITING_APPROVAL.value:
+                raise AgentTaskConflict("task_turn_review_pending", "Result review is pending", current_version=task.version)
+            if status in {
+                AgentTaskStatus.QUEUED.value,
+                AgentTaskStatus.RUNNING.value,
+                AgentTaskStatus.PAUSING.value,
+                AgentTaskStatus.PAUSED.value,
+                AgentTaskStatus.CANCELLING.value,
+            }:
+                raise AgentTaskConflict("task_turn_not_completed", "Task is still active", current_version=task.version)
+            if status in {
+                AgentTaskStatus.CANCELLED.value,
+                AgentTaskStatus.FAILED.value,
+                AgentTaskStatus.EXPIRED.value,
+                AgentTaskStatus.RECOVERY_REQUIRED.value,
+                AgentTaskStatus.CREATED.value,
+            }:
+                raise AgentTaskConflict(
+                    "task_turn_terminal_or_unstarted",
+                    "Task cannot accept a follow-up turn",
+                    current_version=task.version,
+                )
+            if status != AgentTaskStatus.COMPLETED.value:
+                raise AgentTaskConflict("task_turn_not_completed", "Task is not completed", current_version=task.version)
+
+            stored_canvas_id = None
+            if canvas_id:
+                head_id, record = await _resolve_turn_canvas_lineage_head(thread_id, canvas_id)
+                artifact = (await session.execute(
+                    select(AgentTaskArtifact).where(AgentTaskArtifact.id == head_id)
+                )).scalar_one_or_none()
+                artifact_task_id = str(getattr(artifact, "task_id", "") or "").strip() if artifact is not None else ""
+                if artifact_task_id and artifact_task_id != task_id:
+                    raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas belongs to another task", current_version=task.version)
+                if not artifact_task_id:
+                    from app.db.repositories.canvas_repo_sqlmodel import CanvasRepository
+
+                    current_ids = {
+                        item.id for item in await CanvasRepository().list_for_thread(thread_id, current_only=True)
+                    }
+                    if head_id not in current_ids:
+                        raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas is not current on this thread", current_version=task.version)
+                    canvas_refs = await list_research_canvas_refs_for_task_ids(thread_id, [task_id])
+                    known_ids = {str(item["id"]) for item in canvas_refs.get(task_id, [])}
+                    if head_id not in known_ids and str(record.get("requested_id") or canvas_id) not in known_ids:
+                        raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas is not linked to this task", current_version=task.version)
+                stored_canvas_id = head_id
+
+            source_run_id = task.primary_run_id
+            if not source_run_id:
+                last_completed = (await session.execute(
+                    select(AgentRun.id)
+                    .where(AgentRun.task_id == task_id, AgentRun.status == AgentRunStatus.COMPLETED.value)
+                    .order_by(AgentRun.task_attempt.desc(), AgentRun.started_at.desc())
+                )).scalar_one_or_none()
+                source_run_id = last_completed
+
+            max_sequence = int((await session.execute(
+                select(func.coalesce(func.max(AgentTaskTurn.sequence), 0)).where(AgentTaskTurn.task_id == task_id)
+            )).scalar_one())
+
+            now = utc_now()
+            turn = AgentTaskTurn(
+                task_id=task_id,
+                thread_id=thread_id,
+                sequence=max_sequence + 1,
+                instruction=normalized_instruction,
+                canvas_id=stored_canvas_id,
+                section_title=section_title,
+                excerpt=excerpt,
+                source_run_id=source_run_id,
+                idempotency_key=idempotency_key,
+                status="queued",
+                created_at=now,
+                updated_at=now,
+            )
+            session.add(turn)
+            await session.flush()
+
+            todos = list((await session.execute(
+                select(AgentTaskTodo).where(
+                    AgentTaskTodo.task_id == task.id,
+                    AgentTaskTodo.status.in_(["failed", "blocked", "cancelled"]),
+                ).with_for_update()
+            )).scalars().all())
+            for todo in todos:
+                todo.status = "pending"
+                todo.attempt = 0
+                todo.current_subagent_run_id = None
+                todo.terminal_reason = None
+                todo.progress = 0
+                todo.result_summary = None
+                replace_jsonb_field(todo, "artifact_ids_json", [])
+                replace_jsonb_field(todo, "evidence_ids_json", [])
+                todo.version += 1
+                todo.updated_at = now
+
+            completed = sum(1 for item in (await session.execute(
+                select(AgentTaskTodo).where(AgentTaskTodo.task_id == task.id)
+            )).scalars().all() if item.status == "completed")
+            task.completed_todos = completed
+            task.progress = int((completed * 100) / max(1, task.total_todos or 1))
+
+            budget = normalize_budget_state(task.budgets_json, (task.config_json or {}).get("limits") or {})
+            replace_jsonb_field(task, "budgets_json", reset_tranche(budget))
+
+            task.status = AgentTaskStatus.QUEUED.value
+            task.current_phase = "task_turn_queued"
+            task.active_run_id = None
+            task.terminal_reason = None
+            task.queued_at = now
+            task.completed_at = None
+            task.expires_at = now + timedelta(hours=24)
+            task.lease_owner = None
+            task.lease_expires_at = None
+            task.version += 1
+
+            await _append_event(
+                session,
+                task,
+                "task.turn_queued",
+                payload={
+                    "turn_id": turn.id,
+                    "sequence": turn.sequence,
+                    "version": task.version,
+                },
+            )
+        await session.refresh(task)
+        await session.refresh(turn)
+        return task, turn, False
 
 
 async def expire_stale_tasks(*, limit: int = 100) -> int:

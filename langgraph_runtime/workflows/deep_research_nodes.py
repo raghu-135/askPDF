@@ -137,6 +137,21 @@ def _result_review_followup_from_question(question: str) -> str:
     return question.split(marker, 1)[1].strip()
 
 
+def _task_turn_followup_from_question(question: str) -> tuple[int | None, str]:
+    marker = "Task follow-up turn"
+    if marker not in question:
+        return None, ""
+    tail = question.split(marker, 1)[1].strip()
+    sequence: int | None = None
+    instruction = tail
+    if ":" in tail:
+        head, instruction = tail.split(":", 1)
+        digits = "".join(ch for ch in head if ch.isdigit())
+        if digits:
+            sequence = int(digits)
+    return sequence, instruction.strip()
+
+
 def _correction_prompt_block(state: Mapping[str, Any]) -> str:
     values = [
         {
@@ -145,9 +160,15 @@ def _correction_prompt_block(state: Mapping[str, Any]) -> str:
         }
         for value in _active_corrections(state)
     ]
-    followup = _result_review_followup_from_question(str(state.get("question") or ""))
+    question = str(state.get("question") or "")
+    followup = _result_review_followup_from_question(question)
     if followup and not any(str(value.get("instruction") or "").strip() == followup for value in values):
         values.append({"correction_id": "result_review_followup", "instruction": followup})
+    turn_sequence, turn_instruction = _task_turn_followup_from_question(question)
+    if turn_instruction:
+        correction_id = f"task_turn_{turn_sequence}" if turn_sequence is not None else "task_turn"
+        if not any(str(value.get("correction_id") or "") == correction_id for value in values):
+            values.append({"correction_id": correction_id, "instruction": turn_instruction})
     return json.dumps(values, ensure_ascii=True)[:12000]
 
 

@@ -32,7 +32,10 @@ Identical retries replay the original result. A reused operation ID with
 different input is rejected.
 
 Product task commands use the task.start, task.pause, task.resume, task.cancel,
-and task.retry namespace. Runtime continuation operations use the run namespace.
+and task.retry namespace. Completed-task post-accept follow-ups use
+`task.turn.submit` (HTTP `POST /api/agent-tasks/{id}/turns`). Result-review
+`retry_with_input` stays on `task.result_review.respond`. Runtime continuation
+operations use the run namespace.
 
 ## Cleanup
 

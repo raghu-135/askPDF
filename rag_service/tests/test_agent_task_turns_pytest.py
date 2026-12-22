@@ -1,0 +1,314 @@
+from __future__ import annotations
+
+import uuid
+from unittest.mock import AsyncMock
+
+import pytest
+
+from app.db.enums import AgentRunStatus
+from app.db.models_sqlmodel import AgentRun, AgentWorkflow
+from app.models.deep_research import AgentTaskStatus
+from app.product_orchestration.builtin_workflows import load_builtin_workflows
+from app.services import agent_task_repository as repository
+from app.services.agent_task_repository import AgentTaskConflict
+
+
+def _spec() -> dict:
+    return next(
+        value["spec_json"] for value in load_builtin_workflows()
+        if value["builtin_key"] == "deep_research_agent"
+    )
+
+
+def _config() -> dict:
+    return {
+        "llm_model": "openai/gpt-4.1-mini",
+        "context_window": 32768,
+        "web_search_mode": "off",
+        "browser_access_mode": "off",
+        "use_web_search": False,
+        "use_browser_access": False,
+        "limits": {
+            "max_todos": 50,
+            "max_plan_revisions": 8,
+            "max_replans": 5,
+            "max_concurrency": 4,
+            "max_fanout": 4,
+            "max_attempts_per_todo": 2,
+            "subagent_timeout_ms": 180_000,
+            "max_active_runtime_ms": 3_600_000,
+            "max_model_calls": 10_000,
+            "max_tool_calls": 100,
+            "max_model_tokens": 500_000,
+            "max_artifacts": 200,
+            "max_artifact_bytes": 104_857_600,
+            "max_single_artifact_bytes": 10_485_760,
+        },
+    }
+
+
+async def _seed_workflow(test_session_maker) -> None:
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(AgentWorkflow(
+                id="deep_research_agent",
+                name="Deep Research",
+                description="test",
+                visibility="builtin",
+                is_builtin=True,
+                schema_version=1,
+                spec_json=_spec(),
+                metadata_json={"version": 1},
+            ))
+
+
+async def _completed_task(test_session_maker, sample_thread, *, key: str = "turn-task"):
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id=None,
+        workflow_id="deep_research_agent",
+        objective="Research competitors",
+        idempotency_key=key,
+        config=_config(),
+    )
+    run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.COMPLETED.value,
+        run_metadata_json={"run_kind": "agent_task"},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run)
+    await repository.attach_run(task.id, run)
+    return await repository.complete_task(task.id, status=AgentTaskStatus.COMPLETED.value, reason="completed")
+
+
+@pytest.mark.asyncio
+async def test_submit_task_turn_reopens_completed_task(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread)
+    model_before = dict(task.config_json or {}).get("llm_model")
+    updated, turn, duplicate = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="  Add a comparison table. ",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-1",
+    )
+    assert duplicate is False
+    assert updated.status == AgentTaskStatus.QUEUED.value
+    assert updated.current_phase == "task_turn_queued"
+    assert turn.sequence == 1
+    assert turn.instruction == "Add a comparison table."
+    assert dict(updated.config_json or {}).get("llm_model") == model_before
+
+
+@pytest.mark.asyncio
+async def test_submit_task_turn_idempotent(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-task-idem")
+    await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Expand findings",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="same-key",
+    )
+    task = await repository.get_task(task.id)
+    _, turn2, duplicate = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Ignored body",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="same-key",
+    )
+    assert duplicate is True
+    turns = await repository.list_task_turns(task.id)
+    assert len(turns) == 1
+    assert turn2.id == turns[0].id
+
+
+@pytest.mark.asyncio
+async def test_submit_task_turn_rejects_awaiting_approval(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-task-review")
+    async with test_session_maker() as session:
+        async with session.begin():
+            locked = await repository.get_task(task.id)
+            locked.status = AgentTaskStatus.AWAITING_APPROVAL.value
+            session.add(locked)
+    task = await repository.get_task(task.id)
+    with pytest.raises(AgentTaskConflict) as exc:
+        await repository.submit_task_turn(
+            task.id,
+            thread_id=sample_thread.id,
+            expected_version=task.version,
+            instruction="Too soon",
+            canvas_id=None,
+            section_title=None,
+            excerpt=None,
+            idempotency_key="turn-review",
+        )
+    assert exc.value.code == "task_turn_review_pending"
+
+
+@pytest.mark.asyncio
+async def test_submit_task_turn_rejects_running_task(test_session_maker, sample_thread):
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id=None,
+        workflow_id="deep_research_agent",
+        objective="Active",
+        idempotency_key="turn-active",
+        config=_config(),
+    )
+    task, _, _ = await repository.apply_command(
+        task.id, action="start", idempotency_key="start", expected_version=task.version,
+    )
+    with pytest.raises(AgentTaskConflict) as exc:
+        await repository.submit_task_turn(
+            task.id,
+            thread_id=sample_thread.id,
+            expected_version=task.version,
+            instruction="Nope",
+            canvas_id=None,
+            section_title=None,
+            excerpt=None,
+            idempotency_key="turn-active",
+        )
+    assert exc.value.code == "task_turn_not_completed"
+
+
+@pytest.mark.asyncio
+async def test_submit_task_turn_rejects_cancelled_task(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-task-cancelled")
+    await repository.complete_task(task.id, status=AgentTaskStatus.CANCELLED.value, reason="cancelled_by_user")
+    task = await repository.get_task(task.id)
+    with pytest.raises(AgentTaskConflict) as exc:
+        await repository.submit_task_turn(
+            task.id,
+            thread_id=sample_thread.id,
+            expected_version=task.version,
+            instruction="Nope",
+            canvas_id=None,
+            section_title=None,
+            excerpt=None,
+            idempotency_key="turn-cancelled",
+        )
+    assert exc.value.code == "task_turn_terminal_or_unstarted"
+
+
+@pytest.mark.asyncio
+async def test_submit_task_turn_rejects_invalid_configuration(test_session_maker, sample_thread):
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id=None,
+        workflow_id="deep_research_agent",
+        objective="Broken",
+        idempotency_key="turn-invalid-config",
+        config={"context_window": 32768},
+    )
+    task = await repository.complete_task(task.id, status=AgentTaskStatus.COMPLETED.value, reason="completed")
+    from fastapi import HTTPException
+    from app.services.agent_task_contract import require_valid_task_contract
+
+    with pytest.raises(HTTPException):
+        require_valid_task_contract(task)
+
+
+@pytest.mark.asyncio
+async def test_cancel_succeeds_with_invalid_configuration(test_session_maker, sample_thread):
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id=None,
+        workflow_id="deep_research_agent",
+        objective="Cancel me",
+        idempotency_key="cancel-invalid",
+        config={"context_window": 32768},
+    )
+    task, _, _ = await repository.apply_command(
+        task.id, action="start", idempotency_key="start", expected_version=task.version,
+    )
+    task, _, _ = await repository.apply_command(
+        task.id, action="cancel", idempotency_key="cancel", expected_version=task.version,
+    )
+    refreshed = await repository.get_task(task.id)
+    assert refreshed.status in {AgentTaskStatus.CANCELLING.value, AgentTaskStatus.CANCELLED.value}
+
+
+@pytest.mark.asyncio
+async def test_runtime_question_includes_task_followup_marker(test_session_maker, sample_thread, monkeypatch):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-runtime-q")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Refresh the executive summary.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-runtime",
+    )
+    run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={
+            "task_turn_id": turn.id,
+            "task_turn_sequence": turn.sequence,
+        },
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run)
+    await repository.attach_turn_linked_run(turn.id, run.id)
+    active = await repository.get_active_turn_for_run(task.id, run.id)
+    assert active is not None
+    assert "Refresh the executive summary." in active.instruction
+
+
+@pytest.mark.asyncio
+async def test_rewrite_unsupported_canvas_returns_tool_error(sample_thread, monkeypatch):
+    from app.tools.context import ToolInvocationContext
+    from app.tools.research_canvas import ResearchCanvasRequest, invoke_research_canvas
+
+    mock_service = AsyncMock()
+    mock_service.get = AsyncMock(return_value={
+        "id": "canvas-old",
+        "status": "unsupported_canvas",
+        "spec": None,
+        "canvas_error": {"code": "unsupported_canvas"},
+    })
+    monkeypatch.setattr("app.tools.research_canvas.CanvasService", lambda: mock_service)
+    monkeypatch.setattr("app.tools.research_canvas._thread_canvas_format", AsyncMock(return_value="mdx"))
+    context = ToolInvocationContext(thread_id=sample_thread.id, run_id=str(uuid.uuid4()))
+    result = await invoke_research_canvas(
+        ResearchCanvasRequest(operation="rewrite", canvas_id="canvas-old", source="# X"),
+        context,
+    )
+    assert result.ok is False
+    assert result.error is not None
+    assert result.error.code == "unsupported_canvas"

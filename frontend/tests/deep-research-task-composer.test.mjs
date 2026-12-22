@@ -16,7 +16,10 @@ test('DeepResearchTaskPanel exposes Steer only (no legacy run verb composers)', 
   assert.doesNotMatch(panelSource, /interruptAgentRunWithInput/);
   assert.doesNotMatch(panelSource, /steerAgentRunLive/);
   assert.match(panelSource, /submitAgentTaskCourseCorrection/);
+  assert.match(panelSource, /submitAgentTaskTurn/);
   assert.match(panelSource, /label="Steer"/);
+  assert.match(panelSource, /\['queued', 'running'\]\.includes\(task\.status\)/);
+  assert.match(panelSource, /courseCorrectionAvailability\.enabled/);
 });
 
 test('DeepResearchTaskPanel locks configuration when a task record exists', () => {

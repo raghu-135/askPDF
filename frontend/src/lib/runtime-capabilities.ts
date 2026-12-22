@@ -18,7 +18,8 @@ export type RuntimeControlOperation =
   | 'task.retry'
   | 'task.result_review.respond'
   | 'task.budget_review.respond'
-  | 'task.course_correction.submit';
+  | 'task.course_correction.submit'
+  | 'task.turn.submit';
 
 export type TaskControlAction = 'start' | 'pause' | 'resume' | 'cancel' | 'retry';
 

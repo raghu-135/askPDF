@@ -122,7 +122,27 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
         supersedes_id = request.supersedes_id
         if request.operation in {"rewrite", "str_replace"}:
             head_record = await service.get(thread_id, str(request.canvas_id), resolve_current=True)
+            head_status = str(head_record.get("status") or "")
+            if head_status != "ok":
+                error_code = head_status if head_status in {"invalid_canvas", "unsupported_canvas"} else "unsupported_canvas"
+                return make_tool_error_result(
+                    tool_name=tool_name,
+                    error=ValueError(error_code),
+                    context=context,
+                    started=started,
+                    user_message="Canvas is unsupported or invalid for rewrite.",
+                    code=error_code,
+                )
             head = head_record.get("spec") if isinstance(head_record.get("spec"), dict) else {}
+            if int(head.get("schema_version") or 0) != 2:
+                return make_tool_error_result(
+                    tool_name=tool_name,
+                    error=ValueError("unsupported_canvas"),
+                    context=context,
+                    started=started,
+                    user_message="Canvas is unsupported or invalid for rewrite.",
+                    code="unsupported_canvas",
+                )
             title = title or str(head.get("title") or head_record.get("title") or "Research canvas")
             canvas_format = normalize_canvas_format(head.get("format") or canvas_format)
             source = str(head.get("source") or "")

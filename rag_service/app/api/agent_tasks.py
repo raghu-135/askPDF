@@ -18,6 +18,7 @@ from app.models.deep_research import (
     AgentTaskCourseCorrectionRequest,
     AgentTaskCreateRequest,
     AgentTaskResultReviewRequest,
+    AgentTaskTurnCreateRequest,
 )
 from app.services import agent_task_repository as repository
 from app.services.agent_task_contract import apply_task_contract_fields, require_valid_task_contract
@@ -166,6 +167,8 @@ async def _task_payload(task: Any) -> dict[str, Any]:
         "expires_at": maybe_iso_utc_z(task.expires_at),
         "cancelled_by": cancelled_by,
     }
+    turns = await repository.list_task_turns(task.id)
+    payload["turns"] = [repository.turn_to_payload(turn) for turn in turns]
     return apply_task_contract_fields(payload, task)
 
 
@@ -409,7 +412,8 @@ async def command_agent_task(
             status_code=409,
             detail={"code": "workflow_contract_invalidated", "retryable": False},
         )
-    require_valid_task_contract(task)
+    if action != "cancel":
+        require_valid_task_contract(task)
     await _require_task_capability(task, action)
     existing_run = await repository.get_task_run(task.id) if action == "cancel" else None
     from app.product_orchestration.interrupts import product_owned_review_pending
@@ -571,6 +575,72 @@ async def command_agent_task(
             status_code=500,
             detail={"code": "task_run_initialization_failed"},
         ) from exc
+
+
+@router.post("/agent-tasks/{task_id}/turns", status_code=202)
+async def submit_agent_task_turn(
+    task_id: str,
+    req: AgentTaskTurnCreateRequest,
+    thread_id: str = Query(min_length=1),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
+):
+    task = await _owned_task(task_id, thread_id)
+    require_valid_task_contract(task)
+    workflow = await AgentWorkflowRepository().get_workflow(task.workflow_id, include_custom=True)
+    if workflow is None:
+        raise HTTPException(status_code=409, detail={"code": "agent_workflow_unavailable"})
+    definition = definition_from_workflow(workflow)
+    capability_run = None
+    if task.primary_run_id:
+        capability_run = await AgentWorkflowRepository().get_run(task.primary_run_id)
+    if capability_run is None:
+        completed_runs = [
+            row for row in await repository.list_task_runs(task.id)
+            if row.status == "completed"
+        ]
+        capability_run = completed_runs[-1] if completed_runs else None
+    try:
+        await require_capability(
+            definition,
+            RuntimeOperationId.TASK_TURN_SUBMIT,
+            registry=get_runtime_registry(),
+            run=capability_run,
+            task=task,
+        )
+    except AgentRuntimeError as exc:
+        raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
+    try:
+        task, turn, duplicate = await repository.submit_task_turn(
+            task_id,
+            thread_id=thread_id,
+            expected_version=req.expected_version,
+            instruction=req.instruction,
+            canvas_id=req.canvas_id,
+            section_title=req.section_title,
+            excerpt=req.excerpt,
+            idempotency_key=idempotency_key,
+        )
+        linked_run = None
+        if not duplicate:
+            existing_linked = None
+            if turn.linked_run_id:
+                existing_linked = await AgentWorkflowRepository().get_run(turn.linked_run_id)
+            if existing_linked is None:
+                linked_run = await ensure_task_run(task.id)
+                turn = await repository.attach_turn_linked_run(turn.id, linked_run.id)
+            else:
+                linked_run = existing_linked
+            task = await repository.get_task(task.id) or task
+        return {
+            "task": await _task_payload(task),
+            "turn": repository.turn_to_payload(turn),
+            "linked_run": _run_payload(linked_run) if linked_run is not None else None,
+            "duplicate": duplicate,
+        }
+    except repository.AgentTaskConflict as exc:
+        if exc.code == "not_found":
+            raise HTTPException(status_code=404, detail={"code": exc.code, "message": exc.message}) from exc
+        raise _conflict(exc) from exc
 
 
 @router.post("/agent-tasks/{task_id}/result-review/responses")

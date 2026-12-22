@@ -183,6 +183,19 @@ class AgentTaskCourseCorrectionRequest(BaseModel):
         return " ".join(value.split()).strip()
 
 
+class AgentTaskTurnCreateRequest(BaseModel):
+    expected_version: int = Field(ge=1)
+    instruction: str = Field(min_length=1, max_length=20_000)
+    canvas_id: Optional[str] = Field(default=None, max_length=200)
+    section_title: Optional[str] = Field(default=None, max_length=200)
+    excerpt: Optional[str] = Field(default=None, max_length=400)
+
+    @field_validator("instruction")
+    @classmethod
+    def normalize_instruction(cls, value: str) -> str:
+        return " ".join(value.split()).strip()
+
+
 class DeepResearchTodoProposal(BaseModel):
     id: str = Field(min_length=1, max_length=100)
     title: str = Field(min_length=1, max_length=300)

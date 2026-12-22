@@ -28,6 +28,7 @@ import {
     type ConversationSentenceCache,
 } from '../lib/chat-sentence-cache';
 import { CANVAS_COMPOSER_SEED_EVENT, type CanvasComposerSeedDetail } from '../lib/canvas-composer-bridge';
+import { shouldAcceptCanvasComposerSeed } from '../lib/canvas-composer-seed-guard';
 import {
   deepResearchStateAfterThreadChange,
   routeCanvasComposerSeed,
@@ -1097,6 +1098,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         const handleCanvasComposerSeed = (event: Event) => {
             const detail = (event as CustomEvent<CanvasComposerSeedDetail>).detail;
             if (!detail?.text) return;
+            if (!shouldAcceptCanvasComposerSeed(detail)) return;
             if (routeCanvasComposerSeed(deepResearchOpen) === 'deep_research') {
                 setDeepResearchComposerSeed(detail.text);
                 setDeepResearchComposerSeedVersion((version) => version + 1);

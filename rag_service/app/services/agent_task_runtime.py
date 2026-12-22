@@ -459,11 +459,15 @@ async def ensure_task_run(task_id: str):
         },
     )
     config = dict(resolved.get("config") or {})
-    review_context = [
+    turn_meta = await tasks.pending_task_turn_metadata(task.id)
+    use_task_turn = bool(
+        turn_meta and str(task.current_phase or "") in {"task_turn_queued", "executing", "continuing", "dispatching"}
+    )
+    review_context = [] if use_task_turn else [
         dict(value) for value in (task.config_json or {}).get("result_review_context") or []
         if isinstance(value, Mapping)
     ]
-    retry_context = review_context[-1] if review_context else {}
+    retry_context = turn_meta if use_task_turn else (review_context[-1] if review_context else {})
     task_policy = dict(config.get("task_policy") or {})
     task_policy["limits"] = dict((task.config_json or {}).get("limits") or {})
     task_policy["profiles"] = list((task.config_json or {}).get("enabled_profiles") or [])
@@ -511,8 +515,14 @@ async def ensure_task_run(task_id: str):
             "agent_task_id": task.id,
             "runtime_started": False,
             "course_corrections": linked_corrections,
-            "result_review_source_run_id": retry_context.get("source_run_id"),
-            "result_review_idempotency_key": retry_context.get("idempotency_key"),
+            **({
+                "task_turn_id": turn_meta.get("task_turn_id"),
+                "task_turn_sequence": turn_meta.get("task_turn_sequence"),
+                "task_turn_idempotency_key": turn_meta.get("task_turn_idempotency_key"),
+            } if use_task_turn and turn_meta else {
+                "result_review_source_run_id": retry_context.get("source_run_id"),
+                "result_review_idempotency_key": retry_context.get("idempotency_key"),
+            }),
             "runtime_behavior": runtime_behavior,
             "runtime_capability": capability_resolution.capabilities.to_dict(),
         },
@@ -523,7 +533,11 @@ async def ensure_task_run(task_id: str):
     # winning the task attachment while preserving persisted runtime state.
     parent_run_id = active.id if active is not None else None
     if parent_run_id is None:
-        source_run_id = str(retry_context.get("source_run_id") or "").strip()
+        source_run_id = str(
+            (turn_meta or {}).get("task_turn_source_run_id")
+            or retry_context.get("source_run_id")
+            or ""
+        ).strip()
         if source_run_id:
             parent_run_id = source_run_id
     attached = await tasks.attach_run(
@@ -613,9 +627,23 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
         if isinstance(value, Mapping)
     ]
     followup_input = str((review_context[-1] if review_context else {}).get("followup_input") or "").strip()
-    retry_context = review_context[-1] if review_context else {}
+    active_turn = await tasks.get_active_turn_for_run(task.id, run.id)
     runtime_question = task.objective
-    if followup_input:
+    if active_turn is not None:
+        runtime_question = (
+            f"{task.objective}\n\nTask follow-up turn {active_turn.sequence}: {active_turn.instruction}"
+        )
+        if active_turn.canvas_id:
+            runtime_question += (
+                f"\n\nRevise research canvas {active_turn.canvas_id}. Call research_canvas with "
+                f"supersedes_id={active_turn.canvas_id} (or rewrite that canvas). Preserve content the user "
+                "did not ask to change."
+            )
+        if active_turn.section_title:
+            runtime_question += f'\n\nSection context: "{active_turn.section_title}"'
+        if active_turn.excerpt:
+            runtime_question += f'\n\nQuoted excerpt: "{active_turn.excerpt}"'
+    elif followup_input:
         runtime_question = f"{task.objective}\n\nResult review follow-up: {followup_input}"
     linked_run_corrections = [
         dict(value) for value in (run.run_metadata_json or {}).get("course_corrections") or []
@@ -842,7 +870,10 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             if (
                 latest_task is not None
                 and latest_task.status == AgentTaskStatus.QUEUED.value
-                and str(latest_task.current_phase or "") == "result_review_retry_queued"
+                and str(latest_task.current_phase or "") in {
+                    "result_review_retry_queued",
+                    "task_turn_queued",
+                }
             ):
                 await ensure_task_run(latest_task.id)
             return

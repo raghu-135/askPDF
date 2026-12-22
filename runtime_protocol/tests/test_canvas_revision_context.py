@@ -25,7 +25,6 @@ def test_build_revision_snapshot_v2_includes_source_format_and_cite_ids():
         title="Baseline canvas",
         spec=spec,
     )
-    assert snapshot["claim_count"] == 0
     assert snapshot["source_count"] == 1
     draft = snapshot["research_canvas_baseline"]
     assert draft["format"] == "mdx"

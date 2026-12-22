@@ -48,6 +48,36 @@ def test_validate_task_contract_accepts_null_context_budget():
     assert validate_task_contract(task) is None
 
 
+def test_validate_task_contract_rejects_bool_context_window():
+    task = SimpleNamespace(
+        id="task-1",
+        thread_id="thread-1",
+        workflow_id="workflow-1",
+        objective="Research",
+        status="created",
+        version=1,
+        config_json={**_valid_config(), "context_window": True},
+    )
+    error = validate_task_contract(task)
+    assert error is not None
+    assert "configuration.context_window" in error["missing_fields"]
+
+
+def test_validate_task_contract_requires_integer_version():
+    task = SimpleNamespace(
+        id="task-1",
+        thread_id="thread-1",
+        workflow_id="workflow-1",
+        objective="Research",
+        status="created",
+        version=1.5,
+        config_json=_valid_config(),
+    )
+    error = validate_task_contract(task)
+    assert error is not None
+    assert "version" in error["missing_fields"]
+
+
 def test_require_valid_task_contract_raises_409():
     task = SimpleNamespace(
         id="task-1",
