@@ -303,6 +303,265 @@ async def test_runtime_question_includes_task_followup_marker(test_session_maker
 
 
 @pytest.mark.asyncio
+async def test_attach_pending_turn_to_run_links_worker_run(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-worker-link")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Worker should link this turn.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-worker",
+    )
+    linked_run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={
+            "run_kind": "agent_task",
+            "task_turn_id": turn.id,
+            "task_turn_sequence": turn.sequence,
+        },
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(linked_run)
+    await repository.attach_run(task.id, linked_run, parent_run_id=turn.source_run_id)
+    attached = await repository.attach_pending_turn_to_run(task.id, linked_run.id)
+    assert attached is not None
+    assert attached.id == turn.id
+    assert attached.linked_run_id == linked_run.id
+    assert attached.status == "running"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_submit_retries_unlinked_turn_attach(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-dup-attach")
+    task, turn, duplicate_first = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Attach on retry.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="idem-attach",
+    )
+    assert duplicate_first is False
+    assert turn.linked_run_id is None
+    linked_run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={"task_turn_id": turn.id},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(linked_run)
+    await repository.attach_run(task.id, linked_run)
+    await repository.attach_pending_turn_to_run(task.id, linked_run.id)
+
+    task, turn_dup, duplicate = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Ignored",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="idem-attach",
+    )
+    assert duplicate is True
+    run_retry = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={"task_turn_id": turn_dup.id},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run_retry)
+    retry = await repository.attach_pending_turn_to_run(task.id, run_retry.id)
+    assert retry is not None
+    assert retry.linked_run_id == linked_run.id
+    assert retry.status == "running"
+
+
+@pytest.mark.asyncio
+async def test_complete_task_failed_closes_open_turn(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-fail-close")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Should close on task failure.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-fail",
+    )
+    await repository.complete_task(task.id, status=AgentTaskStatus.FAILED.value, reason="test_failure")
+    refreshed = (await repository.list_task_turns(task.id))[0]
+    assert refreshed.id == turn.id
+    assert refreshed.status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_expire_stale_tasks_closes_open_turn(test_session_maker, sample_thread):
+    from app.time_utils import utc_now
+    from datetime import timedelta
+
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-expire-close")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Should close when task expires.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-expire",
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            locked = await session.get(type(task), task.id)
+            locked.expires_at = utc_now() - timedelta(minutes=5)
+            session.add(locked)
+    await repository.expire_stale_tasks(limit=10)
+    refreshed = (await repository.list_task_turns(task.id))[0]
+    assert refreshed.id == turn.id
+    assert refreshed.status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_fail_invalid_runtime_claim_closes_open_turn(test_session_maker, sample_thread):
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id=None,
+        workflow_id="deep_research_agent",
+        objective="Invalid claim",
+        idempotency_key="turn-invalid-claim",
+        config=_config(),
+    )
+    from app.db.models_sqlmodel import AgentTaskTurn
+    from app.time_utils import utc_now
+
+    now = utc_now()
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(AgentTaskTurn(
+                task_id=task.id,
+                thread_id=sample_thread.id,
+                sequence=1,
+                instruction="Open turn",
+                idempotency_key="orphan-turn",
+                status="queued",
+                created_at=now,
+                updated_at=now,
+            ))
+    await repository.fail_invalid_runtime_claim(task.id, code="invalid_runtime_identity")
+    turns = await repository.list_task_turns(task.id)
+    assert turns[0].status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_get_active_turn_for_run_rejects_previous_linked_turn(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-stale-active")
+    task, turn_one, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="First follow-up.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-one",
+    )
+    run_one = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={"task_turn_id": turn_one.id},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run_one)
+    await repository.attach_turn_linked_run(turn_one.id, run_one.id)
+
+    run_two = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={"result_review_idempotency_key": "retry-1"},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run_two)
+
+    assert await repository.get_active_turn_for_run(task.id, run_two.id) is None
+    assert await repository.get_active_turn_for_run(task.id, run_one.id) is not None
+
+
+@pytest.mark.asyncio
+async def test_runtime_attach_pending_turn_helper_links_unlinked_turn(test_session_maker, sample_thread):
+    from app.services.agent_task_runtime import _attach_pending_turn_if_needed
+
+    task = await _completed_task(test_session_maker, sample_thread, key="turn-ensure-hook")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Runtime hook links me.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="turn-ensure-hook",
+    )
+    linked_run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={"task_turn_id": turn.id},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(linked_run)
+    task = await repository.get_task(task.id)
+    await _attach_pending_turn_if_needed(task, linked_run)
+    refreshed_turn = (await repository.list_task_turns(task.id))[0]
+    assert refreshed_turn.linked_run_id == linked_run.id
+    assert refreshed_turn.status == "running"
+
+
+@pytest.mark.asyncio
 async def test_rewrite_unsupported_canvas_returns_tool_error(sample_thread, monkeypatch):
     from app.tools.context import ToolInvocationContext
     from app.tools.research_canvas import ResearchCanvasRequest, invoke_research_canvas

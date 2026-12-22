@@ -621,16 +621,17 @@ async def submit_agent_task_turn(
             idempotency_key=idempotency_key,
         )
         linked_run = None
-        if not duplicate:
-            existing_linked = None
-            if turn.linked_run_id:
-                existing_linked = await AgentWorkflowRepository().get_run(turn.linked_run_id)
-            if existing_linked is None:
-                linked_run = await ensure_task_run(task.id)
-                turn = await repository.attach_turn_linked_run(turn.id, linked_run.id)
-            else:
-                linked_run = existing_linked
-            task = await repository.get_task(task.id) or task
+        existing_linked = None
+        if turn.linked_run_id:
+            existing_linked = await AgentWorkflowRepository().get_run(turn.linked_run_id)
+        if existing_linked is None:
+            linked_run = await ensure_task_run(task.id)
+            attached = await repository.attach_pending_turn_to_run(task.id, linked_run.id)
+            if attached is not None:
+                turn = attached
+        else:
+            linked_run = existing_linked
+        task = await repository.get_task(task.id) or task
         return {
             "task": await _task_payload(task),
             "turn": repository.turn_to_payload(turn),

@@ -1808,8 +1808,9 @@ async def complete_task(task_id: str, *, status: str, reason: Optional[str] = No
             task = (await session.execute(select(AgentTask).where(AgentTask.id == task_id).with_for_update())).scalar_one()
             if task.status in TERMINAL_TASK_STATUSES:
                 return task
-            if status == AgentTaskStatus.CANCELLED.value:
-                await _set_open_turn_status(session, task_id, status="cancelled")
+            turn_status = _terminal_turn_status_for_task(status)
+            if turn_status is not None:
+                await _set_open_turn_status(session, task_id, status=turn_status)
             task.status = status
             task.current_phase = status
             task.terminal_reason = reason
@@ -1854,6 +1855,7 @@ async def fail_invalid_runtime_claim(
                     run.status = AgentRunStatus.FAILED.value
                     run.completed_at = utc_now()
                     run.error_json = error
+            await _set_open_turn_status(session, task_id, status="failed")
             task.status = AgentTaskStatus.FAILED.value
             task.current_phase = AgentTaskStatus.FAILED.value
             task.terminal_reason = code
@@ -3247,11 +3249,20 @@ async def get_active_turn_for_run(task_id: str, run_id: str) -> AgentTaskTurn | 
         )).scalar_one_or_none()
         if turn is not None:
             return turn
+        run = await session.get(AgentRun, run_id)
+        if run is None:
+            return None
+        metadata = dict(run.run_metadata_json or {})
+        task_turn_id = str(metadata.get("task_turn_id") or "").strip()
+        if not task_turn_id:
+            return None
         return (await session.execute(
             select(AgentTaskTurn).where(
+                AgentTaskTurn.id == task_turn_id,
                 AgentTaskTurn.task_id == task_id,
                 AgentTaskTurn.status.in_(tuple(OPEN_TURN_STATUSES)),
-            ).order_by(AgentTaskTurn.sequence.desc())
+                AgentTaskTurn.linked_run_id.is_(None),
+            )
         )).scalar_one_or_none()
 
 
@@ -3284,13 +3295,42 @@ async def pending_task_turn_metadata(task_id: str) -> dict[str, Any] | None:
     }
 
 
+def _terminal_turn_status_for_task(task_status: str) -> str | None:
+    if task_status == AgentTaskStatus.CANCELLED.value:
+        return "cancelled"
+    if task_status in {
+        AgentTaskStatus.FAILED.value,
+        AgentTaskStatus.EXPIRED.value,
+        AgentTaskStatus.RECOVERY_REQUIRED.value,
+    }:
+        return "failed"
+    if task_status == AgentTaskStatus.COMPLETED.value:
+        return "completed"
+    return None
+
+
 async def _set_open_turn_status(session, task_id: str, *, status: str, linked_run_id: str | None = None) -> None:
     query = select(AgentTaskTurn).where(
         AgentTaskTurn.task_id == task_id,
         AgentTaskTurn.status.in_(tuple(OPEN_TURN_STATUSES)),
     )
     if linked_run_id:
-        query = query.where(AgentTaskTurn.linked_run_id == linked_run_id)
+        run = await session.get(AgentRun, linked_run_id)
+        task_turn_id = str((dict(run.run_metadata_json or {}) if run else {}).get("task_turn_id") or "").strip()
+        if task_turn_id:
+            query = query.where(
+                or_(
+                    AgentTaskTurn.linked_run_id == linked_run_id,
+                    (AgentTaskTurn.id == task_turn_id) & (AgentTaskTurn.linked_run_id.is_(None)),
+                )
+            )
+        else:
+            query = query.where(
+                or_(
+                    AgentTaskTurn.linked_run_id == linked_run_id,
+                    AgentTaskTurn.linked_run_id.is_(None),
+                )
+            )
     turns = list((await session.execute(query.with_for_update())).scalars().all())
     now = utc_now()
     for turn in turns:
@@ -3320,11 +3360,30 @@ async def attach_turn_linked_run(turn_id: str, linked_run_id: str) -> AgentTaskT
             if turn is None:
                 raise AgentTaskConflict("task_turn_missing", "Task turn not found")
             now = utc_now()
-            turn.linked_run_id = linked_run_id
-            turn.status = "running"
-            turn.updated_at = now
+            if not (turn.linked_run_id == linked_run_id and turn.status == "running"):
+                turn.linked_run_id = linked_run_id
+                turn.status = "running"
+                turn.updated_at = now
         await session.refresh(turn)
         return turn
+
+
+async def attach_pending_turn_to_run(task_id: str, linked_run_id: str) -> AgentTaskTurn | None:
+    meta = await pending_task_turn_metadata(task_id)
+    if meta is None:
+        return None
+    turn_id = str(meta.get("task_turn_id") or "").strip()
+    if not turn_id:
+        return None
+    async with async_session_maker() as session:
+        turn = (await session.execute(
+            select(AgentTaskTurn).where(AgentTaskTurn.id == turn_id)
+        )).scalar_one_or_none()
+    if turn is None:
+        return None
+    if turn.linked_run_id:
+        return turn
+    return await attach_turn_linked_run(turn_id, linked_run_id)
 
 
 async def _resolve_turn_canvas_lineage_head(
@@ -3538,6 +3597,7 @@ async def expire_stale_tasks(*, limit: int = 100) -> int:
                 .limit(max(1, min(limit, 1000)))
             )).scalars().all())
             for task in rows:
+                await _set_open_turn_status(session, task.id, status="failed")
                 task.status = AgentTaskStatus.EXPIRED.value
                 task.current_phase = "expired"
                 task.terminal_reason = "idle_or_approval_expired"

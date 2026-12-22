@@ -385,6 +385,17 @@ async def _finalize_task_run(
             await ensure_task_run(task.id)
 
 
+async def _attach_pending_turn_if_needed(task, run) -> None:
+    if run is None:
+        return
+    turn_meta = await tasks.pending_task_turn_metadata(task.id)
+    use_task_turn = bool(
+        turn_meta and str(task.current_phase or "") in {"task_turn_queued", "executing", "continuing", "dispatching"}
+    )
+    if use_task_turn:
+        await tasks.attach_pending_turn_to_run(task.id, run.id)
+
+
 async def ensure_task_run(task_id: str):
     task = await tasks.get_task(task_id)
     if task is None:
@@ -401,6 +412,7 @@ async def ensure_task_run(task_id: str):
         # normal path allocate a new immutable run identity.
         if active.status not in {AgentRunStatus.RUNNING.value, AgentRunStatus.AWAITING_HUMAN.value}:
             setattr(active, "_fresh_runtime_run", metadata.get("runtime_started") is False)
+            await _attach_pending_turn_if_needed(task, active)
             return active
         if metadata.get("runtime_started") is False and binding_payload:
             definition = definition_from_run(active)
@@ -435,6 +447,7 @@ async def ensure_task_run(task_id: str):
             # Mark an unsubmitted active run explicitly so it is not mistaken
             # for a continuation after a worker restart.
             setattr(active, "_fresh_runtime_run", metadata.get("runtime_started") is False)
+            await _attach_pending_turn_if_needed(task, active)
             return active
 
     repository = AgentWorkflowRepository()
@@ -545,6 +558,7 @@ async def ensure_task_run(task_id: str):
         run,
         parent_run_id=parent_run_id,
     )
+    await _attach_pending_turn_if_needed(task, attached)
     attached_metadata = dict(attached.run_metadata_json or {})
     setattr(attached, "_fresh_runtime_run", attached_metadata.get("runtime_started") is False)
     if active is not None and attached.id == run.id and linked_corrections:
