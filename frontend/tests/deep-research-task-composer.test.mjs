@@ -24,5 +24,8 @@ test('DeepResearchTaskPanel exposes Steer only (no legacy run verb composers)', 
 
 test('DeepResearchTaskPanel locks configuration when a task record exists', () => {
   assert.match(panelSource, /const frozen = Boolean\(task\)/);
-  assert.match(panelSource, /context budget are locked/);
+  assert.match(
+    panelSource,
+    /Model, agent, context window, context budget, web search, and browser access are locked for this task/,
+  );
 });
