@@ -160,6 +160,9 @@ def test_inspect_document_allowed_from_canvas_synthesis_nodes(node: str):
 def test_canonical_task_quality_includes_visual_gap():
     warnings, gaps = _canonical_task_quality({
         "document_visual_inspection": {
+            "attempted": True,
+            "canvas_emit_enabled": True,
+            "document_inspection_enabled": True,
             "records": [{
                 "document_id": "a" * 32,
                 "status": "failed",
