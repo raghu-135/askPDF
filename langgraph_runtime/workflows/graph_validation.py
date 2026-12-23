@@ -1008,11 +1008,14 @@ class GenericGraphValidator:
                 allowed_types = set(target_types_by_label.get(label) or [])
                 if not allowed_types or not isinstance(target, str):
                     continue
-                actual_types = self._first_non_hitl_target_types(
-                    target,
-                    adjacency,
-                    node_types_by_id,
-                )
+                if "hitl_gate" in allowed_types and node_types_by_id.get(target) == "hitl_gate":
+                    actual_types = {"hitl_gate"}
+                else:
+                    actual_types = self._first_non_hitl_target_types(
+                        target,
+                        adjacency,
+                        node_types_by_id,
+                    )
                 if actual_types and actual_types.isdisjoint(allowed_types):
                     errors.append(
                         f"route {label} from node {source} must target node types "

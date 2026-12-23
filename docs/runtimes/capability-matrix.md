@@ -12,6 +12,7 @@ execution is owned by the selected external runtime.
 | Resume | Product service through runtime adapter | Same run ID and opaque binding |
 | Cancellation | Product service and runtime | Cancelled status and cleanup behavior |
 | Deep-research tasks | Task repository and selected runtime | Task/run/todo/artifact linkage |
+| Plan review (editable plan before todos) | Product interrupt + LangGraph HITL gate; Hermes unsupported | `pending_interrupt_json`, plan revisions, `current_plan` |
 | Runtime failures | Runtime adapter and API | Typed error payload and terminal state |
 | Trace persistence/redaction | Trace recorder and product projection | debug_trace_json and trace references |
 | Checkpoint pruning | Runtime administration | Paused checkpoints retained |

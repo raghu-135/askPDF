@@ -302,9 +302,19 @@ def _pending_interrupt_from_result(
     return payload
 
 
-def _resume_command(interrupt: Dict[str, Any], state: Dict[str, Any], config: Dict[str, Any]) -> Command:
+def _resume_command(
+    interrupt: Dict[str, Any],
+    state: Dict[str, Any],
+    config: Dict[str, Any],
+    *,
+    channel_update: Dict[str, Any] | None = None,
+) -> Command:
     """Exclude the durable human pause from an active dispatch deadline."""
     update: Dict[str, Any] = {}
+    if channel_update and str(interrupt.get("response_operation") or "") == "task.plan_review.respond":
+        for key in ("task_todos", "task_plan_revise_guidance", "task_plan_revision"):
+            if key in channel_update:
+                update[key] = channel_update[key]
     decision = interrupt.get("decision") if isinstance(interrupt.get("decision"), dict) else {}
     pause_anchor = parse_datetime_utc(interrupt.get("requested_at")) or parse_datetime_utc(decision.get("decided_at"))
     deadline = int(state.get("dispatch_deadline_epoch_ms") or 0)
@@ -774,6 +784,7 @@ async def _handle_compiled_rag_chat(
         "task_budget_usage": dict(getattr(req, "task_budget_usage", None) or {}),
         "task_orchestration": dict(getattr(req, "task_orchestration", None) or {}),
         "task_course_corrections": list(getattr(req, "task_course_corrections", None) or []),
+        "task_plan_revise_guidance": str(getattr(req, "task_plan_revise_guidance", None) or ""),
         "runtime_execution_mode": bool(getattr(req, "runtime_execution_mode", False)),
         "runtime_artifact_manifest": list(getattr(req, "runtime_artifact_manifest", None) or []),
         "runtime_artifact_contents": dict(getattr(req, "runtime_artifact_contents", None) or {}),
@@ -1232,6 +1243,7 @@ async def resume_compiled_rag_chat(
     *,
     interrupt: Dict[str, Any],
     checkpointer: Any,
+    channel_update: Dict[str, Any] | None = None,
     trace_recorder: Any = None,
     execution_event_sink: Any = None,
     cancellation_checker: Any = None,
@@ -1308,7 +1320,9 @@ async def resume_compiled_rag_chat(
         )
     try:
         result = await _invoke_graph_with_partial_state(
-            app, _resume_command(interrupt, snapshot_values, config), config,
+            app,
+            _resume_command(interrupt, snapshot_values, config, channel_update=channel_update),
+            config,
         )
         await raise_if_chat_run_cancelled(cancellation_checker, result)
     except ChatRunCancellationRequested as exc:

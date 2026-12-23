@@ -36,7 +36,10 @@ attached to the file.
 - AgentTaskTurn: post-accept follow-up instruction on a completed task (sequence,
   optional canvas lineage head, linked run metadata, idempotency). Distinct from
   result-review `retry_with_input`, which remains on `result_review_context`.
-- Task plan, todo, subagent, artifact, event, command, and runtime-delta records.
+- Task plan revisions (`initial`, `bounded_replan`, `course_correction`,
+  `user_edit`, `user_revise`), todos, subagent, artifact, event, command, and
+  runtime-delta records. Plan review exposes `review_status` on the current plan
+  projection while an interrupt is pending.
 
 The SQLModel source is rag_service/app/db/models_sqlmodel.py. Product migrations
 are under rag_service/alembic/versions/.

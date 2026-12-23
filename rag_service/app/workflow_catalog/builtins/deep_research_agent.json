@@ -8,7 +8,7 @@
   "visibility": "builtin",
   "spec_json": {
     "schema_version": 1,
-    "version": 1,
+    "version": 2,
     "workflow_id": "deep_research_agent",
     "runtime": {
       "kind": "compiled_rag",
@@ -133,6 +133,29 @@
               "node_id": "deep_task_scheduler",
               "node_type": "deep_task_scheduler"
             }
+          },
+          "task_plan_review_gate": {
+            "enabled": true,
+            "mode": "approval",
+            "phase": "before",
+            "interrupt_type": "plan_review",
+            "title": "Review research plan",
+            "prompt": "Inspect, edit, or accept this research plan before execution continues.",
+            "allowed_actions": [
+              "accept",
+              "accept_edited",
+              "revise"
+            ],
+            "default_action": "accept",
+            "routes": {
+              "accept": "deep_task_scheduler",
+              "accept_edited": "deep_task_scheduler",
+              "revise": "deep_task_planner"
+            },
+            "target": {
+              "node_id": "deep_task_scheduler",
+              "node_type": "deep_task_scheduler"
+            }
           }
         }
       },
@@ -148,6 +171,7 @@
           "deep_task_synthesizer": 1000000,
           "evidence_critic": 1000000,
           "task_pause_gate": 16,
+          "task_plan_review_gate": 1000000,
           "finalizer": 1
         }
       },
@@ -186,6 +210,10 @@
             "type": "hitl_gate"
           },
           {
+            "id": "task_plan_review_gate",
+            "type": "hitl_gate"
+          },
+          {
             "id": "finalizer",
             "type": "finalizer"
           }
@@ -201,7 +229,22 @@
           },
           {
             "from": "deep_task_planner",
-            "to": "deep_task_scheduler"
+            "conditional": true,
+            "route_fn": "deep_task_planner_route",
+            "routes": {
+              "review": "task_plan_review_gate",
+              "schedule": "deep_task_scheduler"
+            }
+          },
+          {
+            "from": "task_plan_review_gate",
+            "conditional": true,
+            "route_fn": "hitl_gate_route",
+            "routes": {
+              "accept": "deep_task_scheduler",
+              "accept_edited": "deep_task_scheduler",
+              "revise": "deep_task_planner"
+            }
           },
           {
             "from": "deep_task_scheduler",
@@ -266,8 +309,8 @@
   "metadata_json": {
     "source": "builtin",
     "builtin_key": "deep_research_agent",
-    "version": 1,
-    "version_id": "deep_research_agent:v1",
+    "version": 2,
+    "version_id": "deep_research_agent:v2",
     "builtin_only": true
   }
 }

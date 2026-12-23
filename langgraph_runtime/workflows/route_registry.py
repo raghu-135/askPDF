@@ -118,6 +118,15 @@ ROUTE_FUNCTION_REGISTRY: Dict[str, Dict[str, Any]] = {
         "route_labels": None,
         "target_types_by_label": None,
     },
+    RouteFunctionId.DEEP_TASK_PLANNER_ROUTE.value: {
+        "route_kind": "conditional",
+        "allowed_source_types": [WorkflowNodeType.DEEP_TASK_PLANNER.value],
+        "route_labels": ["review", "schedule"],
+        "target_types_by_label": {
+            "review": [WorkflowNodeType.HITL_GATE.value],
+            "schedule": [WorkflowNodeType.DEEP_TASK_SCHEDULER.value],
+        },
+    },
     RouteFunctionId.DEEP_TASK.value: {
         "route_kind": "conditional",
         "allowed_source_types": [WorkflowNodeType.DEEP_COORDINATOR.value],

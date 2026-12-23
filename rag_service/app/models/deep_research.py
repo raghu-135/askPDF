@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
+from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 from app.models.requests import ContextBudgetOverride
 
@@ -156,6 +156,31 @@ class AgentTaskResultReviewRequest(BaseModel):
         return self
 
 
+class AgentTaskPlanReviewRequest(BaseModel):
+    run_id: str = Field(min_length=1, max_length=200)
+    interrupt_id: str = Field(min_length=1, max_length=300)
+    expected_version: int = Field(ge=1)
+    decision: Literal["accept", "accept_edited", "revise"]
+    plan: Optional["DeepResearchPlanProposal"] = None
+    guidance: Optional[str] = Field(default=None, max_length=20_000)
+
+    @model_validator(mode="after")
+    def validate_decision_payload(self):
+        if self.decision == "accept_edited" and self.plan is None:
+            raise ValueError("accept_edited requires plan")
+        if self.decision == "revise":
+            normalized = " ".join(str(self.guidance or "").split()).strip()
+            if not normalized:
+                raise ValueError("revise requires non-empty guidance")
+            self.guidance = normalized
+        if self.decision == "accept":
+            if self.plan is not None or str(self.guidance or "").strip():
+                raise ValueError("accept forbids plan and guidance")
+        if self.guidance is not None:
+            self.guidance = " ".join(self.guidance.split()).strip() or None
+        return self
+
+
 class AgentTaskBudgetReviewRequest(BaseModel):
     run_id: str = Field(min_length=1, max_length=200)
     interrupt_id: str = Field(min_length=1, max_length=300)
@@ -233,29 +258,14 @@ class DeepResearchPlanProposal(BaseModel):
     todos: List[DeepResearchTodoProposal] = Field(min_length=1, max_length=50)
     plan_repair_warnings: List[str] = Field(default_factory=list, max_length=50)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _repair_todo_dependencies(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            repaired, _ = repair_plan_todo_dependencies(data)
-            return repaired
-        return data
-
     @model_validator(mode="after")
     def validate_dag(self):
         by_id = {todo.id: todo for todo in self.todos}
         if len(by_id) != len(self.todos):
             raise ValueError("todo ids must be unique")
-        repair_warnings = list(self.plan_repair_warnings)
-        for todo in self.todos:
-            missing = sorted(set(todo.dependency_ids) - set(by_id))
-            if missing:
-                repair_warnings.append(
-                    f"todo {todo.id}: dropped unknown dependencies {', '.join(missing)}"
-                )
-                todo.dependency_ids = [dep for dep in todo.dependency_ids if dep in by_id]
-        if repair_warnings:
-            self.plan_repair_warnings = list(dict.fromkeys(repair_warnings))
+        dependency_errors = plan_dependency_errors(self.model_dump(mode="json"))
+        if dependency_errors:
+            raise ValueError(dependency_errors[0]["message"])
         visiting: set[str] = set()
         visited: set[str] = set()
 

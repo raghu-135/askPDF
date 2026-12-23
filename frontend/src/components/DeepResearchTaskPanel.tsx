@@ -94,6 +94,7 @@ import {
   DeepResearchIssueList,
   DeepResearchProvisionalAnswer,
 } from './conversation/DeepResearchDecisionContent';
+import DeepResearchPlanReviewPanel from './conversation/DeepResearchPlanReviewPanel';
 import {
   DeepResearchReviewTranscriptScrollBody,
   DeepResearchReviewTranscriptToggleControl,
@@ -857,13 +858,16 @@ export default function DeepResearchTaskPanel({
   const responseOperation = runtimeInterruptResponseOperation(pendingInterrupt);
   const isResultReview = pendingInterrupt?.response_operation === 'task.result_review.respond';
   const isBudgetReview = pendingInterrupt?.response_operation === 'task.budget_review.respond';
+  const isPlanReview = pendingInterrupt?.response_operation === 'task.plan_review.respond';
   const resultReviewAvailability = runtimeOperationAvailability(
     effectiveSelectedRunCapabilities,
     'task.result_review.respond',
   );
   const budgetReviewAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.budget_review.respond');
-  const decisionVisible = isTaskPauseInterrupt || (isResultReview ? resultReviewAvailability.visible
-    : responseOperation ? runtimeOperationAvailability(effectiveSelectedRunCapabilities, responseOperation).visible : false);
+  const planReviewAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.plan_review.respond');
+  const decisionVisible = isTaskPauseInterrupt || (isPlanReview ? planReviewAvailability.visible
+    : isResultReview ? resultReviewAvailability.visible
+      : responseOperation ? runtimeOperationAvailability(effectiveSelectedRunCapabilities, responseOperation).visible : false);
   const courseCorrectionAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.course_correction.submit');
   const turnSubmitAvailability = runtimeOperationAvailability(
     effectiveSelectedRunCapabilities || activeTaskCapabilities,
@@ -874,12 +878,12 @@ export default function DeepResearchTaskPanel({
     && !taskContractInvalid
     && ['queued', 'running'].includes(task.status),
   );
-  const invalidInterruptContract = Boolean(pendingInterrupt && !responseOperation && !isResultReview && !isBudgetReview);
+  const invalidInterruptContract = Boolean(pendingInterrupt && !responseOperation && !isResultReview && !isBudgetReview && !isPlanReview);
   const reviewPanelOpen = Boolean(
     !taskIsTerminal
     && pendingInterrupt
     && decisionVisible
-    && (isResultReview || isBudgetReview),
+    && (isResultReview || isBudgetReview || isPlanReview),
   );
   const composerSurface = deepResearchComposerSurface({
     hasTask: Boolean(task),
@@ -1174,6 +1178,29 @@ export default function DeepResearchTaskPanel({
         </Box>
         {decisionError ? <Alert severity="error">{decisionError}</Alert> : null}
       </DeepResearchDecisionStickyFooter>}
+    /> : pendingInterrupt && isPlanReview && task && selectedRun ? <ResizableDecisionPanel
+      title={pendingInterrupt.title || 'Review research plan'}
+      variant="approval"
+      rootRef={panelRef}
+      horizontalInset={1}
+      fillColumn
+      showResizeHandle={false}
+      fixedHeader={(
+        <DeepResearchPlanReviewPanel
+          task={task}
+          threadId={threadId}
+          runId={selectedRun.id}
+          interruptId={pendingInterrupt.interrupt_id}
+          availability={planReviewAvailability}
+          framework={selectedDefinition?.runtime_deployment_id?.split(':')[0] || 'langgraph'}
+          busy={Boolean(decisionSubmitting)}
+          onBusyChange={(next) => setDecisionSubmitting(next ? 'approve' : null)}
+          onError={setDecisionError}
+          onComplete={refresh}
+          todos={todos}
+        />
+      )}
+      footer={decisionError ? <Alert severity="error" sx={{ m: 2 }}>{decisionError}</Alert> : null}
     /> : pendingInterrupt && isResultReview ? <ResizableDecisionPanel
       title={pendingInterrupt.title || 'Review incomplete result'}
       variant="approval"

@@ -25,6 +25,11 @@ pass is done. Retrieval workers do not. Synthesis passes v2 `create` / `rewrite`
 arguments (`title`, `source`, optional `format`, citation catalog) to MCP; there
 is no `canvas_spec_v1` conversion path. See [Research canvases](../research-canvases.md).
 
+Deep Research builtin graphs pause at `task_plan_review_gate` after
+`deep_task_planner` and before `deep_task_scheduler`. The product layer
+projects a `plan_review` interrupt with `task.plan_review.respond`; accept,
+edited accept, and revise resume the same run through the opaque binding.
+
 Canvas synthesis nodes call the shared document visual prefetch wrapper
 (`langgraph_runtime/workflows/canvas_document_visuals.py`); inspect failures
 are recorded on `document_visual_inspection` and surfaced as structured delivery

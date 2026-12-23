@@ -35,15 +35,17 @@ PENDING_INTERRUPT_RESPONSE_OPERATIONS = frozenset({
     "run.approval.respond",
     "task.result_review.respond",
     "task.budget_review.respond",
+    "task.plan_review.respond",
 })
 PRODUCT_OWNED_REVIEW_RESPONSE_OPERATIONS = frozenset({
     "task.result_review.respond",
     "task.budget_review.respond",
+    "task.plan_review.respond",
 })
 
 
 def product_owned_review_pending(run: Any) -> bool:
-    """True when the run awaits a product-owned budget or result review."""
+    """True when the run awaits a product-owned budget, plan, or result review."""
 
     if str(getattr(run, "status", "") or "") not in {AgentRunStatus.AWAITING_HUMAN.value}:
         return False
@@ -53,6 +55,37 @@ def product_owned_review_pending(run: Any) -> bool:
     if str(payload.get("status") or "") != INTERRUPT_STATUS_PENDING:
         return False
     return str(payload.get("response_operation") or "") in PRODUCT_OWNED_REVIEW_RESPONSE_OPERATIONS
+
+
+def rewrite_runtime_plan_review_interrupt(
+    interrupt_value: Mapping[str, Any],
+    *,
+    plan_revision: int,
+    content_hash: str,
+    todo_count: int,
+    reason: str,
+) -> Dict[str, Any]:
+    """Normalize a LangGraph HITL plan gate into the product-owned review contract."""
+
+    if str(interrupt_value.get("type") or "") != "plan_review":
+        return dict(interrupt_value)
+    interrupt_id = str(interrupt_value.get("interrupt_id") or uuid.uuid4())
+    return {
+        "interrupt_id": interrupt_id,
+        "type": "plan_review",
+        "response_operation": "task.plan_review.respond",
+        "status": str(interrupt_value.get("status") or INTERRUPT_STATUS_PENDING),
+        "title": str(interrupt_value.get("title") or "Review research plan"),
+        "allowed_actions": ["accept", "accept_edited", "revise"],
+        "plan_revision": int(plan_revision),
+        "content_hash": str(content_hash),
+        "todo_count": int(todo_count),
+        "reason": str(reason or "initial"),
+        "continuation_semantics": "checkpoint_same_run",
+        "preserves_run_id": True,
+        "runtime_operation": "task.plan_review.respond",
+        "checkpoint_resume": True,
+    }
 
 
 class AgentRunInterruptError(ValueError):

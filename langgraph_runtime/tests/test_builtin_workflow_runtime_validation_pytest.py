@@ -52,6 +52,24 @@ def test_builtin_workflow_validates_and_compiles(builtin_key: str):
     WorkflowCompiler().compile(spec, checkpointer=None)
 
 
+def test_deep_research_agent_has_plan_review_gate_before_scheduler():
+    spec = _load_spec("deep_research_agent")
+    edges = spec["config"]["graph"]["edges"]
+    planner_edge = next(edge for edge in edges if edge.get("from") == "deep_task_planner")
+    assert planner_edge.get("conditional") is True
+    assert planner_edge.get("route_fn") == "deep_task_planner_route"
+    planner_routes = planner_edge.get("routes") or {}
+    assert planner_routes.get("review") == "task_plan_review_gate"
+    assert planner_routes.get("schedule") == "deep_task_scheduler"
+    gate_edge = next(
+        edge for edge in edges
+        if edge.get("from") == "task_plan_review_gate" and edge.get("route_fn") == "hitl_gate_route"
+    )
+    routes = gate_edge.get("routes") or {}
+    assert routes.get("accept") == "deep_task_scheduler"
+    assert routes.get("revise") == "deep_task_planner"
+
+
 def test_deep_research_agent_admits_document_pdf_page_view():
     allowed = set(_load_spec("deep_research_agent")["config"]["allowed_tool_ids"])
     assert "document_pdf_page_view" in allowed

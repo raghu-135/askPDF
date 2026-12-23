@@ -17,13 +17,17 @@ from runtime_protocol.protocol import json_envelope
 
 
 def _runtime_capabilities() -> dict[str, Any]:
+    """Capabilities LangGraph task flows need in control-plane HTTP tests."""
+
+    native = {"support": "native", "owner": "runtime", "enabled": True}
+    conditional = {"support": "conditional", "owner": "runtime", "enabled": True}
     return {
         "operations": {
-            "run.start": {
-                "support": "native",
-                "owner": "runtime",
-                "enabled": True,
-            },
+            "run.start": dict(native),
+            "run.resume": dict(conditional),
+            "run.cancel": dict(conditional),
+            "run.cleanup": dict(conditional),
+            "run.approval.respond": dict(conditional),
         },
         "features": {},
         "deployment": {"runtime_available": True, "checkpoint_available": True},
@@ -47,8 +51,16 @@ def _envelope(result: Mapping[str, Any]) -> dict[str, Any]:
 
 
 class FakeRuntimeServer:
-    def __init__(self, responses: Mapping[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        responses: Mapping[str, Any] | None = None,
+        *,
+        runtime_capabilities: Mapping[str, Any] | None = None,
+    ) -> None:
         self.responses = dict(responses or {})
+        self._runtime_capabilities = (
+            dict(runtime_capabilities) if runtime_capabilities is not None else _runtime_capabilities()
+        )
         self.requests: list[httpx.Request] = []
         self.events: dict[str, list[dict[str, Any]]] = {}
 
@@ -57,7 +69,7 @@ class FakeRuntimeServer:
         if path in {"/startupz", "/readyz"}:
             return {"status": "ok", "checks": {}}
         if path == "/v1/capabilities":
-            return _envelope({"capabilities": _runtime_capabilities()})
+            return _envelope({"capabilities": self._runtime_capabilities})
         if path == "/v1/validate":
             return _envelope({"validation": {"valid": True, "issues": [], "diagnostics": {}}})
         if path == "/v1/resolve":

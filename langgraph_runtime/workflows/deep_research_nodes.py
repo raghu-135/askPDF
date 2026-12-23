@@ -679,40 +679,10 @@ def _guidance_texts_from_state(state: Mapping[str, Any]) -> list[str]:
             instruction = str(value.get("instruction") or "").strip()
             if instruction:
                 texts.append(instruction)
+    revise = str(state.get("task_plan_revise_guidance") or "").strip()
+    if revise:
+        texts.append(revise)
     return texts
-
-
-def _ensure_web_research_todo(
-    proposal: DeepResearchPlanProposal,
-    *,
-    web_search_mode: str,
-    enabled_profiles: Iterable[str],
-    objective: str = "",
-) -> DeepResearchPlanProposal:
-    if web_search_mode not in {"ask", "on"} or "web_researcher" not in set(enabled_profiles):
-        return proposal
-    needs_web = _objective_requests_live_web(objective) or web_search_mode in {"ask", "on"}
-    if not needs_web:
-        return proposal
-    if any(todo.profile_id == SubagentProfileId.WEB for todo in proposal.todos):
-        return proposal
-    used_ids = {todo.id for todo in proposal.todos}
-    index = len(proposal.todos) + 1
-    todo_id = f"todo-{index}"
-    while todo_id in used_ids:
-        index += 1
-        todo_id = f"todo-{index}"
-    web_todo = DeepResearchTodoProposal(
-        id=todo_id,
-        title="Gather live web evidence",
-        description="Search the web for current information relevant to the research objective.",
-        completion_criteria="Retrieve and summarize credible web sources that help answer the objective.",
-        dependency_ids=[],
-        priority=1,
-        required=True,
-        profile_id=SubagentProfileId.WEB,
-    )
-    return proposal.model_copy(update={"todos": [*proposal.todos, web_todo]})
 
 
 def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -> DeepResearchSubagentActionDecision:
@@ -1171,14 +1141,9 @@ Previous candidate (untrusted, bounded): {candidate[:12000]}
                 ),
             },
         )
-    web_search_mode = str(state.get("web_search_mode") or "off")
-    proposal = _ensure_web_research_todo(
-        proposal,
-        web_search_mode=web_search_mode,
-        enabled_profiles=enabled_profiles,
-        objective=str(state.get("question") or ""),
-    )
     plan_reason = "initial" if not prior_todos else ("course_correction" if course_corrections else "bounded_replan")
+    if str(state.get("task_plan_revise_guidance") or "").strip():
+        plan_reason = "user_revise"
     active_prior = [
         todo for todo in prior_todos
         if isinstance(todo, Mapping) and str(todo.get("status") or "pending").lower() not in {"completed", "skipped"}
@@ -1209,7 +1174,7 @@ Previous candidate (untrusted, bounded): {candidate[:12000]}
         "plan": proposal.model_dump(mode="json"),
         "correction_ids": [str(value.get("id")) for value in course_corrections if value.get("id")],
     }
-    return {
+    planner_update: Dict[str, Any] = {
         "task_version": max(
             [int(state.get("task_version") or 0)]
             + [int(value.get("observed_task_version") or 0) for value in course_corrections]
@@ -1236,6 +1201,9 @@ Previous candidate (untrusted, bounded): {candidate[:12000]}
             ),
         )),
     }
+    if plan_reason == "user_revise" or str(state.get("task_plan_revise_guidance") or "").strip():
+        planner_update["task_plan_revise_guidance"] = ""
+    return planner_update
 
 
 async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
@@ -2009,6 +1977,12 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             "retryable": reason in {"required_work_failed", "no_todos"},
         }
     return update
+
+
+def deep_task_planner_route(state: Dict[str, Any]) -> str:
+    if state.get("task_identical_replan_skipped"):
+        return "schedule"
+    return "review"
 
 
 def deep_task_route(state: Dict[str, Any]) -> str:

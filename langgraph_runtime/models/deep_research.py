@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
+from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 
 DEEP_RESEARCH_WORKFLOW_ID = "deep_research_agent"
@@ -209,29 +209,14 @@ class DeepResearchPlanProposal(BaseModel):
     incorporated_correction_ids: List[str] = Field(default_factory=list, max_length=100)
     plan_repair_warnings: List[str] = Field(default_factory=list, max_length=50)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _repair_todo_dependencies(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            repaired, _ = repair_plan_todo_dependencies(data)
-            return repaired
-        return data
-
     @model_validator(mode="after")
     def validate_dag(self):
         by_id = {todo.id: todo for todo in self.todos}
         if len(by_id) != len(self.todos):
             raise ValueError("todo ids must be unique")
-        repair_warnings = list(self.plan_repair_warnings)
-        for todo in self.todos:
-            missing = sorted(set(todo.dependency_ids) - set(by_id))
-            if missing:
-                repair_warnings.append(
-                    f"todo {todo.id}: dropped unknown dependencies {', '.join(missing)}"
-                )
-                todo.dependency_ids = [dep for dep in todo.dependency_ids if dep in by_id]
-        if repair_warnings:
-            self.plan_repair_warnings = list(dict.fromkeys(repair_warnings))
+        dependency_errors = plan_dependency_errors(self.model_dump(mode="json"))
+        if dependency_errors:
+            raise ValueError(dependency_errors[0]["message"])
         visiting: set[str] = set()
         visited: set[str] = set()
 

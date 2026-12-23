@@ -140,7 +140,12 @@ def collect_hitl_policy_errors(hitl_policy: Any, workflow_id: Any, graph: Any) -
                 errors.append(f"hitl_policy.gates.{gate_id}.allowed_actions unsupported: {', '.join(unsupported)}")
             if mode == HitlMode.CHOICE.value and AgentRunResumeAction.APPROVE_SELECTED.value not in allowed_actions:
                 errors.append(f"hitl_policy.gates.{gate_id}.allowed_actions must include approve_selected for choice gates")
-            if mode == HitlMode.APPROVAL.value and AgentRunResumeAction.APPROVE.value not in allowed_actions:
+            plan_review_gate = str(gate.get("interrupt_type") or effective_gate.get("interrupt_type") or "") == "plan_review"
+            if (
+                mode == HitlMode.APPROVAL.value
+                and AgentRunResumeAction.APPROVE.value not in allowed_actions
+                and not plan_review_gate
+            ):
                 errors.append(f"hitl_policy.gates.{gate_id}.allowed_actions must include approve for approval gates")
         default_action = gate.get("default_action")
         if isinstance(default_action, str) and allowed_actions and default_action not in allowed_actions:

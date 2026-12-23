@@ -306,6 +306,8 @@ class RouterRagState(TypedDict, total=False):
     task_run_plan_count: int
     task_plan: Dict[str, Any]
     task_plan_changes: List[Dict[str, Any]]
+    task_plan_revise_guidance: str
+    task_identical_replan_skipped: bool
     task_todos: List[Dict[str, Any]]
     task_work_item: Dict[str, Any]
     task_work_items: List[Dict[str, Any]]

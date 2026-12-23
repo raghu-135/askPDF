@@ -356,7 +356,7 @@ def _patch_app_session_makers(monkeypatch, session_maker):
         monkeypatch.setattr(db_api, attr, None)
 
 
-def _patch_fake_langgraph_runtime(monkeypatch, fake_adapter) -> None:
+def _patch_fake_langgraph_runtime(monkeypatch, fake_adapter, *, extra_adapters=None) -> None:
     """Route both runtime registry and LangGraph builder calls through one fake HTTP adapter."""
 
     from app.runtime import builder_registry as builder_registry_module
@@ -366,10 +366,11 @@ def _patch_fake_langgraph_runtime(monkeypatch, fake_adapter) -> None:
     from app.runtime.langgraph_builder import LangGraphBuilderProvider
     from app.runtime.registry import RuntimeRegistry
 
+    registered = [fake_adapter, *(extra_adapters or [])]
     monkeypatch.setattr(
         registry_module,
         "_registry",
-        RuntimeRegistry(adapters=[fake_adapter]),
+        RuntimeRegistry(adapters=registered),
     )
     monkeypatch.setattr(
         builder_registry_module,
@@ -411,13 +412,28 @@ def api_client(test_database_url, monkeypatch) -> Generator:
     # depending on a separately deployed runtime.  This is an explicit HTTP
     # test double, never a production registry fallback.
     fake_runtime = FakeRuntimeServer()
+    fake_hermes_runtime = FakeRuntimeServer()
     monkeypatch.setenv("LANGGRAPH_RUNTIME_URL", "http://fake-langgraph-runtime")
     monkeypatch.setenv("LANGGRAPH_RUNTIME_TOKEN", "test-langgraph-runtime-token-32-characters")
+    monkeypatch.setenv("HERMES_RUNTIME_URL", "http://fake-hermes-runtime")
+    hermes_profiles = {
+        value.strip()
+        for value in os.environ.get("COMPOSE_PROFILES", "").split(",")
+        if value.strip()
+    }
+    hermes_profiles.add("hermes")
+    monkeypatch.setenv("COMPOSE_PROFILES", ",".join(sorted(hermes_profiles)))
     fake_adapter = HttpLangGraphRuntimeAdapter(
         base_url="http://fake-langgraph-runtime",
         client=fake_runtime.client(),
     )
-    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter)
+    from app.runtime.hermes_adapter import HermesRuntimeAdapter
+
+    hermes_adapter = HermesRuntimeAdapter(
+        base_url="http://fake-hermes-runtime",
+        client=fake_hermes_runtime.client(),
+    )
+    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter, extra_adapters=[hermes_adapter])
 
     import main as main_module
 
@@ -448,13 +464,28 @@ async def async_api_client(test_session_maker, monkeypatch) -> AsyncGenerator[As
     from tests.support.fake_runtime import FakeRuntimeServer
 
     fake_runtime = FakeRuntimeServer()
+    fake_hermes_runtime = FakeRuntimeServer()
     monkeypatch.setenv("LANGGRAPH_RUNTIME_URL", "http://fake-langgraph-runtime")
     monkeypatch.setenv("LANGGRAPH_RUNTIME_TOKEN", "test-langgraph-runtime-token-32-characters")
+    monkeypatch.setenv("HERMES_RUNTIME_URL", "http://fake-hermes-runtime")
+    hermes_profiles = {
+        value.strip()
+        for value in os.environ.get("COMPOSE_PROFILES", "").split(",")
+        if value.strip()
+    }
+    hermes_profiles.add("hermes")
+    monkeypatch.setenv("COMPOSE_PROFILES", ",".join(sorted(hermes_profiles)))
     fake_adapter = HttpLangGraphRuntimeAdapter(
         base_url="http://fake-langgraph-runtime",
         client=fake_runtime.client(),
     )
-    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter)
+    from app.runtime.hermes_adapter import HermesRuntimeAdapter
+
+    hermes_adapter = HermesRuntimeAdapter(
+        base_url="http://fake-hermes-runtime",
+        client=fake_hermes_runtime.client(),
+    )
+    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter, extra_adapters=[hermes_adapter])
 
     import main as main_module
 

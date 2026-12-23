@@ -22,7 +22,12 @@ from langgraph_runtime.workflows.enums import (
 )
 from langgraph_runtime.workflows.route_registry import route_function_allowed_for_node_type
 from langgraph_runtime.workflows.parallel_runtime import dispatch_sends, serial_dispatch_next
-from langgraph_runtime.workflows.deep_research_nodes import budget_review_route, deep_task_dispatch_sends, deep_task_route
+from langgraph_runtime.workflows.deep_research_nodes import (
+    budget_review_route,
+    deep_task_dispatch_sends,
+    deep_task_planner_route,
+    deep_task_route,
+)
 
 
 def router_route(state: Dict[str, Any]) -> str:
@@ -105,6 +110,8 @@ def route_function_for_edge(
             return grounded_answer_route
         if route_fn_id == RouteFunctionId.DEEP_TASK_DISPATCH.value:
             return deep_task_dispatch_sends
+        if route_fn_id == RouteFunctionId.DEEP_TASK_PLANNER_ROUTE.value:
+            return deep_task_planner_route
         if route_fn_id == RouteFunctionId.DEEP_TASK.value:
             return deep_task_route
         if route_fn_id == RouteFunctionId.BUDGET_REVIEW.value:

@@ -14,6 +14,7 @@ from app.product_orchestration.service import AgentRunService
 from app.db import get_thread, get_thread_settings
 from app.models.deep_research import (
     AgentTaskBudgetReviewRequest,
+    AgentTaskPlanReviewRequest,
     AgentTaskCommandRequest,
     AgentTaskCourseCorrectionRequest,
     AgentTaskCreateRequest,
@@ -169,6 +170,8 @@ async def _task_payload(task: Any) -> dict[str, Any]:
     }
     turns = await repository.list_task_turns(task.id)
     payload["turns"] = [repository.turn_to_payload(turn) for turn in turns]
+    review_status = "proposed" if task.current_phase == "plan_review" else "accepted"
+    payload["current_plan"] = await repository.current_plan_payload(task.id, review_status=review_status)
     return apply_task_contract_fields(payload, task)
 
 
@@ -280,7 +283,13 @@ async def _require_task_capability(task: Any, action: str) -> None:
 def _conflict(exc: repository.AgentTaskConflict) -> HTTPException:
     if exc.code in {"task_not_found", "final_report_not_found"}:
         status_code = 404
-    elif exc.code == "task_turn_canvas_required":
+    elif exc.code in {
+        "task_turn_canvas_required",
+        "plan_review_plan_required",
+        "plan_review_guidance_required",
+        "plan_review_decision_invalid",
+        "plan_invalid",
+    }:
         status_code = 400
     else:
         status_code = 409
@@ -715,6 +724,46 @@ async def respond_to_agent_task_result_review(
             "linked_run": _run_payload(linked_run) if linked_run is not None else None,
             "duplicate": duplicate,
         }
+    except repository.AgentTaskConflict as exc:
+        raise _conflict(exc) from exc
+
+
+@router.post("/agent-tasks/{task_id}/plan-review/responses")
+async def respond_to_agent_task_plan_review(
+    task_id: str,
+    req: AgentTaskPlanReviewRequest,
+    thread_id: str = Query(min_length=1),
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=200),
+):
+    task = await _owned_task(task_id, thread_id)
+    require_valid_task_contract(task)
+    run = await repository.get_task_run(task.id)
+    if run is None or run.id != req.run_id:
+        raise HTTPException(status_code=404, detail={"code": "task_run_missing"})
+    try:
+        task = await repository.align_product_owned_review_state(task_id, req.run_id)
+        run = await repository.get_task_run(task.id) or run
+        await require_capability(
+            definition_from_run(run),
+            RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND,
+            registry=get_runtime_registry(),
+            run=run,
+            task=task,
+        )
+    except AgentRuntimeError as exc:
+        raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
+    try:
+        task, duplicate = await repository.respond_to_plan_review(
+            task_id,
+            run_id=req.run_id,
+            interrupt_id=req.interrupt_id,
+            expected_version=req.expected_version,
+            decision=req.decision,
+            plan=req.plan,
+            guidance=req.guidance,
+            idempotency_key=idempotency_key,
+        )
+        return {"task": await _task_payload(task), "duplicate": duplicate}
     except repository.AgentTaskConflict as exc:
         raise _conflict(exc) from exc
 
