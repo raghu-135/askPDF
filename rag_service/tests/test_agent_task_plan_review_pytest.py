@@ -105,6 +105,116 @@ async def test_plan_review_respond_accept(test_session_maker, sample_thread):
 
 
 @pytest.mark.asyncio
+async def test_persist_plan_user_revise_clears_plan_revise_context(test_session_maker, sample_thread):
+    from app.models.deep_research import DeepResearchPlanProposal, DeepResearchTodoProposal, SubagentProfileId
+
+    task, run = await _task_and_run(test_session_maker, sample_thread)
+    async with test_session_maker() as session:
+        async with session.begin():
+            from app.db.models_sqlmodel import AgentTask
+
+            stored = await session.get(AgentTask, task.id)
+            config = dict(stored.config_json or {})
+            config["plan_revise_context"] = [{
+                "guidance": "Add more synthesis",
+                "source_run_id": run.id,
+                "idempotency_key": "revise-1",
+                "submitted_at": "2020-01-01T00:00:00+00:00",
+            }]
+            replace_jsonb_field(stored, "config_json", config)
+
+    plan = DeepResearchPlanProposal(
+        objective="Revised",
+        success_criteria=["done"],
+        todos=[
+            DeepResearchTodoProposal(
+                id="todo-1",
+                title="Step",
+                description="Do work",
+                completion_criteria="Complete",
+                priority=1,
+                required=True,
+                dependency_ids=[],
+                profile_id=SubagentProfileId.DOCUMENT,
+            ),
+        ],
+    )
+    await repository.persist_plan(
+        task.id,
+        plan,
+        agent_run_id=run.id,
+        reason="user_revise",
+        planner_visit=1,
+    )
+    refreshed = await repository.get_task(task.id)
+    config = refreshed.config_json or {}
+    assert "plan_revise_context" not in config
+    assert _latest_plan_revise_guidance(config) == ""
+
+
+def _latest_plan_revise_guidance(config) -> str:
+    from collections.abc import Mapping
+
+    entries = [
+        dict(value)
+        for value in (config or {}).get("plan_revise_context") or []
+        if isinstance(value, Mapping)
+    ]
+    latest = entries[-1] if entries else {}
+    return str(latest.get("guidance") or "").strip()
+
+
+@pytest.mark.asyncio
+async def test_completed_revise_plan_does_not_leave_guidance_for_next_runtime_start(
+    test_session_maker, sample_thread,
+):
+    """After user_revise persists a new plan, a later bounded start must not reload old guidance."""
+
+    from app.models.deep_research import DeepResearchPlanProposal, DeepResearchTodoProposal, SubagentProfileId
+
+    task, run = await _task_and_run(test_session_maker, sample_thread)
+    async with test_session_maker() as session:
+        async with session.begin():
+            from app.db.models_sqlmodel import AgentTask
+
+            stored = await session.get(AgentTask, task.id)
+            config = dict(stored.config_json or {})
+            config["plan_revise_context"] = [{
+                "guidance": "Old revise text that must not return",
+                "source_run_id": run.id,
+                "idempotency_key": "revise-before-persist",
+                "submitted_at": "2020-01-01T00:00:00+00:00",
+            }]
+            replace_jsonb_field(stored, "config_json", config)
+
+    plan = DeepResearchPlanProposal(
+        objective="Replanned after revise",
+        success_criteria=["done"],
+        todos=[
+            DeepResearchTodoProposal(
+                id="todo-replan",
+                title="Step",
+                description="Work",
+                completion_criteria="Done",
+                priority=1,
+                required=True,
+                dependency_ids=[],
+                profile_id=SubagentProfileId.DOCUMENT,
+            ),
+        ],
+    )
+    await repository.persist_plan(
+        task.id,
+        plan,
+        agent_run_id=run.id,
+        reason="user_revise",
+        planner_visit=2,
+    )
+    refreshed = await repository.get_task(task.id)
+    assert _latest_plan_revise_guidance(refreshed.config_json or {}) == ""
+
+
+@pytest.mark.asyncio
 async def test_plan_review_rejects_without_pending(test_session_maker, sample_thread):
     task, run = await _task_and_run(test_session_maker, sample_thread)
     with pytest.raises(AgentTaskConflict) as conflict:

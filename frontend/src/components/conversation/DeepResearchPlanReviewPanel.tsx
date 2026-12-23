@@ -21,9 +21,7 @@ import { DeepResearchGuidanceField } from './DeepResearchDecisionContent';
 const PROFILE_OPTIONS = [
   'document_researcher',
   'web_researcher',
-  'synthesis_reviewer',
-  'data_analyst',
-  'general_researcher',
+  'memory_researcher',
 ] as const;
 
 type Props = {
@@ -114,8 +112,8 @@ export default function DeepResearchPlanReviewPanel({
     const nextTodo: DeepResearchPlanTodo = {
       id,
       title: 'New todo',
-      description: '',
-      completion_criteria: '',
+      description: 'Describe what this step should do.',
+      completion_criteria: 'Describe how to tell this step is complete.',
       dependency_ids: [],
       priority: 0,
       required: true,

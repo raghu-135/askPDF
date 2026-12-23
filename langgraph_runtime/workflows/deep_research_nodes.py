@@ -1174,7 +1174,7 @@ Previous candidate (untrusted, bounded): {candidate[:12000]}
         "plan": proposal.model_dump(mode="json"),
         "correction_ids": [str(value.get("id")) for value in course_corrections if value.get("id")],
     }
-    return {
+    planner_update: Dict[str, Any] = {
         "task_version": max(
             [int(state.get("task_version") or 0)]
             + [int(value.get("observed_task_version") or 0) for value in course_corrections]
@@ -1201,6 +1201,9 @@ Previous candidate (untrusted, bounded): {candidate[:12000]}
             ),
         )),
     }
+    if plan_reason == "user_revise" or str(state.get("task_plan_revise_guidance") or "").strip():
+        planner_update["task_plan_revise_guidance"] = ""
+    return planner_update
 
 
 async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:

@@ -28,6 +28,11 @@ def _config() -> dict:
         "browser_access_mode": "off",
         "use_web_search": False,
         "use_browser_access": False,
+        "enabled_profiles": [
+            "document_researcher",
+            "web_researcher",
+            "memory_researcher",
+        ],
         "limits": {
             "max_todos": 50,
             "max_plan_revisions": 8,

@@ -68,10 +68,15 @@ Visual prefetch contract tests:
 
 Editable plan review (Milestone 4A):
 `rag_service/tests/test_agent_task_plan_review_pytest.py` (projection, scheduler
-gate, repository responses), `langgraph_runtime/tests/test_deep_research_controls_pytest.py`
-and `langgraph_runtime/tests/test_builtin_workflow_runtime_validation_pytest.py`
+gate, repository responses, revise-context retirement),
+`rag_service/tests/test_agent_task_plan_review_api_pytest.py` (unmocked HTTP plan
+review accept / accept_edited / revise and real capability denial),
+`langgraph_runtime/tests/test_deep_research_plan_review_gate_pytest.py` (identical
+replan routing, resume channel reload),
+`langgraph_runtime/tests/test_deep_research_controls_pytest.py` and
+`langgraph_runtime/tests/test_builtin_workflow_runtime_validation_pytest.py`
 (graph gate), `frontend/tests/deep-research-plan-review.test.mjs` (product
-endpoint, not `resumeAgentRun`). Hermes prefetch metadata:
+endpoint, not `resumeAgentRun`). Hermes prefetch via `execute_claimed_task`:
 `rag_service/tests/test_hermes_visual_prefetch_pytest.py`.
 
 ## Useful commands

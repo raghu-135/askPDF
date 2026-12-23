@@ -941,3 +941,46 @@ async def test_unsubmitted_task_cancel_remains_product_local():
         task=SimpleNamespace(status="queued"),
     )
     assert capabilities.operations[RuntimeOperationId.TASK_CANCEL].enabled is True
+
+
+@pytest.mark.asyncio
+async def test_langgraph_plan_review_pending_enables_response_and_run_resume():
+    from app.models.deep_research import AgentTaskStatus
+    from app.runtime.http_adapter import HttpLangGraphRuntimeAdapter
+    from tests.support.fake_runtime import FakeRuntimeServer
+
+    adapter = HttpLangGraphRuntimeAdapter(
+        base_url="http://fake-langgraph-runtime",
+        client=FakeRuntimeServer().client(),
+    )
+    definition = AgentDefinition("deep_research_agent", "langgraph", "langgraph_graph", category="deep")
+    run = SimpleNamespace(
+        id="run-plan-review",
+        status="awaiting_human",
+        pending_interrupt_json={
+            "type": "plan_review",
+            "status": "pending",
+            "response_operation": "task.plan_review.respond",
+        },
+        runtime_binding_json={"checkpoint_id": "cp-1"},
+        runtime_binding_status="active",
+        run_metadata_json={},
+    )
+    capabilities = await resolve_capabilities(
+        definition,
+        registry=RuntimeRegistry(adapters=[adapter]),
+        run=run,
+        task=SimpleNamespace(status=AgentTaskStatus.AWAITING_APPROVAL.value),
+    )
+    run_resume = capabilities.operations[RuntimeOperationId.RUN_RESUME]
+    plan_review = capabilities.operations[RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND]
+    assert run_resume.enabled is True
+    assert plan_review.enabled is True
+
+    await require_capability(
+        definition,
+        RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND,
+        registry=RuntimeRegistry(adapters=[adapter]),
+        run=run,
+        task=SimpleNamespace(status=AgentTaskStatus.AWAITING_APPROVAL.value),
+    )

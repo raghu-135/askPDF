@@ -365,6 +365,14 @@ async def get_latest_plan(task_id: str, *, agent_run_id: Optional[str] = None) -
         return (await session.execute(query.order_by(AgentTaskPlanRevision.revision.desc()).limit(1))).scalar_one_or_none()
 
 
+def _retire_plan_revise_context(config: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Drop consumed planner revise guidance from durable task config."""
+
+    updated = dict(config or {})
+    updated.pop("plan_revise_context", None)
+    return updated
+
+
 async def normalize_plan_review_pending_interrupt(
     task_id: str,
     pending: Mapping[str, Any],
@@ -1635,6 +1643,8 @@ async def persist_plan(
             await session.flush()
             task.total_todos = len(persisted)
             task.current_phase = "planned"
+            if reason in {"user_edit", "user_revise"}:
+                replace_jsonb_field(task, "config_json", _retire_plan_revise_context(task.config_json))
             task.version += 1
             await _append_event(
                 session, task, "plan.superseded" if reason == "course_correction" else "plan.revised",
@@ -2526,6 +2536,8 @@ async def respond_to_plan_review(
                 })
                 config["plan_revise_context"] = entries[-5:]
                 replace_jsonb_field(task, "config_json", config)
+            elif decision in {"accept", "accept_edited"}:
+                replace_jsonb_field(task, "config_json", _retire_plan_revise_context(task.config_json))
 
             pending["status"] = "resolved"
             pending["resolved_at"] = now.isoformat()
