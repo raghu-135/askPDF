@@ -596,7 +596,7 @@ async def submit_agent_task_turn(
     if workflow is None:
         raise HTTPException(status_code=409, detail={"code": "agent_workflow_unavailable"})
     try:
-        task, turn, duplicate = await repository.submit_task_turn(
+        await repository.validate_task_turn_admission(
             task_id,
             thread_id=thread_id,
             expected_version=req.expected_version,
@@ -604,7 +604,6 @@ async def submit_agent_task_turn(
             canvas_id=req.canvas_id,
             section_title=req.section_title,
             excerpt=req.excerpt,
-            idempotency_key=idempotency_key,
         )
     except repository.AgentTaskConflict as exc:
         if exc.code == "not_found":
@@ -631,6 +630,16 @@ async def submit_agent_task_turn(
     except AgentRuntimeError as exc:
         raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
     try:
+        task, turn, duplicate = await repository.submit_task_turn(
+            task_id,
+            thread_id=thread_id,
+            expected_version=req.expected_version,
+            instruction=req.instruction,
+            canvas_id=req.canvas_id,
+            section_title=req.section_title,
+            excerpt=req.excerpt,
+            idempotency_key=idempotency_key,
+        )
         linked_run = None
         existing_linked = None
         if turn.linked_run_id:

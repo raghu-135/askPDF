@@ -138,3 +138,38 @@ async def test_http_post_turn_review_pending_returns_409(async_api_client, sampl
     )
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "task_turn_review_pending"
+
+
+@pytest.mark.asyncio
+async def test_http_post_turn_capability_unavailable_leaves_task_completed(
+    async_api_client, sample_thread, test_session_maker, monkeypatch,
+):
+    from app.api import agent_tasks
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+    from tests.test_agent_task_turns_pytest import _completed_task
+
+    async def deny_turn_capability(*_args, **_kwargs):
+        raise AgentRuntimeError(
+            "runtime_capability_unavailable",
+            "Task turn submit is unavailable",
+            retryable=False,
+        )
+
+    monkeypatch.setattr(agent_tasks, "require_capability", deny_turn_capability)
+
+    task = await _completed_task(
+        test_session_maker, sample_thread, key="http-turn-cap-deny", user_id="admin"
+    )
+    version_before = task.version
+    response = await async_api_client.post(
+        f"/api/agent-tasks/{task.id}/turns",
+        params={"thread_id": sample_thread.id},
+        headers={"Idempotency-Key": "http-turn-cap-deny"},
+        json={"expected_version": task.version, "instruction": "Should not queue."},
+    )
+    assert response.status_code == 409, response.text
+    refreshed = await repository.get_task(task.id)
+    assert refreshed is not None
+    assert refreshed.status == AgentTaskStatus.COMPLETED.value
+    assert refreshed.version == version_before
+    assert await repository.list_task_turns(task.id) == []

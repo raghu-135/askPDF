@@ -576,18 +576,10 @@ async def resolve_run_capability_resolution(
     if task_turn is not None:
         from app.services.agent_task_contract import validate_task_contract
 
-        turn_queued = (
-            task is not None
-            and task_status == AgentTaskStatus.QUEUED.value
-            and str(getattr(task, "current_phase", "") or "") == "task_turn_queued"
-        )
         if (
             task is not None
+            and task_status == AgentTaskStatus.COMPLETED.value
             and validate_task_contract(task) is None
-            and (
-                task_status == AgentTaskStatus.COMPLETED.value
-                or turn_queued
-            )
         ):
             task_turn = replace(
                 task_turn,

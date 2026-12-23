@@ -59,7 +59,9 @@ assigned or explicitly excluded. Post-accept task follow-up coverage lives in
 `rag_service/tests/test_agent_task_turns_pytest.py` (turn persistence, runtime
 question builder, canvas rewrite errors) and
 `rag_service/tests/test_agent_task_routes_pytest.py` (HTTP `POST .../turns`
-admission: 202, 422 whitespace instruction, 400 `task_turn_canvas_required`).
+admission: 202, 422 whitespace instruction, 400 `task_turn_canvas_required`,
+409 `task_turn_review_pending`, and 409 when `TASK_TURN_SUBMIT` is unavailable
+without mutating a completed task).
 Visual prefetch contract tests:
 `rag_service/tests/test_document_visual_inspection_protocol_pytest.py` and
 `langgraph_runtime/tests/test_canvas_document_visuals_pytest.py`.
