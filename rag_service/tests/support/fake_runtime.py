@@ -13,7 +13,37 @@ from typing import Any
 
 import httpx
 
-from runtime_protocol.protocol import json_payload
+from runtime_protocol.protocol import json_envelope
+
+
+def _runtime_capabilities() -> dict[str, Any]:
+    return {
+        "operations": {
+            "run.start": {
+                "support": "native",
+                "owner": "runtime",
+                "enabled": True,
+            },
+        },
+        "features": {},
+        "deployment": {"runtime_available": True, "checkpoint_available": True},
+        "behavior": {
+            "continuation_semantics": "same_run_safe_boundary",
+            "usage_accounting_owner": "runtime",
+            "preserves_run_id": True,
+            "artifact_inheritance": "valid_artifacts",
+            "supports_orchestration_delta": True,
+            "required_input_fields": [],
+            "supports_pause_resume": True,
+            "supports_course_correction": True,
+            "budget_boundary_owner": "runtime",
+            "grounding_owner": "runtime",
+        },
+    }
+
+
+def _envelope(result: Mapping[str, Any]) -> dict[str, Any]:
+    return json_envelope(status="ok", result=dict(result))
 
 
 class FakeRuntimeServer:
@@ -27,38 +57,40 @@ class FakeRuntimeServer:
         if path in {"/startupz", "/readyz"}:
             return {"status": "ok", "checks": {}}
         if path == "/v1/capabilities":
-            return json_payload({"capabilities": {"operations": {}, "features": {}, "deployment": {}}})
+            return _envelope({"capabilities": _runtime_capabilities()})
         if path == "/v1/validate":
-            return json_payload({"validation": {"valid": True, "issues": [], "diagnostics": {}}})
+            return _envelope({"validation": {"valid": True, "issues": [], "diagnostics": {}}})
         if path == "/v1/resolve":
-            return json_payload({"resolved_spec": dict(body.get("spec") or {})})
+            spec = body.get("spec") if isinstance(body, Mapping) else {}
+            config = dict(spec.get("config") or {}) if isinstance(spec, Mapping) else {}
+            config.setdefault("use_reranker", False)
+            config.setdefault("allowed_tool_ids", [])
+            return _envelope({"resolved_spec": {"config": config}})
         if path == "/v1/catalog":
-            return json_payload({"catalog": {"framework": "langgraph", "builder_id": "langgraph_graph"}})
+            return _envelope({"catalog": {"framework": "langgraph", "builder_id": "langgraph_graph"}})
         if path == "/v1/prompt-preview":
-            return json_payload({"prompt": "fake runtime prompt"})
+            return _envelope({"prompt": "fake runtime prompt"})
         if path.endswith("/events"):
-            return json_payload({"events": self.events.get(str(body.get("run_id") or request.url.path), [])})
+            return _envelope({"events": self.events.get(str(body.get("run_id") or request.url.path), [])})
         if path.endswith("/inspect"):
-            return json_payload({"state": {}})
+            return _envelope({"state": {}})
         if path.endswith("/pause"):
-            return json_payload({"result": {"status": "pause_requested"}})
+            return _envelope({"status": "pause_requested"})
         if path.endswith("/cancel"):
-            return json_payload({"result": {"status": "cancelled"}})
+            return _envelope({"status": "cancelled"})
         if request.method == "DELETE" and path.startswith("/v1/runs/"):
             run_id = path.rsplit("/", 1)[-1]
-            return json_payload({
-                "result": {
-                    "run_id": run_id,
-                    "status": "cleaned",
-                    "checkpoint": {"status": "not_bound"},
-                    "execution_store": {"status": "cleaned"},
-                }
+            return _envelope({
+                "run_id": run_id,
+                "status": "cleaned",
+                "checkpoint": {"status": "not_bound"},
+                "execution_store": {"status": "cleaned"},
             })
         if path.endswith("/continue") or path.endswith("/resume") or path.endswith("/retry"):
-            return json_payload({"result": {"status": "completed", "output": {}}})
+            return _envelope({"status": "completed", "output": {}})
         if path.endswith("/start"):
-            return json_payload({"result": {"status": "completed", "output": {}}})
-        return json_payload({"result": {}})
+            return _envelope({"status": "completed", "output": {}})
+        return _envelope({})
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -66,14 +98,24 @@ class FakeRuntimeServer:
             body = json.loads(request.content or b"{}")
         except (TypeError, ValueError):
             body = {}
-        response = self.responses.get(request.url.path)
-        if callable(response):
-            response = response(request, body)
-        if response is None:
-            response = self._default(request, body)
-        if isinstance(response, httpx.Response):
-            return response
-        return httpx.Response(200, json=response, request=request)
+        try:
+            response = self.responses.get(request.url.path)
+            if callable(response):
+                response = response(request, body)
+            if response is None:
+                response = self._default(request, body)
+            if isinstance(response, httpx.Response):
+                return response
+            return httpx.Response(200, json=response, request=request)
+        except Exception as exc:
+            return httpx.Response(
+                500,
+                json=json_envelope(
+                    status="error",
+                    error={"code": "fake_runtime_error", "safe_message": str(exc), "retryable": False},
+                ),
+                request=request,
+            )
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handler), base_url="http://fake-langgraph-runtime")

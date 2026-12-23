@@ -294,6 +294,8 @@ def _result_from_graph(
                 "result_outcome": task_result.status.value if task_result is not None else str(result.get("result_outcome") or "") or None,
                 "task_result": task_result.to_dict() if task_result is not None else None,
                 "final_artifact_id": str(result.get("final_artifact_id") or "") or None,
+                **({"document_visual_inspection": _public_value(result["document_visual_inspection"])}
+                   if isinstance(result.get("document_visual_inspection"), Mapping) else {}),
                 **({"error": _public_value(result.get("agent_error"))}
                    if isinstance(result.get("agent_error"), Mapping) else {}),
             },

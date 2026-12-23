@@ -1,6 +1,6 @@
-from types import SimpleNamespace
-
 from app.api import agent_tasks
+from app.models.deep_research import AgentTaskStatus
+from app.services import agent_task_repository as repository
 from fastapi import HTTPException
 import pytest
 from starlette.routing import Match
@@ -67,61 +67,22 @@ def test_turn_create_request_rejects_whitespace_instruction():
 
 
 @pytest.mark.asyncio
-async def test_submit_agent_task_turn_endpoint_returns_202(
-    test_session_maker,
-    sample_thread,
-    monkeypatch,
-):
-    from types import SimpleNamespace
-    from unittest.mock import AsyncMock
-
-    from app.api import agent_tasks
-    from app.models.deep_research import AgentTaskTurnCreateRequest
+async def test_http_post_turn_completed_returns_202(async_api_client, sample_thread, test_session_maker):
     from tests.test_agent_task_turns_pytest import _completed_task
 
-    task = await _completed_task(test_session_maker, sample_thread, key="http-turn-ok")
-    from app.time_utils import utc_now
-
-    now = utc_now()
-    turn = SimpleNamespace(
-        id="turn-http",
-        task_id=task.id,
-        sequence=2,
-        instruction="Add a competitor table.",
-        canvas_id=None,
-        section_title=None,
-        excerpt=None,
-        source_run_id=None,
-        linked_run_id=None,
-        status="queued",
-        created_at=now,
+    task = await _completed_task(
+        test_session_maker, sample_thread, key="http-turn-202", user_id="admin"
     )
-    linked_run = SimpleNamespace(id="run-http-turn", status="created")
-    monkeypatch.setattr(agent_tasks, "_owned_task", AsyncMock(return_value=task))
-    monkeypatch.setattr(agent_tasks, "require_capability", AsyncMock(return_value=None))
-    monkeypatch.setattr(agent_tasks, "get_runtime_registry", lambda: None)
-    monkeypatch.setattr(
-        agent_tasks.repository,
-        "submit_task_turn",
-        AsyncMock(return_value=(task, turn, False)),
+    response = await async_api_client.post(
+        f"/api/agent-tasks/{task.id}/turns",
+        params={"thread_id": sample_thread.id},
+        headers={"Idempotency-Key": "http-turn-202"},
+        json={"expected_version": task.version, "instruction": "Add a competitor table."},
     )
-    monkeypatch.setattr(agent_tasks, "ensure_task_run", AsyncMock(return_value=linked_run))
-    monkeypatch.setattr(
-        agent_tasks.repository,
-        "attach_pending_turn_to_run",
-        AsyncMock(return_value=turn),
-    )
-    monkeypatch.setattr(agent_tasks.repository, "get_task", AsyncMock(return_value=task))
-    monkeypatch.setattr(agent_tasks, "_task_payload", AsyncMock(return_value={"id": task.id}))
-    monkeypatch.setattr(agent_tasks, "_run_payload", lambda run: {"id": run.id})
-    response = await agent_tasks.submit_agent_task_turn(
-        task.id,
-        AgentTaskTurnCreateRequest(expected_version=task.version, instruction="Add a competitor table."),
-        thread_id=sample_thread.id,
-        idempotency_key="http-turn-1",
-    )
-    assert response["turn"]["instruction"] == "Add a competitor table."
-    assert response["linked_run"]["id"] == "run-http-turn"
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["turn"]["instruction"] == "Add a competitor table."
+    assert body.get("linked_run", {}).get("id")
 
 
 def test_http_post_turn_whitespace_instruction_returns_422(api_client):
@@ -135,38 +96,45 @@ def test_http_post_turn_whitespace_instruction_returns_422(api_client):
 
 
 @pytest.mark.asyncio
-async def test_http_post_turn_canvas_required_returns_400(
-    test_session_maker,
-    sample_thread,
-    monkeypatch,
-):
-    from unittest.mock import AsyncMock
-
-    from app.api import agent_tasks
-    from app.models.deep_research import AgentTaskTurnCreateRequest
-    from app.services.agent_task_repository import AgentTaskConflict
-    from fastapi import HTTPException
+async def test_http_post_turn_canvas_required_returns_400(async_api_client, sample_thread, test_session_maker):
     from tests.test_agent_task_turns_pytest import _completed_task
 
-    task = await _completed_task(test_session_maker, sample_thread, key="http-turn-canvas")
-    monkeypatch.setattr(agent_tasks, "_owned_task", AsyncMock(return_value=task))
-    monkeypatch.setattr(agent_tasks, "require_capability", AsyncMock(return_value=None))
-    monkeypatch.setattr(agent_tasks, "get_runtime_registry", lambda: None)
-    monkeypatch.setattr(
-        agent_tasks.repository,
-        "submit_task_turn",
-        AsyncMock(side_effect=AgentTaskConflict("task_turn_canvas_required", "canvas_id is required")),
+    task = await _completed_task(
+        test_session_maker, sample_thread, key="http-turn-canvas", user_id="admin"
     )
-    with pytest.raises(HTTPException) as error:
-        await agent_tasks.submit_agent_task_turn(
-            task.id,
-            AgentTaskTurnCreateRequest(
-                expected_version=task.version,
-                instruction="Revise section",
-                section_title="Intro",
-            ),
-            thread_id=sample_thread.id,
-            idempotency_key="http-turn-canvas",
-        )
-    assert error.value.status_code == 400
-    assert error.value.detail["code"] == "task_turn_canvas_required"
+    response = await async_api_client.post(
+        f"/api/agent-tasks/{task.id}/turns",
+        params={"thread_id": sample_thread.id},
+        headers={"Idempotency-Key": "http-turn-canvas"},
+        json={
+            "expected_version": task.version,
+            "instruction": "Revise section",
+            "section_title": "Intro",
+        },
+    )
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "task_turn_canvas_required"
+
+
+@pytest.mark.asyncio
+async def test_http_post_turn_review_pending_returns_409(async_api_client, sample_thread, test_session_maker):
+    from tests.test_agent_task_turns_pytest import _completed_task
+
+    task = await _completed_task(
+        test_session_maker, sample_thread, key="http-turn-review", user_id="admin"
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            locked = await repository.get_task(task.id)
+            locked.status = AgentTaskStatus.AWAITING_APPROVAL.value
+            session.add(locked)
+    task = await repository.get_task(task.id)
+    response = await async_api_client.post(
+        f"/api/agent-tasks/{task.id}/turns",
+        params={"thread_id": sample_thread.id},
+        headers={"Idempotency-Key": "http-turn-review"},
+        json={"expected_version": task.version, "instruction": "Too soon"},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "task_turn_review_pending"

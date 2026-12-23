@@ -1,8 +1,11 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from langgraph_runtime.adapter import _canonical_task_quality
+from langgraph_runtime.workflows.answer_nodes import answer_from_context_node
+from langgraph_runtime.workflows.enums import ToolContractId, WorkflowNodeType
 from langgraph_runtime.agent.tool_registry import validate_tool_call_allowed
 from langgraph_runtime.workflows.canvas_citation_menu import canvas_prompt_sections
 from langgraph_runtime.workflows.canvas_document_visuals import (
@@ -155,6 +158,61 @@ async def test_canvas_emit_off_skips_attempt():
 def test_inspect_document_allowed_from_canvas_synthesis_nodes(node: str):
     validate_tool_call_allowed(ToolName.INSPECT_DOCUMENT.value, node)
     validate_tool_call_allowed("view_pdf_page", node)
+
+
+@pytest.mark.asyncio
+async def test_answer_from_context_node_return_includes_visual_prefetch_gap(monkeypatch):
+    doc_hash = "g" * 32
+
+    async def fake_synthesize(*_args, **_kwargs):
+        return {
+            "answer": "Grounded answer.",
+            "reasoning": "",
+            "reasoning_available": False,
+            "reasoning_format": "none",
+            "response": SimpleNamespace(),
+            "retry_attempts": 0,
+            "published": False,
+            "publish_tool_calls": 0,
+        }
+
+    monkeypatch.setattr(
+        "langgraph_runtime.workflows.answer_nodes.synthesize_with_canvas_publish",
+        fake_synthesize,
+    )
+    monkeypatch.setattr("langgraph_runtime.workflows.answer_nodes._get_llm", lambda *_a, **_k: object())
+    monkeypatch.setattr(
+        "langgraph_runtime.workflows.canvas_document_visuals.invoke_tool_for_node",
+        AsyncMock(side_effect=RuntimeError("inspect failed")),
+    )
+    monkeypatch.setattr(
+        "langgraph_runtime.workflows.canvas_document_visuals.tool_config_for_node",
+        lambda *_a, **_k: {},
+    )
+
+    state = {
+        "workflow_id": "router_rag_agent",
+        "question": "Summarize the chart.",
+        "llm_model": "openai/gpt-4.1-nano",
+        "allowed_tool_ids": ["research_canvas_publish", ToolContractId.DOCUMENT_INSPECTION.value],
+        "pre_fetch_bundle": {"documents": [{"file_hash": doc_hash}]},
+        "document_sources": [{"file_hash": doc_hash}],
+        "evidence_packets": [
+            {
+                "id": "retrieval_worker:1",
+                "source_ids": [f"doc:{doc_hash}:1"],
+                "content": "Revenue grew.",
+            }
+        ],
+        "evidence": "Revenue grew.",
+    }
+    config = {"configurable": {"langgraph_node": WorkflowNodeType.SYNTHESIZER.value}}
+    result = await answer_from_context_node(state, config, node_name=WorkflowNodeType.SYNTHESIZER.value)
+    assert result["document_visual_inspection"]["records"][0]["status"] == "failed"
+    assert any(
+        gap.startswith("document_visual_prefetch_failed:")
+        for gap in result.get("task_result_gaps") or []
+    )
 
 
 def test_canonical_task_quality_includes_visual_gap():

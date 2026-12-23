@@ -352,6 +352,7 @@ class RouterRagState(TypedDict, total=False):
     delegate_child_output: Dict[str, Any]
     delegated_child_runs: List[Dict[str, Any]]
     document_scope_declined: bool
+    document_visual_inspection: Dict[str, Any]
     debug_trace: Dict[str, Any]
 
 

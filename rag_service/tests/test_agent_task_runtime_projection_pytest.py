@@ -390,6 +390,59 @@ async def test_projection_rejects_conflicting_identity_without_partial_state(
 
 
 @pytest.mark.asyncio
+async def test_result_review_interrupt_includes_visual_prefetch_gap(
+    test_session_maker, sample_thread,
+):
+    task, run = await _task_and_run(test_session_maker, sample_thread)
+    doc_hash = "a" * 32
+    visual_gap = (
+        f"document_visual_prefetch_failed: Visual inspection failed for {doc_hash} (failed): inspect failed"
+    )
+    delta = _delta(
+        run_id=run.id,
+        operation_id="visual-gap-result",
+        event_id=f"{run.id}:attempt:1:operation:visual-gap-result:result",
+        task_version=task.version,
+        plan_revision=0,
+        plan=_plan("evidence-a"),
+        todos=({"id": "evidence-a", "status": "completed", "progress": 100},),
+        budget_calls=1,
+        interrupt={"operation": "clear"},
+    )
+    delta = replace(delta, result={
+        "status": "completed",
+        "result_outcome": "completed_with_warnings",
+        "warnings": [],
+        "incomplete_reasons": [visual_gap],
+        "document_visual_inspection": {
+            "attempted": True,
+            "canvas_emit_enabled": True,
+            "document_inspection_enabled": True,
+            "records": [{
+                "document_id": doc_hash,
+                "status": "failed",
+                "code": "document_visual_prefetch_failed",
+                "message": "inspect failed",
+                "visual_assets": [],
+            }],
+        },
+        "task_result": {
+            "status": "completed_with_warnings",
+            "text": "Report with a visual prefetch failure.",
+            "warnings": [],
+            "gaps": [],
+            "usage": {},
+        },
+    })
+
+    await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=delta)
+
+    stored_run = await repository.get_task_run(task.id)
+    gaps = stored_run.pending_interrupt_json.get("gaps") or []
+    assert any(str(gap).startswith("document_visual_prefetch_failed:") for gap in gaps)
+
+
+@pytest.mark.asyncio
 async def test_warning_result_enters_review_in_the_delta_transaction(
     test_session_maker, sample_thread,
 ):

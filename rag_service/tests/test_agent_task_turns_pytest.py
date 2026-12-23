@@ -62,12 +62,18 @@ async def _seed_workflow(test_session_maker) -> None:
             ))
 
 
-async def _completed_task(test_session_maker, sample_thread, *, key: str = "turn-task"):
+async def _completed_task(
+    test_session_maker,
+    sample_thread,
+    *,
+    key: str = "turn-task",
+    user_id: str | None = None,
+):
     await _seed_workflow(test_session_maker)
     task, _ = await repository.create_task(
         thread_id=sample_thread.id,
         project_id=sample_thread.project_id,
-        user_id=None,
+        user_id=user_id,
         workflow_id="deep_research_agent",
         objective="Research competitors",
         idempotency_key=key,

@@ -54,6 +54,22 @@ def thread_document_ids(state: Mapping[str, Any], *, limit: int = MAX_PREFETCH_D
     return collect_thread_document_ids(doc_rows, limit=limit)
 
 
+def visual_prefetch_graph_update(state: Mapping[str, Any]) -> dict[str, Any]:
+    """State keys LangGraph must return from a node (undeclared in-place writes are dropped)."""
+
+    update: dict[str, Any] = {}
+    inspection = state.get("document_visual_inspection")
+    if is_completed_prefetch_outcome(inspection):
+        update["document_visual_inspection"] = dict(inspection)
+    gaps = [str(value) for value in state.get("task_result_gaps") or [] if str(value).strip()]
+    warnings = [dict(item) for item in state.get("task_result_warnings") or [] if isinstance(item, Mapping)]
+    if gaps:
+        update["task_result_gaps"] = gaps
+    if warnings:
+        update["task_result_warnings"] = warnings
+    return update
+
+
 def document_visual_section_from_state(state: Mapping[str, Any]) -> str:
     cached = state.get("document_visual_inspection")
     if cached is None:

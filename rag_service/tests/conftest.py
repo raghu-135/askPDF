@@ -356,6 +356,33 @@ def _patch_app_session_makers(monkeypatch, session_maker):
         monkeypatch.setattr(db_api, attr, None)
 
 
+def _patch_fake_langgraph_runtime(monkeypatch, fake_adapter) -> None:
+    """Route both runtime registry and LangGraph builder calls through one fake HTTP adapter."""
+
+    from app.runtime import builder_registry as builder_registry_module
+    from app.runtime import registry as registry_module
+    from app.runtime.builder_registry import BuilderRegistry
+    from app.runtime.hermes_builder import HermesBuilderProvider
+    from app.runtime.langgraph_builder import LangGraphBuilderProvider
+    from app.runtime.registry import RuntimeRegistry
+
+    monkeypatch.setattr(
+        registry_module,
+        "_registry",
+        RuntimeRegistry(adapters=[fake_adapter]),
+    )
+    monkeypatch.setattr(
+        builder_registry_module,
+        "_registry",
+        BuilderRegistry(
+            providers=[
+                LangGraphBuilderProvider(adapter=fake_adapter),
+                HermesBuilderProvider(),
+            ]
+        ),
+    )
+
+
 def _patch_main_background_workers(monkeypatch, main_module) -> None:
     """Keep API tests from starting DB-backed background loops on the app loop."""
 
@@ -374,8 +401,6 @@ def api_client(test_database_url, monkeypatch) -> Generator:
     """Create a sync FastAPI test client wired to the isolated test database."""
     from fastapi.testclient import TestClient
     from app.runtime.http_adapter import HttpLangGraphRuntimeAdapter
-    from app.runtime.registry import RuntimeRegistry
-    from app.runtime import registry as registry_module
     from tests.support.fake_runtime import FakeRuntimeServer
 
     engine = _build_test_engine(test_database_url)
@@ -392,11 +417,7 @@ def api_client(test_database_url, monkeypatch) -> Generator:
         base_url="http://fake-langgraph-runtime",
         client=fake_runtime.client(),
     )
-    monkeypatch.setattr(
-        registry_module,
-        "_registry",
-        RuntimeRegistry(adapters=[fake_adapter]),
-    )
+    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter)
 
     import main as main_module
 
@@ -421,17 +442,10 @@ def api_client(test_database_url, monkeypatch) -> Generator:
 
 
 @pytest_asyncio.fixture(scope="function")
-async def async_api_client(test_database_url, monkeypatch) -> AsyncGenerator[AsyncClient, None]:
-    """Create an async FastAPI test client wired to the isolated test database."""
+async def async_api_client(test_session_maker, monkeypatch) -> AsyncGenerator[AsyncClient, None]:
+    """Create an async FastAPI test client on the same DB as ``test_session_maker``."""
     from app.runtime.http_adapter import HttpLangGraphRuntimeAdapter
-    from app.runtime.registry import RuntimeRegistry
-    from app.runtime import registry as registry_module
     from tests.support.fake_runtime import FakeRuntimeServer
-
-    engine = _build_test_engine(test_database_url)
-    session_maker = _build_session_maker(engine)
-    await _create_test_schema(engine)
-    _patch_app_session_makers(monkeypatch, session_maker)
 
     fake_runtime = FakeRuntimeServer()
     monkeypatch.setenv("LANGGRAPH_RUNTIME_URL", "http://fake-langgraph-runtime")
@@ -440,11 +454,7 @@ async def async_api_client(test_database_url, monkeypatch) -> AsyncGenerator[Asy
         base_url="http://fake-langgraph-runtime",
         client=fake_runtime.client(),
     )
-    monkeypatch.setattr(
-        registry_module,
-        "_registry",
-        RuntimeRegistry(adapters=[fake_adapter]),
-    )
+    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter)
 
     import main as main_module
 
@@ -460,8 +470,6 @@ async def async_api_client(test_database_url, monkeypatch) -> AsyncGenerator[Asy
             yield client
     finally:
         app.dependency_overrides.clear()
-        await _drop_test_schema(engine)
-        await engine.dispose()
         await _drain_test_loop_tasks()
 
 
