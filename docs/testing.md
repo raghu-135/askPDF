@@ -56,8 +56,13 @@ Highlight-only changes should not bump `EXTRACTION_PIPELINE_VERSION` or
 The backend runner maintains explicit ownership in
 rag_service/tests/test_inventory.json and validates that repository tests are
 assigned or explicitly excluded. Post-accept task follow-up coverage lives in
-`rag_service/tests/test_agent_task_turns_pytest.py` (HTTP admission, turns
-persistence, runtime question marker, canvas rewrite errors).
+`rag_service/tests/test_agent_task_turns_pytest.py` (turn persistence, runtime
+question builder, canvas rewrite errors) and
+`rag_service/tests/test_agent_task_routes_pytest.py` (HTTP `POST .../turns`
+admission: 202, 422 whitespace instruction, 400 `task_turn_canvas_required`).
+Visual prefetch contract tests:
+`rag_service/tests/test_document_visual_inspection_protocol_pytest.py` and
+`langgraph_runtime/tests/test_canvas_document_visuals_pytest.py`.
 
 ## Useful commands
 

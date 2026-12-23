@@ -268,7 +268,9 @@ async def test_cancel_succeeds_with_invalid_configuration(test_session_maker, sa
 
 
 @pytest.mark.asyncio
-async def test_runtime_question_includes_task_followup_marker(test_session_maker, sample_thread, monkeypatch):
+async def test_runtime_question_includes_task_followup_marker(test_session_maker, sample_thread):
+    from app.services.agent_task_runtime import build_task_runtime_question
+
     task = await _completed_task(test_session_maker, sample_thread, key="turn-runtime-q")
     task, turn, _ = await repository.submit_task_turn(
         task.id,
@@ -276,30 +278,14 @@ async def test_runtime_question_includes_task_followup_marker(test_session_maker
         expected_version=task.version,
         instruction="Refresh the executive summary.",
         canvas_id=None,
-        section_title=None,
-        excerpt=None,
+        section_title="Executive summary",
+        excerpt="Old intro",
         idempotency_key="turn-runtime",
     )
-    run = AgentRun(
-        id=str(uuid.uuid4()),
-        thread_id=task.thread_id,
-        workflow_id=task.workflow_id,
-        framework="langgraph",
-        builder_id="langgraph_graph",
-        resolved_spec_json=_spec(),
-        status=AgentRunStatus.RUNNING.value,
-        run_metadata_json={
-            "task_turn_id": turn.id,
-            "task_turn_sequence": turn.sequence,
-        },
-    )
-    async with test_session_maker() as session:
-        async with session.begin():
-            session.add(run)
-    await repository.attach_turn_linked_run(turn.id, run.id)
-    active = await repository.get_active_turn_for_run(task.id, run.id)
-    assert active is not None
-    assert "Refresh the executive summary." in active.instruction
+    question = build_task_runtime_question(objective=task.objective, active_turn=turn)
+    assert f"Task follow-up turn {turn.sequence}: Refresh the executive summary." in question
+    assert "Executive summary" in question
+    assert "Old intro" in question
 
 
 @pytest.mark.asyncio
@@ -583,3 +569,70 @@ async def test_rewrite_unsupported_canvas_returns_tool_error(sample_thread, monk
     assert result.ok is False
     assert result.error is not None
     assert result.error.code == "unsupported_canvas"
+
+
+@pytest.mark.asyncio
+async def test_recovery_required_closes_open_turns(test_session_maker, sample_thread):
+    task = await _completed_task(test_session_maker, sample_thread, key="recovery-turns")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="Continue research",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="recovery-turn",
+    )
+    run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run)
+    await repository.attach_turn_linked_run(turn.id, run.id)
+    await repository.mark_runtime_projection_recovery_required(
+        task.id,
+        run.id,
+        projection={"delta_event_id": "evt-1"},
+        error={"code": "projection_conflict", "message": "failed"},
+    )
+    turns = await repository.list_task_turns(task.id)
+    assert turns[-1].status == "failed"
+
+
+@pytest.mark.asyncio
+async def test_expire_command_closes_open_turns(test_session_maker, sample_thread):
+    from app.db.models_sqlmodel import AgentTask
+    from sqlmodel import select
+
+    task = await _completed_task(test_session_maker, sample_thread, key="expire-turn-task")
+    task, turn, _ = await repository.submit_task_turn(
+        task.id,
+        thread_id=sample_thread.id,
+        expected_version=task.version,
+        instruction="One more pass",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        idempotency_key="expire-turn",
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            row = (await session.execute(select(AgentTask).where(AgentTask.id == task.id).with_for_update())).scalar_one()
+            row.status = AgentTaskStatus.PAUSED.value
+            row.version += 1
+            session.add(row)
+    task = await repository.get_task(task.id)
+    task, _, _ = await repository.apply_command(
+        task.id, action="expire", idempotency_key="expire-cmd", expected_version=task.version,
+    )
+    turns = await repository.list_task_turns(task.id)
+    assert any(item.id == turn.id and item.status == "failed" for item in turns)

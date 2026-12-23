@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from langgraph_runtime.adapter import _canonical_task_quality
 from langgraph_runtime.agent.tool_registry import validate_tool_call_allowed
 from langgraph_runtime.workflows.canvas_citation_menu import canvas_prompt_sections
 from langgraph_runtime.workflows.canvas_document_visuals import (
@@ -29,6 +30,7 @@ def test_format_document_visual_section_renders_json():
     text = format_document_visual_section([
         {
             "document_id": "a" * 32,
+            "status": "ok",
             "page_count": 3,
             "visual_assets": [{"asset_id": "pic-1", "kind": "figure", "page": 1, "caption": "Chart"}],
         }
@@ -40,13 +42,17 @@ def test_format_document_visual_section_renders_json():
 
 def test_canvas_prompt_sections_includes_visual_assets_when_present():
     state = {
-        "document_visual_inspection": [
-            {
-                "document_id": "c" * 32,
-                "page_count": 2,
-                "visual_assets": [],
-            }
-        ],
+        "document_visual_inspection": {
+            "attempted": True,
+            "records": [
+                {
+                    "document_id": "c" * 32,
+                    "status": "ok",
+                    "page_count": 2,
+                    "visual_assets": [],
+                }
+            ],
+        },
         "evidence_packets": [],
     }
     combined = canvas_prompt_sections(state)
@@ -67,6 +73,7 @@ async def test_ensure_canvas_document_visuals_fetches_inspect_document(monkeypat
         return {
             "ok": True,
             "artifacts": {
+                "readiness": "ready",
                 "page_count": 5,
                 "visual_assets": [{"asset_id": "t-1", "kind": "table", "page": 2, "caption": ""}],
             },
@@ -82,17 +89,57 @@ async def test_ensure_canvas_document_visuals_fetches_inspect_document(monkeypat
     )
 
     await ensure_canvas_document_visuals_in_state(state, {}, node="synthesizer")
-    assert state["document_visual_inspection"][0]["visual_assets"][0]["asset_id"] == "t-1"
+    record = state["document_visual_inspection"]["records"][0]
+    assert record["status"] == "ok"
+    assert record["visual_assets"][0]["asset_id"] == "t-1"
 
 
 @pytest.mark.asyncio
-async def test_ensure_canvas_document_visuals_degrades_when_inspect_disabled():
+async def test_ensure_canvas_document_visuals_records_failure_gap(monkeypatch):
+    state = {
+        "allowed_tool_ids": [ToolContractId.DOCUMENT_INSPECTION.value, "research_canvas_publish"],
+        "pre_fetch_bundle": {"documents": [{"file_hash": "e" * 32}]},
+    }
+    monkeypatch.setattr(
+        "langgraph_runtime.workflows.canvas_document_visuals.invoke_tool_for_node",
+        AsyncMock(side_effect=RuntimeError("boom")),
+    )
+    monkeypatch.setattr(
+        "langgraph_runtime.workflows.canvas_document_visuals.tool_config_for_node",
+        lambda *args, **kwargs: {},
+    )
+    await ensure_canvas_document_visuals_in_state(state, {}, node="synthesizer")
+    assert state["document_visual_inspection"]["records"][0]["status"] == "failed"
+    assert any(
+        str(gap).startswith("document_visual_prefetch_failed:")
+        for gap in state.get("task_result_gaps") or []
+    )
+
+
+@pytest.mark.asyncio
+async def test_ensure_canvas_document_visuals_unavailable_when_inspect_disabled():
     state = {
         "allowed_tool_ids": ["research_canvas_publish"],
         "pre_fetch_bundle": {"documents": [{"file_hash": "e" * 32}]},
     }
     await ensure_canvas_document_visuals_in_state(state, {}, node="synthesizer")
-    assert state["document_visual_inspection"] == []
+    assert state["document_visual_inspection"]["attempted"] is True
+    assert state["document_visual_inspection"]["records"][0]["status"] == "unavailable"
+    assert any(
+        gap.startswith("document_visual_inspection_unavailable:")
+        for gap in state.get("task_result_gaps") or []
+    )
+
+
+@pytest.mark.asyncio
+async def test_canvas_emit_off_skips_attempt():
+    state = {
+        "allowed_tool_ids": [ToolContractId.DOCUMENT_INSPECTION.value],
+        "pre_fetch_bundle": {"documents": [{"file_hash": "f" * 32}]},
+    }
+    await ensure_canvas_document_visuals_in_state(state, {}, node="synthesizer")
+    assert state["document_visual_inspection"]["attempted"] is False
+    assert state.get("task_result_gaps") in (None, [])
 
 
 @pytest.mark.parametrize(
@@ -110,29 +157,17 @@ def test_inspect_document_allowed_from_canvas_synthesis_nodes(node: str):
     validate_tool_call_allowed("view_pdf_page", node)
 
 
-@pytest.mark.asyncio
-async def test_ensure_canvas_document_visuals_uses_real_caller_node_contract(monkeypatch):
-    """Regression: synthesizer must pass tool_config_for_node caller-node validation."""
-    state = {
-        "allowed_tool_ids": [
-            ToolContractId.DOCUMENT_INSPECTION.value,
-            "research_canvas_publish",
-        ],
-        "agent_run_id": "run-contract-test",
-        "pre_fetch_bundle": {"documents": [{"file_hash": "a" * 32}]},
-    }
-
-    async def fake_invoke(tool_name, tool_input, **_kwargs):
-        return {
-            "ok": True,
-            "artifacts": {"page_count": 1, "visual_assets": []},
-        }
-
-    monkeypatch.setattr(
-        "langgraph_runtime.workflows.canvas_document_visuals.invoke_tool_for_node",
-        AsyncMock(side_effect=fake_invoke),
-    )
-
-    await ensure_canvas_document_visuals_in_state(state, {"configurable": {}}, node="synthesizer")
-    assert isinstance(state.get("document_visual_inspection"), list)
-    assert state["document_visual_inspection"][0]["document_id"] == "a" * 32
+def test_canonical_task_quality_includes_visual_gap():
+    warnings, gaps = _canonical_task_quality({
+        "document_visual_inspection": {
+            "records": [{
+                "document_id": "a" * 32,
+                "status": "failed",
+                "code": "document_visual_prefetch_failed",
+                "message": "x",
+                "visual_assets": [],
+            }],
+        },
+    })
+    assert any(gap.startswith("document_visual_prefetch_failed:") for gap in gaps)
+    assert any(w.get("code") == "document_visual_prefetch_failed" for w in warnings)

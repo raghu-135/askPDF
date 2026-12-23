@@ -16,9 +16,14 @@ Hermes definitions resolve into deterministic managed profiles containing MCP
 and tool policy, model/provider policy, skills, memory, delegation, and limits.
 Credentials are environment-owned and must not appear in definitions.
 
-When `research_canvas_publish` is in `allowed_tool_ids`, profile resolve appends
-the shared **canvas v2 authoring** prompt (`canvas_v2_authoring.md`) to
-instructions. It is omitted when the contract is not admitted. Hermes binds the
+When any current canvas emit id is admitted (`research_canvas`,
+`research_canvas_publish`, or `publish_canvas`), profile resolve appends the
+shared **canvas v2 authoring** prompt (`canvas_v2_authoring.md`) to instructions.
+The control plane runs the same shared **document visual prefetch** as LangGraph
+before the run starts (via `inspect_document` when admitted) and injects
+`visual_assets` guidance into the Hermes request input. Inspect failures become
+structured delivery gaps on result review; they do not block the run silently.
+Hermes binds the
 **`research_canvas`** MCP tool (alias `publish_canvas`). See
 [Research canvases](../research-canvases.md).
 

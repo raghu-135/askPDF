@@ -513,6 +513,7 @@ def _delivery_gap_context(
             "task_canvas_publish_required",
             "task_canvas_publish_failed",
             "task_canvas_ref",
+            "document_visual_inspection",
         ):
             if key in result_envelope:
                 context[key] = result_envelope[key]

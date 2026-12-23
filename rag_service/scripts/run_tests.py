@@ -90,6 +90,7 @@ UNIT_TEST_FILES = [
     "test_control_plane_import_boundary_pytest.py",
     "test_corrective_search_knowledge_evidence_pytest.py",
     "test_research_gaps_protocol_pytest.py",
+    "test_document_visual_inspection_protocol_pytest.py",
     "test_runtime_protocol_package_pytest.py",
     "test_runtime_provider_usage_budget_pytest.py",
     "test_highlight_retrieval_invariant_pytest.py",
@@ -158,6 +159,7 @@ HERMES_TEST_FILES = [
     "test_hermes_gateway_pinned_patch_active_pytest.py",
     "test_hermes_profile_manager_pytest.py",
     "test_hermes_runtime_adapter_pytest.py",
+    "test_hermes_visual_prefetch_pytest.py",
     "test_hermes_thread_linkage_pytest.py",
 ]
 

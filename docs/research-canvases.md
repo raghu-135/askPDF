@@ -29,6 +29,8 @@ Implementation: `rag_service/app/tools/research_canvas.py`, persistence in `rag_
 
 Deep Research publishes may create a chat turn via `ensure_deep_task_canvas_chat_turn` when `run_id`, `task_id`, and the new canvas id are all present.
 
+Before canvas synthesis, LangGraph and Hermes share `runtime_protocol/document_visual_inspection.py` to prefetch `inspect_document` `visual_assets` for admitted emit tools (`research_canvas`, `research_canvas_publish`, `publish_canvas`). Failed or unavailable inspect results are explicit delivery gaps on result review, not silent empty lists.
+
 ## Workbench
 
 The Research canvas tab hosts the v2 iframe renderer. **Ask follow-up** posts `askpdf-canvas-followup` from the iframe; the parent attaches `canvas_id` and seeds the **visible** composer (chat or Deep Research) — not a hidden chat field behind the Deep Research panel.

@@ -5,16 +5,10 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from app.prompts.loaders import load_prompt
-
-
-CANVAS_PUBLISH_TOOL_IDS = frozenset({"research_canvas_publish"})
-
-
-def canvas_emit_enabled(allowed_tool_ids: Iterable[Any] | None) -> bool:
-    if not isinstance(allowed_tool_ids, (list, tuple, set, frozenset)):
-        return False
-    allowed = {str(item) for item in allowed_tool_ids if item}
-    return bool(allowed & CANVAS_PUBLISH_TOOL_IDS)
+from runtime_protocol.document_visual_inspection import (
+    CANVAS_EMIT_TOOL_IDS as CANVAS_PUBLISH_TOOL_IDS,
+    canvas_emit_enabled,
+)
 
 
 def canvas_v2_authoring_markdown() -> str:

@@ -977,6 +977,7 @@ async def apply_command(
                     task.total_todos = len(todos)
                     task.progress = int((completed * 100) / len(todos)) if todos else 0
             if target == AgentTaskStatus.EXPIRED.value:
+                await _set_open_turn_status(session, task.id, status="failed")
                 task.completed_at = now
                 task.terminal_reason = "approval_or_pause_expired"
             if target == AgentTaskStatus.PAUSED.value:
@@ -2123,6 +2124,7 @@ async def mark_runtime_projection_recovery_required(
             task.lease_expires_at = None
             task.updated_at = utc_now()
             task.version += 1
+            await _set_open_turn_status(session, task_id, status="failed")
             await _append_event(
                 session,
                 task,

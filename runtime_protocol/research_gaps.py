@@ -396,6 +396,9 @@ def augment_task_delivery_gaps(
             continue
         if str(warning.get("code") or "") == "grounding_requirement_unsatisfied":
             merged.append("document_read_failed: Required document evidence was not established for this result.")
+    from runtime_protocol.document_visual_inspection import visual_inspection_delivery_gaps
+
+    merged.extend(visual_inspection_delivery_gaps(result.get("document_visual_inspection")))
     merged, _ = reconcile_research_canvas_delivery_gates(merged, result_warnings, delivery_context=result)
     return list(dict.fromkeys(merged))
 

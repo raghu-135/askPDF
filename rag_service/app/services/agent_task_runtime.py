@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import socket
@@ -246,6 +247,32 @@ async def _invoke_task_runtime(
         context=runtime_context,
         event_sink=runtime_event_sink,
     )
+
+
+def build_task_runtime_question(
+    *,
+    objective: str,
+    active_turn: Any | None = None,
+    followup_input: str = "",
+) -> str:
+    runtime_question = objective
+    if active_turn is not None:
+        runtime_question = (
+            f"{objective}\n\nTask follow-up turn {active_turn.sequence}: {active_turn.instruction}"
+        )
+        if active_turn.canvas_id:
+            runtime_question += (
+                f"\n\nRevise research canvas {active_turn.canvas_id}. Call research_canvas with "
+                f"supersedes_id={active_turn.canvas_id} (or rewrite that canvas). Preserve content the user "
+                "did not ask to change."
+            )
+        if active_turn.section_title:
+            runtime_question += f'\n\nSection context: "{active_turn.section_title}"'
+        if active_turn.excerpt:
+            runtime_question += f'\n\nQuoted excerpt: "{active_turn.excerpt}"'
+    elif followup_input:
+        runtime_question = f"{objective}\n\nResult review follow-up: {followup_input}"
+    return runtime_question
 
 
 async def _task_context_snapshot(task: Any, thread: Any, config: dict[str, Any]) -> dict[str, Any]:
@@ -642,23 +669,11 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
     ]
     followup_input = str((review_context[-1] if review_context else {}).get("followup_input") or "").strip()
     active_turn = await tasks.get_active_turn_for_run(task.id, run.id)
-    runtime_question = task.objective
-    if active_turn is not None:
-        runtime_question = (
-            f"{task.objective}\n\nTask follow-up turn {active_turn.sequence}: {active_turn.instruction}"
-        )
-        if active_turn.canvas_id:
-            runtime_question += (
-                f"\n\nRevise research canvas {active_turn.canvas_id}. Call research_canvas with "
-                f"supersedes_id={active_turn.canvas_id} (or rewrite that canvas). Preserve content the user "
-                "did not ask to change."
-            )
-        if active_turn.section_title:
-            runtime_question += f'\n\nSection context: "{active_turn.section_title}"'
-        if active_turn.excerpt:
-            runtime_question += f'\n\nQuoted excerpt: "{active_turn.excerpt}"'
-    elif followup_input:
-        runtime_question = f"{task.objective}\n\nResult review follow-up: {followup_input}"
+    runtime_question = build_task_runtime_question(
+        objective=task.objective,
+        active_turn=active_turn,
+        followup_input=followup_input,
+    )
     linked_run_corrections = [
         dict(value) for value in (run.run_metadata_json or {}).get("course_corrections") or []
         if isinstance(value, Mapping)
@@ -847,6 +862,11 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             task_context=task_context,
         )
         runtime_request = await adapter.prepare_request(runtime_request, context=runtime_context)
+        inspection_outcome = dict(runtime_request.input or {}).get("document_visual_inspection")
+        if isinstance(inspection_outcome, Mapping):
+            await tasks.update_run_metadata_fields(run.id, {
+                "document_visual_inspection": dict(inspection_outcome),
+            })
         # Re-read the durable ownership immediately before transport.  A
         # result-review response may have completed this run while this
         # worker was assembling context.  Returning here lets the queued
@@ -933,6 +953,11 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 "checkpoint_boundary_available": runtime_result.checkpoint_boundary_available,
             })
         result = result_to_product_payload(runtime_result)
+        inspection_meta = dict((run.run_metadata_json or {}).get("document_visual_inspection") or {})
+        if inspection_meta:
+            result["document_visual_inspection"] = inspection_meta
+        if isinstance(dict(runtime_request.input or {}).get("document_visual_inspection"), Mapping):
+            result["document_visual_inspection"] = dict(runtime_request.input["document_visual_inspection"])
         evidence_fields: dict[str, Any] = {}
         manifest = result.get("task_evidence_manifest")
         if isinstance(manifest, list) and manifest:
@@ -950,6 +975,37 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
         # accounting must see the same measured counters in either shape.
         runtime_usage = dict(runtime_result.usage or {})
         canonical_task_result = _task_result_with_usage(canonical_task_result, runtime_usage)
+        if result.get("document_visual_inspection"):
+            from runtime_protocol.document_visual_inspection import visual_inspection_warnings
+            from runtime_protocol.research_gaps import augment_task_delivery_gaps
+
+            merged_gaps = augment_task_delivery_gaps(
+                result,
+                [str(value) for value in canonical_task_result.get("gaps") or result.get("task_incomplete_reasons") or [] if str(value).strip()],
+            )
+            merged_warnings = [dict(value) for value in canonical_task_result.get("warnings") or [] if isinstance(value, Mapping)]
+            seen_warning_ids: set[str] = set()
+            for item in merged_warnings:
+                seen_warning_ids.add(json.dumps(item, sort_keys=True, separators=(",", ":"), default=str))
+            for item in visual_inspection_warnings(result.get("document_visual_inspection")):
+                identity = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+                if identity in seen_warning_ids:
+                    continue
+                seen_warning_ids.add(identity)
+                merged_warnings.append(item)
+            if merged_gaps or merged_warnings:
+                status = str(canonical_task_result.get("status") or result.get("status") or "completed")
+                if status == "completed" and (merged_gaps or merged_warnings):
+                    status = "completed_with_warnings"
+                canonical_task_result = {
+                    **canonical_task_result,
+                    "status": status,
+                    "gaps": merged_gaps,
+                    "warnings": merged_warnings,
+                }
+                result["runtime_task_result"] = canonical_task_result
+                result["task_incomplete_reasons"] = merged_gaps
+                result["warnings"] = merged_warnings
         evidence_policy = dict((resolved_spec.get("config") or {}).get("task_policy") or {}).get("evidence")
         if (
             canonical_task_result

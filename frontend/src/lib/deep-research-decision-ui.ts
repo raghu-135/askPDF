@@ -176,6 +176,8 @@ export function normalizeReviewGapText(
 }
 
 const REVIEW_FINDING_CODE_LABELS: Record<string, string> = {
+  document_visual_prefetch_failed: 'Visual inspection failed for one or more PDFs before canvas synthesis.',
+  document_visual_inspection_unavailable: 'Canvas publishing is enabled, but document inspection was not available for this run.',
   INSUFFICIENT_EVIDENCE: 'The available evidence does not support a confident answer for this objective.',
   MISSING_CONTENT: 'Required content was missing from the sources that were reviewed.',
   MISSING_EVIDENCE: 'Expected evidence was not found in the retrieved sources.',

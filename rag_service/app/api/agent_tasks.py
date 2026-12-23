@@ -278,7 +278,13 @@ async def _require_task_capability(task: Any, action: str) -> None:
 
 
 def _conflict(exc: repository.AgentTaskConflict) -> HTTPException:
-    return HTTPException(status_code=404 if exc.code in {"task_not_found", "final_report_not_found"} else 409, detail={
+    if exc.code in {"task_not_found", "final_report_not_found"}:
+        status_code = 404
+    elif exc.code == "task_turn_canvas_required":
+        status_code = 400
+    else:
+        status_code = 409
+    return HTTPException(status_code=status_code, detail={
         "code": exc.code, "message": str(exc), "current_version": exc.current_version,
     })
 

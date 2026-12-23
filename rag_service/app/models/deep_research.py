@@ -180,7 +180,10 @@ class AgentTaskCourseCorrectionRequest(BaseModel):
     @field_validator("instruction")
     @classmethod
     def normalize_instruction(cls, value: str) -> str:
-        return " ".join(value.split()).strip()
+        normalized = " ".join(value.split()).strip()
+        if not normalized:
+            raise ValueError("instruction must not be empty")
+        return normalized
 
 
 class AgentTaskTurnCreateRequest(BaseModel):
@@ -193,7 +196,10 @@ class AgentTaskTurnCreateRequest(BaseModel):
     @field_validator("instruction")
     @classmethod
     def normalize_instruction(cls, value: str) -> str:
-        return " ".join(value.split()).strip()
+        normalized = " ".join(value.split()).strip()
+        if not normalized:
+            raise ValueError("instruction must not be empty")
+        return normalized
 
 
 class DeepResearchTodoProposal(BaseModel):

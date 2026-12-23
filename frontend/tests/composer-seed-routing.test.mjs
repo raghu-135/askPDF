@@ -39,6 +39,23 @@ test('deepResearchComposerSurface prefers steer while a task is running', () => 
   }), 'objective');
 });
 
+test('deepResearchComposerSurface hides follow-up when contract is invalid', () => {
+  assert.equal(deepResearchComposerSurface({
+    hasTask: true,
+    taskStatus: 'completed',
+    contractInvalid: true,
+    reviewPanelOpen: false,
+    steerVisible: false,
+  }), 'none');
+  assert.equal(deepResearchComposerSurface({
+    hasTask: true,
+    taskStatus: 'running',
+    contractInvalid: true,
+    reviewPanelOpen: false,
+    steerVisible: true,
+  }), 'none');
+});
+
 test('deepResearchReadOnlySeedHelperText guides terminal tasks', () => {
   assert.match(deepResearchReadOnlySeedHelperText('failed'), /new Deep Research task/);
 });
