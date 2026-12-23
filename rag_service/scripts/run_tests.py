@@ -75,6 +75,7 @@ UNIT_TEST_FILES = [
     "test_canvas_spec_pytest.py",
     "test_canvas_service_pytest.py",
     "test_deep_research_controls_pytest.py",
+    "test_browser_researcher_milestone_4b_pytest.py",
     "test_read_context_pages_pytest.py",
     "test_result_review_canvas_gate_pytest.py",
     "test_delivery_gap_evidence_pytest.py",
