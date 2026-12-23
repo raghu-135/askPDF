@@ -864,7 +864,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
         runtime_request = await adapter.prepare_request(runtime_request, context=runtime_context)
         inspection_outcome = dict(runtime_request.input or {}).get("document_visual_inspection")
         if isinstance(inspection_outcome, Mapping):
-            await tasks.update_run_metadata_fields(run.id, {
+            await repository.update_run_metadata_fields(run.id, {
                 "document_visual_inspection": dict(inspection_outcome),
             })
         # Re-read the durable ownership immediately before transport.  A
