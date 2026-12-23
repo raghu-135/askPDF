@@ -193,7 +193,10 @@ def test_browser_access_mode_is_authoritative_over_legacy_knobs():
     })
     assert denied["browser_navigate"]["mode"] == "deny"
     with pytest.raises(ValueError, match="task_configuration_invalid"):
-        tool_approval.invocation_policies({"hitl_browser_approval": True})
+        tool_approval.invocation_policies(
+            {"hitl_browser_approval": True},
+            task_id="task-1",
+        )
 
 
 def test_web_search_mode_is_authoritative_over_legacy_knobs():

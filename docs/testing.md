@@ -66,6 +66,13 @@ Visual prefetch contract tests:
 `rag_service/tests/test_document_visual_inspection_protocol_pytest.py` and
 `langgraph_runtime/tests/test_canvas_document_visuals_pytest.py`.
 
+Browser researcher (Milestone 4B):
+`rag_service/tests/test_browser_researcher_milestone_4b_pytest.py` (create freeze,
+tool admission, approval compilation, capture errors, Hermes parity),
+`langgraph_runtime/tests/test_browser_researcher_milestone_4b_pytest.py`
+(profile intersection, node catalog), and `frontend/tests/deep-research-task-composer.test.mjs`
+(launch browser control).
+
 Editable plan review (Milestone 4A):
 `rag_service/tests/test_agent_task_plan_review_pytest.py` (projection, scheduler
 gate, repository responses, revise-context retirement),
