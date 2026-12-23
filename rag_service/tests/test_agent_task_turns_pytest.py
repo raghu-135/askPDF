@@ -269,18 +269,17 @@ async def test_cancel_succeeds_with_invalid_configuration(test_session_maker, sa
 
 @pytest.mark.asyncio
 async def test_runtime_question_includes_task_followup_marker(test_session_maker, sample_thread):
+    from types import SimpleNamespace
+
     from app.services.agent_task_runtime import build_task_runtime_question
 
     task = await _completed_task(test_session_maker, sample_thread, key="turn-runtime-q")
-    task, turn, _ = await repository.submit_task_turn(
-        task.id,
-        thread_id=sample_thread.id,
-        expected_version=task.version,
+    turn = SimpleNamespace(
+        sequence=2,
         instruction="Refresh the executive summary.",
         canvas_id="canvas-review-1",
         section_title="Executive summary",
         excerpt="Old intro",
-        idempotency_key="turn-runtime",
     )
     question = build_task_runtime_question(objective=task.objective, active_turn=turn)
     assert f"Task follow-up turn {turn.sequence}: Refresh the executive summary." in question

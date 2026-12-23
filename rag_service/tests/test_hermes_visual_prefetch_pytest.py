@@ -59,10 +59,6 @@ async def test_hermes_prepare_request_injects_visual_section(monkeypatch):
     )
     task_context = RuntimeTaskContext(
         task_id="task-1",
-        thread_id="thread-1",
-        permissions={},
-        limits={},
-        metadata={},
         context_data={"documents": [{"file_hash": "a" * 32}]},
     )
     from app.runtime.adapter import RuntimeInvocationContext
