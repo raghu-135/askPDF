@@ -1542,6 +1542,7 @@ export type RuntimeCapabilitySemantics =
   | 'product_task_result_review'
   | 'product_task_budget_review'
   | 'product_task_course_correction'
+  | 'product_task_turn_submit'
   | 'resume_from_interrupt'
   | 'checkpoint_state_inspection'
   | 'checkpoint_thread_cleanup'
@@ -2513,6 +2514,21 @@ export interface AgentTaskSummary {
     message: string;
     missing_fields?: string[];
   } | null;
+  turns?: AgentTaskTurn[];
+}
+
+export interface AgentTaskTurn {
+  id: string;
+  task_id: string;
+  sequence: number;
+  instruction: string;
+  canvas_id?: string | null;
+  section_title?: string | null;
+  excerpt?: string | null;
+  source_run_id?: string | null;
+  linked_run_id?: string | null;
+  status: string;
+  created_at: string;
 }
 
 export interface AgentTaskResearchCanvasRef {
@@ -2766,31 +2782,30 @@ export async function submitAgentTaskCourseCorrection(
   return response.json();
 }
 
-async function operateAgentRun(
-  runId: string,
+export async function submitAgentTaskTurn(
+  taskId: string,
   threadId: string,
-  path: string,
-  body: Record<string, any>,
-): Promise<Record<string, any>> {
-  const response = await fetch(`${API_BASE}/api/agent-runs/${encodeURIComponent(runId)}/${path}`, {
+  payload: {
+    expected_version: number;
+    instruction: string;
+    canvas_id?: string;
+    section_title?: string;
+    excerpt?: string;
+  },
+  idempotencyKey: string = crypto.randomUUID(),
+): Promise<{
+  task: AgentTaskSummary;
+  turn: AgentTaskTurn;
+  linked_run?: AgentTaskRun | null;
+  duplicate: boolean;
+}> {
+  const response = await fetch(`${API_BASE}/api/agent-tasks/${encodeURIComponent(taskId)}/turns?${taskQuery(threadId)}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-    body: JSON.stringify({ thread_id: threadId, ...body }),
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify(payload),
   });
   if (!response.ok) throw new Error(await readApiError(response));
   return response.json();
-}
-
-export async function sendAgentRunFollowup(runId: string, threadId: string, text: string): Promise<Record<string, any>> {
-  return operateAgentRun(runId, threadId, 'followups', { input: { text } });
-}
-
-export async function interruptAgentRunWithInput(runId: string, threadId: string, text: string): Promise<Record<string, any>> {
-  return operateAgentRun(runId, threadId, 'interrupt-with-input', { input: { text } });
-}
-
-export async function steerAgentRunLive(runId: string, threadId: string, text: string): Promise<Record<string, any>> {
-  return operateAgentRun(runId, threadId, 'steer-live', { input: { text } });
 }
 
 export async function getAgentTaskTodos(taskId: string, threadId: string): Promise<AgentTaskTodo[]> {

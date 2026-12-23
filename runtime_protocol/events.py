@@ -100,6 +100,7 @@ def normalize_product_event_kind(kind: str, *, source_metadata: Mapping[str, Any
         "task.lease_recovered": "runtime.event",
         "task.result_review_accepted": "intervention.responded",
         "task.result_review_retry_queued": "run.queued",
+        "task.turn_queued": "run.queued",
         "task.runtime_projection_failed": "runtime.event",
         "task.runtime_projection_reconciled": "runtime.event",
         "task.wake_budget_reached": "budget.boundary_requested",

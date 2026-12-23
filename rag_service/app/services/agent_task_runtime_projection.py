@@ -866,6 +866,7 @@ async def apply_neutral_task_completion(
                         "gaps": gaps, "exhausted_dimensions": dimensions,
                     },
                 )
+                await tasks._set_open_turn_status(session, task.id, status="completed", linked_run_id=agent_run_id)
             else:
                 cancelled = runtime_status in {"cancelled", "canceled"}
                 failed = runtime_status == "failed" or disposition == "failed"
@@ -880,6 +881,12 @@ async def apply_neutral_task_completion(
                 task.expires_at = None
                 task.lease_owner = None
                 task.lease_expires_at = None
+                await tasks._set_open_turn_status(
+                    session,
+                    task.id,
+                    status="cancelled" if cancelled else "failed" if failed else "completed",
+                    linked_run_id=agent_run_id,
+                )
                 if not cancelled and not failed:
                     final_artifact_id = await _ensure_final_report_artifact(
                         session=session,

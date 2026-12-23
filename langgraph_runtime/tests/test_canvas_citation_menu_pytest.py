@@ -22,9 +22,8 @@ def test_canvas_prompt_sections_includes_quoted_canvas_revision_baseline():
                 {
                     "canvas_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                     "lineage_head_id": "aaaaaaaa-aaaa-aaaa-8aaa-aaaaaaaaaaaa",
-                    "claim_count": 0,
                     "source_count": 1,
-                    "publish_canvas_draft": {
+                    "research_canvas_baseline": {
                         "operation": "rewrite",
                         "canvas_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                         "title": "Existing",

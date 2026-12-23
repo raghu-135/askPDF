@@ -11,7 +11,6 @@ export function shouldSeedChatComposer(deepResearchOpen: boolean): boolean {
 }
 
 const TERMINAL_TASK_STATUSES = new Set<AgentTaskStatus>([
-  'completed',
   'failed',
   'expired',
   'cancelled',
@@ -21,6 +20,7 @@ const TERMINAL_TASK_STATUSES = new Set<AgentTaskStatus>([
 export type DeepResearchComposerSurface =
   | 'objective'
   | 'steer'
+  | 'follow_up'
   | 'read_only_seed'
   | 'none';
 
@@ -34,6 +34,7 @@ export function deepResearchComposerSurface(options: {
   if (options.contractInvalid) return 'none';
   if (!options.hasTask) return 'objective';
   if (options.reviewPanelOpen) return 'read_only_seed';
+  if (options.taskStatus === 'completed') return 'follow_up';
   if (options.taskStatus && TERMINAL_TASK_STATUSES.has(options.taskStatus)) return 'read_only_seed';
   if (options.steerVisible) return 'steer';
   if (options.taskStatus === 'awaiting_approval' || options.taskStatus === 'paused') {
@@ -44,9 +45,6 @@ export function deepResearchComposerSurface(options: {
 
 export function deepResearchReadOnlySeedHelperText(taskStatus?: AgentTaskStatus | null): string {
   if (!taskStatus) return 'Canvas follow-up is shown here until you start a Deep Research task.';
-  if (taskStatus === 'completed') {
-    return 'This task is complete. Start a new Deep Research task to ask a follow-up on this canvas.';
-  }
   if (TERMINAL_TASK_STATUSES.has(taskStatus)) {
     return 'No further input is accepted on this task. Start a new Deep Research task to continue.';
   }

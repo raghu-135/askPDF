@@ -33,6 +33,9 @@ attached to the file.
 - ToolInvocation: invocation identity, argument hash, status, and result.
 - ToolApprovalDecision: durable approval bound to a run, tool, invocation, and scope.
 - AgentTask: durable user-facing long-running task.
+- AgentTaskTurn: post-accept follow-up instruction on a completed task (sequence,
+  optional canvas lineage head, linked run metadata, idempotency). Distinct from
+  result-review `retry_with_input`, which remains on `result_review_context`.
 - Task plan, todo, subagent, artifact, event, command, and runtime-delta records.
 
 The SQLModel source is rag_service/app/db/models_sqlmodel.py. Product migrations

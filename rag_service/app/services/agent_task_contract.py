@@ -42,10 +42,13 @@ def validate_task_contract(task: Any) -> dict[str, Any] | None:
     """Return contract_error dict when invalid, else None."""
 
     missing_fields: list[str] = []
-    for field in ("id", "thread_id", "workflow_id", "objective", "status", "version"):
+    for field in ("id", "thread_id", "workflow_id", "objective", "status"):
         value = getattr(task, field, None)
         if value is None or (isinstance(value, str) and not str(value).strip()):
             missing_fields.append(field)
+    version = getattr(task, "version", None)
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        missing_fields.append("version")
     workflow_id = str(getattr(task, "workflow_id", "") or "").strip()
     if not workflow_id:
         missing_fields.append("workflow_id")
@@ -59,7 +62,7 @@ def validate_task_contract(task: Any) -> dict[str, Any] | None:
     if not llm_model:
         missing_fields.append("configuration.llm_model")
     context_window = config.get("context_window")
-    if not isinstance(context_window, (int, float)) or float(context_window) < 2048:
+    if not isinstance(context_window, int) or isinstance(context_window, bool) or context_window < 2048:
         missing_fields.append("configuration.context_window")
     web_mode = str(config.get("web_search_mode") or "").strip()
     if web_mode not in _WEB_SEARCH_MODES:

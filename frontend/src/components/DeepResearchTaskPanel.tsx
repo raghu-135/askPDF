@@ -18,6 +18,7 @@ import {
   deepResearchComposerSurface,
   deepResearchReadOnlySeedHelperText,
 } from '../lib/composer-seed-routing';
+import { isAgentTaskContractInvalid } from '../lib/agent-task-contract';
 import {
   API_BASE,
   commandAgentTask,
@@ -35,6 +36,7 @@ import {
   respondToAgentTaskResultReview,
   respondToAgentTaskBudgetReview,
   submitAgentTaskCourseCorrection,
+  submitAgentTaskTurn,
   type AgentTaskRun,
   type AgentTaskStatus,
   type AgentTaskResearchCanvasRef,
@@ -428,6 +430,7 @@ export default function DeepResearchTaskPanel({
   const [reviewTranscriptOpen, setReviewTranscriptOpen] = useState(false);
   const [courseCorrection, setCourseCorrection] = useState('');
   const [courseCorrectionStatus, setCourseCorrectionStatus] = useState('');
+  const [followUpInput, setFollowUpInput] = useState('');
   const [decisionError, setDecisionError] = useState('');
   const [error, setError] = useState('');
   const [definitions, setDefinitions] = useState<AgentDefinitionCatalogEntry[]>([]);
@@ -765,16 +768,18 @@ export default function DeepResearchTaskPanel({
   const stackedWorkbench = useMediaQuery(`(max-width:${WORKBENCH_AUTO_SIDE_MIN_WIDTH - 1}px)`);
   const [lifecycleMenuAnchor, setLifecycleMenuAnchor] = useState<HTMLElement | null>(null);
   const frozen = Boolean(task);
-  const taskContractInvalid = task?.contract_status === 'invalid';
+  const taskContractInvalid = task ? isAgentTaskContractInvalid(task) : false;
   const displayedContextWindow = frozen
-    ? Number(task?.configuration?.context_window)
+    ? (typeof task?.configuration?.context_window === 'number' && Number.isInteger(task.configuration.context_window)
+      ? task.configuration.context_window
+      : NaN)
     : contextWindow;
   const configuredWebMode = String(task?.configuration?.web_search_mode ?? '') as 'off' | 'ask' | 'on';
   const displayedContextBudget = frozen
     ? normalizeStoredContextBudget(task?.configuration?.context_budget)
     : contextBudget;
   const selectedDefinition = definitions.find((entry) => entry.definition_id === definitionId);
-  const selectedAgentId = frozen ? String(task?.workflow_id || definitionId) : definitionId;
+  const selectedAgentId = frozen ? String(task?.workflow_id || '') : definitionId;
   const agentSelectOptions = useMemo(() => {
     const options = definitions.map((entry) => ({
       definition_id: entry.definition_id,
@@ -858,11 +863,13 @@ export default function DeepResearchTaskPanel({
   const decisionVisible = isTaskPauseInterrupt || (isResultReview ? resultReviewAvailability.visible
     : responseOperation ? runtimeOperationAvailability(effectiveSelectedRunCapabilities, responseOperation).visible : false);
   const courseCorrectionAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.course_correction.submit');
+  const turnSubmitAvailability = runtimeOperationAvailability(
+    effectiveSelectedRunCapabilities || activeTaskCapabilities,
+    'task.turn.submit',
+  );
   const showSteerForm = Boolean(
     task
-    && selectedRun
     && !taskContractInvalid
-    && courseCorrectionAvailability.visible
     && ['queued', 'running'].includes(task.status),
   );
   const invalidInterruptContract = Boolean(pendingInterrupt && !responseOperation && !isResultReview && !isBudgetReview);
@@ -881,6 +888,7 @@ export default function DeepResearchTaskPanel({
   });
   const showComposerStatusHint = Boolean(
     task
+    && composerSurface !== 'follow_up'
     && !showSteerForm
     && !(composerSurface === 'read_only_seed' && composerSeed.trim()),
   );
@@ -1020,6 +1028,11 @@ export default function DeepResearchTaskPanel({
   }, [composerSeed, composerSeedVersion, composerSurface]);
 
   useEffect(() => {
+    if (composerSurface !== 'follow_up' || !composerSeed.trim()) return;
+    setFollowUpInput(composerSeed);
+  }, [composerSeed, composerSeedVersion, composerSurface]);
+
+  useEffect(() => {
     if (!reviewPanelOpen || !stackedWorkbench) return undefined;
     window.dispatchEvent(new CustomEvent(DEEP_RESEARCH_REVIEW_WORKBENCH_BOOST_EVENT, { detail: { active: true } }));
     return () => {
@@ -1093,7 +1106,7 @@ export default function DeepResearchTaskPanel({
         {task.contract_error.message || 'This Deep Research task has invalid configuration.'}
       </Alert> : null}
       {frozen && task && !taskContractInvalid ? <Alert severity="info" sx={{ mb: 1 }} icon={false}>
-        Model, agent, context window, and context budget are locked for this task. Start a new Deep Research task to change them.
+        Model, agent, context window, context budget, web search, and browser access are locked for this task. Start a new Deep Research task to change them.
       </Alert> : null}
       {liveBudgetSnapshot && task && !reviewPanelOpen ? <Box sx={{ mb: 1 }}>
         <DeepResearchBudgetChips snapshot={liveBudgetSnapshot} />
@@ -1287,6 +1300,50 @@ export default function DeepResearchTaskPanel({
       {!task ? (
         <ConversationComposer placeholder="Describe a new Deep Research objective…" busy={busy} disabled={!model || requestedWebUnavailable} onSubmit={(value) => void launch(value)} />
       ) : <>
+      {task.turns?.length ? <Stack spacing={0.75} sx={{ mb: 1, px: 1 }}>
+        {task.turns.map((turn) => (
+          <Alert key={turn.id} severity="info" icon={false}>
+            <Typography variant="caption" color="text.secondary">Turn {turn.sequence}</Typography>
+            <Typography variant="body2">{turn.instruction}</Typography>
+          </Alert>
+        ))}
+      </Stack> : null}
+      {composerSurface === 'follow_up' ? (
+        <>
+        {!turnSubmitAvailability.enabled && turnSubmitAvailability.disabledReason ? (
+          <Typography variant="caption" color="text.secondary" sx={{ px: 1, mb: 0.5, display: 'block' }}>
+            {turnSubmitAvailability.disabledReason}
+          </Typography>
+        ) : null}
+        <ConversationComposer
+          placeholder="Ask a follow-up on this research task…"
+          busy={busy}
+          seedText={followUpInput}
+          seedVersion={composerSeedVersion}
+          disabled={!turnSubmitAvailability.enabled}
+          onSubmit={(value) => {
+            if (!task) return;
+            const payload = {
+              expected_version: task.version,
+              instruction: value.trim(),
+              ...(structuredComposerSeed?.canvasId?.trim()
+                ? {
+                  canvas_id: structuredComposerSeed.canvasId.trim(),
+                  section_title: structuredComposerSeed.sectionTitle,
+                  excerpt: structuredComposerSeed.excerpt,
+                }
+                : {}),
+            };
+            void submitAgentTaskTurn(task.id, threadId, payload)
+              .then(() => {
+                setFollowUpInput('');
+                return refresh();
+              })
+              .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason)));
+          }}
+        />
+        </>
+      ) : null}
       {composerSurface === 'steer' && showSteerForm ? <Stack direction="row" spacing={1} sx={{ mb: 1 }} alignItems="flex-start">
         <TextField
           fullWidth

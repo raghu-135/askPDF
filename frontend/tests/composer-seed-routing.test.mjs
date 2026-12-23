@@ -30,7 +30,7 @@ test('deepResearchComposerSurface prefers steer while a task is running', () => 
     contractInvalid: false,
     reviewPanelOpen: false,
     steerVisible: false,
-  }), 'read_only_seed');
+  }), 'follow_up');
   assert.equal(deepResearchComposerSurface({
     hasTask: false,
     contractInvalid: false,
@@ -39,8 +39,8 @@ test('deepResearchComposerSurface prefers steer while a task is running', () => 
   }), 'objective');
 });
 
-test('deepResearchReadOnlySeedHelperText guides post-accept follow-up', () => {
-  assert.match(deepResearchReadOnlySeedHelperText('completed'), /new Deep Research task/);
+test('deepResearchReadOnlySeedHelperText guides terminal tasks', () => {
+  assert.match(deepResearchReadOnlySeedHelperText('failed'), /new Deep Research task/);
 });
 
 test('deepResearchStateAfterThreadChange closes deep research on thread switch', () => {

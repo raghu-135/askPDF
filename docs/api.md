@@ -76,6 +76,17 @@ Task GET/list payloads include **`research_canvases`**: published v2 canvas refs
 `run_research_canvases`. Dedicated listing:
 `GET /api/agent-tasks/{task_id}/research-canvases`.
 
+Completed tasks accept **post-accept follow-up turns** via
+`POST /api/agent-tasks/{task_id}/turns?thread_id=...` with header
+`Idempotency-Key` and body `{ expected_version, instruction, canvas_id?,
+section_title?, excerpt? }`. The task reopens (`completed` → `queued`), records an
+`agent_task_turns` row, and starts a linked run from the frozen configuration snapshot.
+While `status=awaiting_approval`, clients must use
+`POST /api/agent-tasks/{task_id}/result-review/responses` (`retry_with_input`);
+`POST /turns` returns `409 task_turn_review_pending`. Admission failures include
+`task_turn_not_completed`, `task_turn_terminal_or_unstarted`,
+`task_turn_canvas_invalid`, and `task_turn_canvas_mismatch`.
+
 The implementation is in rag_service/app/api/agent_tasks.py.
 
 ## Runtime APIs

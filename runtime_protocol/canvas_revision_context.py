@@ -33,9 +33,7 @@ def build_revision_snapshot(
         "canvas_id": canvas_id,
         "lineage_head_id": lineage_head_id,
         "title": draft["title"],
-        "claim_count": 0,
         "source_count": len(cite_ids),
-        "publish_canvas_draft": draft,
         "research_canvas_baseline": draft,
         "source_ids": cite_ids,
     }
@@ -56,15 +54,14 @@ def format_quoted_canvas_revisions_for_prompt(revisions: list[Mapping[str, Any]]
     for index, revision in enumerate(revisions, start=1):
         canvas_id = str(revision.get("canvas_id") or "").strip()
         head_id = str(revision.get("lineage_head_id") or "").strip()
-        claim_count = int(revision.get("claim_count") or 0)
         source_count = int(revision.get("source_count") or 0)
-        draft = revision.get("publish_canvas_draft") or {}
+        draft = revision.get("research_canvas_baseline") or {}
         encoded = json.dumps(draft, ensure_ascii=True, separators=(",", ":"))
         if len(encoded) > max_json_chars:
             encoded = encoded[: max_json_chars - 20] + "…[truncated]"
         blocks.extend([
             f"### Canvas {index}: `{canvas_id}` (lineage head `{head_id}`)",
-            f"- Claims: {claim_count} — Sources: {source_count}",
+            f"- Sources: {source_count}",
             "```json",
             encoded,
             "```",
