@@ -333,7 +333,6 @@ async def create_agent_task(
         config["use_web_search"] = req.web_search_mode != "off"
         config["browser_access_mode"] = req.browser_access_mode
         config["use_browser_access"] = req.browser_access_mode != "off"
-        config["hitl_browser_approval"] = req.browser_access_mode == "ask"
         requested_limits = (
             req.limits.model_dump(mode="json")
             if req.limits is not None

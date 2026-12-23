@@ -197,11 +197,10 @@ class HermesBuilderProvider:
             config.get("use_web_search", False)
             or (thread_settings or {}).get("use_web_search", False)
         )
-        use_browser_access = (
-            str(config.get("browser_access_mode") or (thread_settings or {}).get("browser_access_mode") or "off") != "off"
-            or bool(config.get("use_browser_access", False))
-            or bool((thread_settings or {}).get("use_browser_access", False))
-        )
+        browser_mode = str(config.get("browser_access_mode") or "off").strip()
+        if browser_mode not in {"off", "ask", "on"}:
+            raise ValueError("task_configuration_invalid")
+        use_browser_access = browser_mode != "off"
         merged_tool_instructions: dict[str, str] = {}
         if isinstance(thread_settings, Mapping):
             raw_thread = thread_settings.get("tool_instructions")

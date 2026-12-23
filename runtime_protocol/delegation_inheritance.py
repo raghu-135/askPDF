@@ -77,7 +77,7 @@ def merge_delegate_inherited_tool_settings(*sources: Mapping[str, Any] | None) -
 def _normalize_delegate_tool_derivatives(settings: dict[str, Any]) -> dict[str, Any]:
     if not settings:
         return settings
-    from runtime_protocol.permission_modes import derive_browser_access_mode, derive_web_search_mode
+    from runtime_protocol.permission_modes import derive_web_search_mode, resolve_browser_access_mode
 
     web_mode = derive_web_search_mode(
         web_search_mode=settings.get("web_search_mode"),
@@ -87,14 +87,10 @@ def _normalize_delegate_tool_derivatives(settings: dict[str, Any]) -> dict[str, 
     settings["web_search_mode"] = web_mode
     settings["use_web_search"] = web_mode != "off"
     settings["hitl_web_approval"] = web_mode == "ask"
-    browser_mode = derive_browser_access_mode(
-        browser_access_mode=settings.get("browser_access_mode"),
-        hitl_browser_approval=settings.get("hitl_browser_approval"),
-        use_browser_access=settings.get("use_browser_access"),
-    )
-    settings["browser_access_mode"] = browser_mode
-    settings["use_browser_access"] = browser_mode != "off"
-    settings["hitl_browser_approval"] = browser_mode == "ask"
+    if "browser_access_mode" in settings:
+        browser_mode = resolve_browser_access_mode(browser_access_mode=settings.get("browser_access_mode"))
+        settings["browser_access_mode"] = browser_mode
+        settings["use_browser_access"] = browser_mode != "off"
     return settings
 
 

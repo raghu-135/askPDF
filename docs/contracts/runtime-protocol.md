@@ -30,6 +30,13 @@ semantics `product_task_plan_review`). Plan review uses the same opaque
 continuation binding and same-run resume contract as other LangGraph HITL gates;
 Hermes advertises `task.plan_review.respond` as unsupported.
 
+`runtime_protocol.permission_modes.resolve_browser_access_mode` reads the
+explicit `browser_access_mode` (`off` / `ask` / `on`) from the request,
+permissions, or frozen config. Missing or unknown values fail closed with
+`task_configuration_invalid`. Delegate inheritance copies
+`browser_access_mode` and sets `use_browser_access` from that resolved mode.
+Task and run permissions freeze `browser_access_mode` for MCP admission.
+
 Related source:
 
 - runtime_protocol/

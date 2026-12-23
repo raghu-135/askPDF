@@ -94,6 +94,16 @@ class HttpLangGraphRuntimeAdapter(AgentRuntimeAdapter):
             allowed_tools,
             model_name=str(config.get("llm_model") or ""),
         )
+        from app.services.tool_approval import BROWSER_MCP_TOOL_NAMES
+
+        permissions = task_context.permissions if task_context is not None else None
+        browser_mode = None
+        for source in ((permissions or {}).get("browser_access_mode"), config.get("browser_access_mode")):
+            if source in {"off", "ask", "on"}:
+                browser_mode = str(source)
+                break
+        if browser_mode != "on" and browser_mode != "ask":
+            allowed_tools = [name for name in allowed_tools if name not in BROWSER_MCP_TOOL_NAMES]
         task_context = context.task_context
         from app.services.tool_approval import invocation_policies
         approval_task_id = str(request.task_id) if request.task_id else None

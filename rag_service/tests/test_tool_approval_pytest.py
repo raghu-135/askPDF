@@ -127,7 +127,8 @@ async def test_denial_is_authoritative_for_future_tool_calls(test_session_maker,
 
 def test_disabled_web_setting_denies_all_external_tools():
     policies = tool_approval.invocation_policies(
-        {"use_web_search": True}, permissions={"web_search_mode": "off"},
+        {"use_web_search": True, "browser_access_mode": "off"},
+        permissions={"web_search_mode": "off", "browser_access_mode": "off"},
     )
     assert policies["search_web"]["mode"] == "deny"
     assert policies["arxiv"]["mode"] == "deny"
@@ -159,20 +160,20 @@ async def test_explicit_task_grant_survives_new_run_without_leaking_to_other_tas
 
 
 def test_any_registered_tool_can_be_configured_for_human_approval():
-    policies = tool_approval.invocation_policies({"hitl_policy": {"enabled": False, "tools": {
+    policies = tool_approval.invocation_policies({"browser_access_mode": "off", "hitl_policy": {"enabled": False, "tools": {
         "search_knowledge": {"mode": "ask", "scope": "run"},
     }}})
     assert policies["search_knowledge"] == {"mode": "ask", "scope": "run"}
     with pytest.raises(ValueError, match="Unknown tools"):
-        tool_approval.invocation_policies({"hitl_policy": {"enabled": False, "tools": {
+        tool_approval.invocation_policies({"browser_access_mode": "off", "hitl_policy": {"enabled": False, "tools": {
             "misspelled_tool": {"mode": "ask"},
         }}})
     with pytest.raises(ValueError, match="scope task requires an AgentTask"):
-        tool_approval.invocation_policies({"hitl_policy": {"tools": {
+        tool_approval.invocation_policies({"browser_access_mode": "off", "hitl_policy": {"tools": {
             "search_knowledge": {"mode": "ask", "scope": "task"},
         }}})
     task_policies = tool_approval.invocation_policies(
-        {"hitl_policy": {"tools": {"search_knowledge": {"mode": "ask", "scope": "task"}}}},
+        {"browser_access_mode": "off", "hitl_policy": {"tools": {"search_knowledge": {"mode": "ask", "scope": "task"}}}},
         task_id="task-1",
     )
     assert task_policies["search_knowledge"] == {"mode": "ask", "scope": "task"}
@@ -191,13 +192,13 @@ def test_browser_access_mode_is_authoritative_over_legacy_knobs():
         "hitl_policy": {"tools": {"browser_navigate": {"mode": "ask", "scope": "run"}}},
     })
     assert denied["browser_navigate"]["mode"] == "deny"
-    derived = tool_approval.invocation_policies({"hitl_browser_approval": True})
-    assert derived["browser_navigate"]["mode"] == "ask"
-    assert derived["browser_navigate"]["scope"] == "run"
+    with pytest.raises(ValueError, match="task_configuration_invalid"):
+        tool_approval.invocation_policies({"hitl_browser_approval": True})
 
 
 def test_web_search_mode_is_authoritative_over_legacy_knobs():
     policies = tool_approval.invocation_policies({
+        "browser_access_mode": "off",
         "web_search_mode": "on",
         "hitl_web_approval": True,
         "use_web_search": False,
@@ -205,11 +206,12 @@ def test_web_search_mode_is_authoritative_over_legacy_knobs():
     })
     assert policies["search_web"]["mode"] == "ask"
     denied = tool_approval.invocation_policies({
+        "browser_access_mode": "off",
         "web_search_mode": "off",
         "hitl_policy": {"tools": {"search_web": {"mode": "ask", "scope": "run"}}},
     })
     assert denied["search_web"]["mode"] == "deny"
-    derived = tool_approval.invocation_policies({"hitl_web_approval": True})
+    derived = tool_approval.invocation_policies({"browser_access_mode": "off", "hitl_web_approval": True})
     assert derived["search_web"]["mode"] == "ask"
     assert derived["search_web"]["scope"] == "run"
 

@@ -33,18 +33,14 @@ BROWSER_MCP_TOOL_NAMES = frozenset({
 def resolved_browser_access_mode(
     config: Mapping[str, Any], *, permissions: Mapping[str, Any] | None = None,
 ) -> str:
-    """Prefer browser_access_mode; derive ask/on from legacy knobs when absent."""
+    """Require explicit frozen browser_access_mode; fail closed when absent."""
+    from runtime_protocol.permission_modes import resolve_browser_access_mode
+
     permissions = permissions or {}
-    for source in (permissions.get("browser_access_mode"), config.get("browser_access_mode")):
-        if source in {"on", "off", "ask"}:
-            return str(source)
-        if source not in (None, ""):
-            raise ValueError("Unknown browser access permission mode")
-    if config.get("hitl_browser_approval"):
-        return "ask"
-    if config.get("use_browser_access"):
-        return "on"
-    return "off"
+    return resolve_browser_access_mode(
+        browser_access_mode=permissions.get("browser_access_mode"),
+        config=config,
+    )
 
 
 def resolved_web_search_mode(

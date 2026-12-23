@@ -16,6 +16,16 @@ Hermes definitions resolve into deterministic managed profiles containing MCP
 and tool policy, model/provider policy, skills, memory, delegation, and limits.
 Credentials are environment-owned and must not appear in definitions.
 
+Frozen `browser_access_mode` (`off` / `ask` / `on`) is required on the
+resolved config. Missing or unknown values fail closed with
+`task_configuration_invalid`. When the mode is `ask` or `on`, profile resolve
+admits the native askPDF browser MCP tools `browser_navigate`,
+`browser_snapshot`, `browser_act`, `browser_read`, and
+`browser_save_to_thread`. Hermes Deep Research task policy uses
+`document_researcher`, `memory_researcher`, and `evidence_critic`. Browser
+work runs through those native MCP tools on the Hermes profile. Capture-to-thread
+uses `browser_save_to_thread` and the shared PDF ingest path.
+
 When any current canvas emit id is admitted (`research_canvas`,
 `research_canvas_publish`, or `publish_canvas`), profile resolve appends the
 shared **canvas v2 authoring** prompt (`canvas_v2_authoring.md`) to instructions.

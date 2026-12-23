@@ -22,6 +22,7 @@ def test_delegated_child_config_compiles_ask_web_policy():
     inherited = merge_delegate_inherited_tool_settings({"web_search_mode": "ask", "use_web_search": True})
     child_config = {
         "use_web_search": True,
+        "browser_access_mode": "off",
         "allowed_tool_ids": ["live_web_recon"],
         **inherited,
     }
@@ -34,6 +35,7 @@ async def test_delegated_child_web_search_under_ask_interrupts_before_execution(
     inherited = merge_delegate_inherited_tool_settings({"web_search_mode": "ask", "use_web_search": True})
     child_config = {
         "use_web_search": True,
+        "browser_access_mode": "off",
         "allowed_tool_ids": ["live_web_recon"],
         **inherited,
     }

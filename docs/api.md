@@ -38,8 +38,10 @@ The implementation is in rag_service/app/api/threads.py.
 ## Chat
 
 POST /api/threads/{thread_id}/chat accepts a ThreadChatRequest containing the
-question, LLM model, web-search/reranker settings, context window, replanning,
-prompt overrides, and client locale/time metadata.
+question, LLM model, web-search/reranker settings, `browser_access_mode`
+(`off` / `ask` / `on`, default `off`), context window, replanning, prompt
+overrides, and client locale/time metadata. `browser_access_mode` is the
+authoritative browser permission for the run.
 
 Without an Accept: text/event-stream header, the endpoint returns a completed
 product projection. With that header, it returns text/event-stream events with
@@ -69,6 +71,16 @@ Task creation and mutating commands require Idempotency-Key. Task reads are
 scoped by task, thread, and current principal. Commands include start, pause,
 resume, cancel, and retry. Task events, artifacts, evidence, timelines, and
 reviews are separate read/write surfaces.
+
+`POST /api/threads/{thread_id}/agent-tasks` freezes `browser_access_mode`
+(`off` / `ask` / `on`, default `off`) on the task configuration. Missing or
+unknown frozen values mark the task contract invalid
+(`task_configuration_invalid`). When the mode is `ask` or `on`, create also
+requires the selected definition to admit browser tools; otherwise the API
+returns `409 agent_definition_browser_unavailable`. LangGraph Deep Research
+enables profile `browser_researcher` for `ask` or `on` and rejects that
+profile when the mode is `off`. Hermes uses the same frozen mode to admit
+native askPDF browser MCP tools.
 
 Task GET/list payloads include **`research_canvases`**: published v2 canvas refs
 (`id`, `title`, `run_id`, `attempt`, `created_at`, `is_current_on_thread`,

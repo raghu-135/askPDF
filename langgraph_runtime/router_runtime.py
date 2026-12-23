@@ -23,7 +23,7 @@ from langgraph_runtime.models.llm import current_execution_model_client, runtime
 from langgraph_runtime.workflows.trace import compact_preview
 from runtime_protocol.errors import RuntimeError as RuntimeExecutionError
 from runtime_protocol.context_budget import resolve_context_budget
-from runtime_protocol.permission_modes import derive_browser_access_mode, derive_web_search_mode
+from runtime_protocol.permission_modes import derive_web_search_mode, resolve_browser_access_mode
 from runtime_protocol.model_errors import classify_model_error_message
 from langgraph_runtime.time_utils import iso_utc_z, parse_datetime_utc, utc_now
 
@@ -613,18 +613,12 @@ async def _handle_compiled_rag_chat(
     )
     if web_search_mode in {"ask", "on"}:
         use_web_search = True
-    hitl_browser_approval = getattr(req, "hitl_browser_approval", None)
-    if hitl_browser_approval is None and req_options:
-        hitl_browser_approval = req_options.get("hitl_browser_approval")
-    if hitl_browser_approval is None:
-        hitl_browser_approval = workflow_config.get("hitl_browser_approval")
     explicit_browser_mode = getattr(req, "browser_access_mode", None) or req_options.get("browser_access_mode")
-    browser_mode = derive_browser_access_mode(
-        browser_access_mode=explicit_browser_mode,
-        hitl_browser_approval=hitl_browser_approval,
-        use_browser_access=use_browser_access,
-        config=workflow_config,
-    )
+    if explicit_browser_mode in (None, "") and workflow_config.get("browser_access_mode") in {"off", "ask", "on"}:
+        explicit_browser_mode = workflow_config.get("browser_access_mode")
+    if explicit_browser_mode in (None, ""):
+        explicit_browser_mode = "off"
+    browser_mode = resolve_browser_access_mode(browser_access_mode=explicit_browser_mode)
     if browser_mode in {"ask", "on"}:
         use_browser_access = True
     use_reranker = getattr(req, "use_reranker", None)

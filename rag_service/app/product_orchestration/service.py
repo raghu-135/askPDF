@@ -382,7 +382,7 @@ class AgentRunService:
         user_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         thread_settings = await get_thread_settings(thread_id)
-        from runtime_protocol.permission_modes import derive_browser_access_mode, derive_web_search_mode
+        from runtime_protocol.permission_modes import derive_web_search_mode, resolve_browser_access_mode
 
         hitl_web_approval_override = getattr(req, "hitl_web_approval", None)
         use_web_search_override = getattr(req, "use_web_search", None)
@@ -402,19 +402,13 @@ class AgentRunService:
                 "use_web_search": web_mode != "off",
                 "hitl_web_approval": web_mode == "ask",
             }
-        browser_mode = derive_browser_access_mode(
-            browser_access_mode=getattr(req, "browser_access_mode", None),
-            hitl_browser_approval=getattr(req, "hitl_browser_approval", None),
-            use_browser_access=getattr(req, "use_browser_access", None),
-        )
-        if str(getattr(req, "browser_access_mode", "off") or "off") in {"off", "ask", "on"} or getattr(
-            req, "use_browser_access", None
-        ) is not None:
+        explicit_browser_mode = getattr(req, "browser_access_mode", None)
+        if explicit_browser_mode in {"off", "ask", "on"}:
+            browser_mode = resolve_browser_access_mode(browser_access_mode=explicit_browser_mode)
             thread_settings = {
                 **(thread_settings if isinstance(thread_settings, dict) else {}),
                 "browser_access_mode": browser_mode,
                 "use_browser_access": browser_mode != "off",
-                "hitl_browser_approval": browser_mode == "ask",
             }
         agent_settings = thread_settings.get("agent_workflow") if isinstance(thread_settings, dict) else None
         agent_settings = agent_settings if isinstance(agent_settings, dict) else {}
@@ -941,7 +935,7 @@ class AgentRunService:
         parent_spec = getattr(parent_run, "resolved_spec_json", None)
         if isinstance(parent_spec, dict):
             parent_config = parent_spec.get("config") if isinstance(parent_spec.get("config"), dict) else {}
-        from runtime_protocol.permission_modes import derive_browser_access_mode, derive_web_search_mode
+        from runtime_protocol.permission_modes import derive_web_search_mode, resolve_browser_access_mode
 
         request_inheritance = {
             "browser_access_mode": browser_access_mode,
@@ -961,17 +955,9 @@ class AgentRunService:
             request_inheritance,
             inherited_tool_settings if isinstance(inherited_tool_settings, dict) else {},
         )
-        resolved_browser_mode = derive_browser_access_mode(
-            browser_access_mode=inherited_tool.get("browser_access_mode") or browser_access_mode,
-            hitl_browser_approval=inherited_tool.get("hitl_browser_approval"),
-            use_browser_access=inherited_tool.get("use_browser_access", use_browser_access),
-            config=parent_config,
-        )
-        resolved_use_browser = bool(
-            inherited_tool.get("use_browser_access")
-            if "use_browser_access" in inherited_tool
-            else (use_browser_access if use_browser_access is not None else resolved_browser_mode != "off")
-        )
+        inherited_browser_mode = inherited_tool.get("browser_access_mode") or browser_access_mode
+        resolved_browser_mode = resolve_browser_access_mode(browser_access_mode=inherited_browser_mode)
+        resolved_use_browser = resolved_browser_mode != "off"
         resolved_web_search_mode = derive_web_search_mode(
             web_search_mode=inherited_tool.get("web_search_mode"),
             hitl_web_approval=inherited_tool.get("hitl_web_approval"),
@@ -1001,7 +987,6 @@ class AgentRunService:
             "hitl_web_approval": resolved_web_search_mode == "ask",
             "browser_access_mode": resolved_browser_mode,
             "use_browser_access": resolved_use_browser,
-            "hitl_browser_approval": inherited_tool.get("hitl_browser_approval"),
             "hitl_policy": merged_hitl_policy or None,
             "hitl_canvas_publish": inherited_tool.get("hitl_canvas_publish"),
             "use_reranker": use_reranker,

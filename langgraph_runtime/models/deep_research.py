@@ -79,6 +79,7 @@ class AgentTaskBudgetUsage(BaseModel):
 class SubagentProfileId(str, Enum):
     DOCUMENT = "document_researcher"
     WEB = "web_researcher"
+    BROWSER = "browser_researcher"
     MEMORY = "memory_researcher"
     CRITIC = "evidence_critic"
 
@@ -106,6 +107,7 @@ class AgentTaskCreateRequest(BaseModel):
     llm_model: str = Field(min_length=1, max_length=300)
     context_window: int = Field(default=65_536, ge=2_048, le=2_000_000)
     web_search_mode: Literal["off", "ask", "on"] = "off"
+    browser_access_mode: Literal["off", "ask", "on"] = "off"
     enabled_profiles: List[SubagentProfileId] = Field(default_factory=lambda: [
         SubagentProfileId.DOCUMENT,
         SubagentProfileId.MEMORY,
@@ -120,6 +122,10 @@ class AgentTaskCreateRequest(BaseModel):
             unique.append(SubagentProfileId.WEB)
         if self.web_search_mode == "off" and SubagentProfileId.WEB in unique:
             raise ValueError("web_researcher requires web_search_mode ask or on")
+        if self.browser_access_mode != "off" and SubagentProfileId.BROWSER not in unique:
+            unique.append(SubagentProfileId.BROWSER)
+        if self.browser_access_mode == "off" and SubagentProfileId.BROWSER in unique:
+            raise ValueError("browser_researcher requires browser_access_mode ask or on")
         if not unique:
             raise ValueError("at least one subagent profile must be enabled")
         if not any(profile != SubagentProfileId.CRITIC for profile in unique):

@@ -1,4 +1,4 @@
-"""Derive authoritative web/browser permission modes from legacy knobs."""
+"""Derive authoritative web/browser permission modes."""
 
 from __future__ import annotations
 
@@ -27,23 +27,17 @@ def derive_web_search_mode(
     return "off"
 
 
-def derive_browser_access_mode(
+def resolve_browser_access_mode(
     *,
     browser_access_mode: Any = None,
-    hitl_browser_approval: Any = None,
-    use_browser_access: Any = None,
     config: Mapping[str, Any] | None = None,
 ) -> str:
-    """Prefer explicit browser_access_mode; otherwise derive ask/on/off."""
+    """Resolve frozen browser_access_mode; fail closed when missing or unknown."""
 
     config = config or {}
     for source in (browser_access_mode, config.get("browser_access_mode")):
         if source in {"on", "off", "ask"}:
             return str(source)
-    hitl = hitl_browser_approval if hitl_browser_approval is not None else config.get("hitl_browser_approval")
-    if hitl:
-        return "ask"
-    use = use_browser_access if use_browser_access is not None else config.get("use_browser_access")
-    if use:
-        return "on"
-    return "off"
+        if source not in (None, ""):
+            raise ValueError("task_configuration_invalid")
+    raise ValueError("task_configuration_invalid")

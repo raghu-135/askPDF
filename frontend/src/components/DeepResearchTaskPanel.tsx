@@ -370,6 +370,7 @@ export default function DeepResearchTaskPanel({
   structuredComposerSeed = null,
   embeddingControl,
   renderWebControl,
+  renderBrowserControl,
   webSearchMode,
   browserAccessMode = 'off',
   onModelChange,
@@ -402,6 +403,7 @@ export default function DeepResearchTaskPanel({
   structuredComposerSeed?: CanvasComposerSeedDetail | null;
   embeddingControl: React.ReactNode;
   renderWebControl: (mode: 'off' | 'ask' | 'on', disabled: boolean) => React.ReactNode;
+  renderBrowserControl?: (mode: 'off' | 'ask' | 'on', disabled: boolean) => React.ReactNode;
   webSearchMode: 'off' | 'ask' | 'on';
   browserAccessMode?: 'off' | 'ask' | 'on';
   onModelChange: (model: string) => void;
@@ -778,6 +780,7 @@ export default function DeepResearchTaskPanel({
       : 0)
     : contextWindow;
   const configuredWebMode = String(task?.configuration?.web_search_mode ?? '') as 'off' | 'ask' | 'on';
+  const configuredBrowserMode = String(task?.configuration?.browser_access_mode ?? '') as 'off' | 'ask' | 'on';
   const displayedContextBudget = frozen
     ? normalizeStoredContextBudget(task?.configuration?.context_budget)
     : contextBudget;
@@ -803,6 +806,7 @@ export default function DeepResearchTaskPanel({
   const browserAccessField = definitionFields.find((field) => field.id === 'browser_access_mode');
   const effectiveBrowserAccessMode = browserAccessField?.enabled === false ? 'off' : browserAccessMode;
   const requestedWebUnavailable = webSearchMode !== 'off' && webSearchField?.enabled === false;
+  const requestedBrowserUnavailable = browserAccessMode !== 'off' && browserAccessField?.enabled === false;
   const effectiveWebMode = frozen ? configuredWebMode : webSearchMode;
   const reviewGuidanceTexts = useMemo(() => {
     const context = task?.configuration?.result_review_context;
@@ -1078,10 +1082,16 @@ export default function DeepResearchTaskPanel({
       onContextWindowChange={onContextWindowChange}
       onContextBudgetChange={onContextBudgetChange}
       leading={<><Tooltip title="Back to chat"><IconButton size="small" onClick={onBack}><ArrowBackIcon fontSize="small" /></IconButton></Tooltip>{embeddingControl}</>}
-      beforeModelControls={webSearchField ? renderWebControl(
-        frozen ? configuredWebMode : webSearchMode,
-        frozen || taskContractInvalid || webSearchField.enabled === false,
-      ) : null}
+      beforeModelControls={<>
+        {webSearchField ? renderWebControl(
+          frozen ? configuredWebMode : webSearchMode,
+          frozen || taskContractInvalid || webSearchField.enabled === false,
+        ) : null}
+        {browserAccessField && renderBrowserControl ? renderBrowserControl(
+          frozen ? configuredBrowserMode : effectiveBrowserAccessMode,
+          frozen || taskContractInvalid || browserAccessField.enabled === false,
+        ) : null}
+      </>}
       afterModelControls={agentSelectValue ? (
         <WorkbenchSelect
           label="Select agent"
@@ -1101,6 +1111,8 @@ export default function DeepResearchTaskPanel({
       {error && <Alert severity="error" sx={{ mb: 1 }}>{error}</Alert>}
       {deepResearchDiscoveryError && <Alert severity="warning" sx={{ mb: 1 }}>{deepResearchDiscoveryError}</Alert>}
       {requestedWebUnavailable && <Alert severity="warning" sx={{ mb: 1 }}>The selected definition does not allow web search.</Alert>}
+      {requestedBrowserUnavailable && <Alert severity="warning" sx={{ mb: 1 }}>The selected definition does not allow the browser agent. Browser access is forced to off for this task.</Alert>}
+      {browserAccessField?.enabled === false && !frozen && <Alert severity="info" sx={{ mb: 1 }}>The selected agent definition does not allow the browser agent.</Alert>}
       {objectiveWebMismatch && <Alert severity="warning" sx={{ mb: 1 }}>
         This objective asks for web benchmarks or external sources, but web search is off for this task. Industry comparisons will be missing unless you start a new task with web search enabled.
       </Alert>}

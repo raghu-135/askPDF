@@ -8,7 +8,7 @@
   "visibility": "builtin",
   "spec_json": {
     "schema_version": 1,
-    "version": 2,
+    "version": 3,
     "workflow_id": "deep_research_agent",
     "runtime": {
       "kind": "compiled_rag",
@@ -49,7 +49,12 @@
         "pubmed_research",
         "semantic_scholar_research",
         "stackexchange_reference",
-        "yahoo_finance_news"
+        "yahoo_finance_news",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_act",
+        "browser_read",
+        "browser_save_to_thread"
       ],
       "prefetch_policy": {
         "enabled": true,
@@ -63,6 +68,7 @@
           "document_researcher",
           "web_researcher",
           "memory_researcher",
+          "browser_researcher",
           "evidence_critic"
         ],
         "orchestration": {
@@ -83,6 +89,13 @@
               ],
               "web_researcher": [
                 "search_web"
+              ],
+              "browser_researcher": [
+                "browser_navigate",
+                "browser_snapshot",
+                "browser_act",
+                "browser_read",
+                "browser_save_to_thread"
               ],
               "memory_researcher": [
                 "search_durable_memory",
@@ -309,8 +322,8 @@
   "metadata_json": {
     "source": "builtin",
     "builtin_key": "deep_research_agent",
-    "version": 2,
-    "version_id": "deep_research_agent:v2",
+    "version": 3,
+    "version_id": "deep_research_agent:v3",
     "builtin_only": true
   }
 }

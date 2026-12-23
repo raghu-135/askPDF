@@ -72,6 +72,28 @@ CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
 BROWSER_DEBUG_URL = os.environ.get("BROWSER_DEBUG_URL", "localhost:9222")
 FILE_HASH_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 CAPTURE_READY_TIMEOUT_MS = int(os.environ.get("CAPTURE_READY_TIMEOUT_MS", "8000"))
+_BROWSER_SESSION_LOCK = asyncio.Lock()
+BROWSER_SESSION_LOCK_TIMEOUT_SECONDS = float(os.environ.get("BROWSER_SESSION_LOCK_TIMEOUT_SECONDS", "120"))
+
+
+class BrowserSessionBusy(Exception):
+    """Shared workbench browser is locked by another caller."""
+
+
+async def _with_browser_session_lock(operation):
+    try:
+        await asyncio.wait_for(
+            _BROWSER_SESSION_LOCK.acquire(),
+            timeout=BROWSER_SESSION_LOCK_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError as exc:
+        raise BrowserSessionBusy(
+            "The shared workbench browser is busy. Retry shortly."
+        ) from exc
+    try:
+        return await operation()
+    finally:
+        _BROWSER_SESSION_LOCK.release()
 
 # HTTP session with connection pooling for CDP requests
 _cdp_session = requests.Session()
@@ -673,6 +695,16 @@ async def health():
 @app.post("/navigate", response_model=NavigateResponse)
 async def navigate_page(body: NavigateRequest):
     try:
+        return await _with_browser_session_lock(lambda: _navigate_page_locked(body))
+    except BrowserSessionBusy as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "browser_session_busy", "message": str(exc), "retryable": True},
+        ) from exc
+
+
+async def _navigate_page_locked(body: NavigateRequest):
+    try:
         url, title, text = await navigate_active_tab(body.url)
         return NavigateResponse(url=url, title=title, text=text)
     except BrowserUrlPolicyError as exc:
@@ -689,6 +721,16 @@ async def navigate_page(body: NavigateRequest):
 
 @app.get("/pelorus/state")
 async def pelorus_state():
+    try:
+        return await _with_browser_session_lock(_pelorus_state_locked)
+    except BrowserSessionBusy as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "browser_session_busy", "message": str(exc), "retryable": True},
+        ) from exc
+
+
+async def _pelorus_state_locked():
     if not await pelorus_ready():
         return await pelorus_get("/api/state")
     try:
@@ -704,6 +746,16 @@ async def pelorus_state():
 
 @app.get("/pelorus/screenshot")
 async def pelorus_screenshot():
+    try:
+        return await _with_browser_session_lock(_pelorus_screenshot_locked)
+    except BrowserSessionBusy as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "browser_session_busy", "message": str(exc), "retryable": True},
+        ) from exc
+
+
+async def _pelorus_screenshot_locked():
     if not await pelorus_ready():
         return {
             "desktop_control": False,
@@ -728,6 +780,16 @@ async def pelorus_screenshot():
 
 @app.post("/pelorus/control")
 async def pelorus_control(body: PelorusControlRequest):
+    try:
+        return await _with_browser_session_lock(lambda: _pelorus_control_locked(body))
+    except BrowserSessionBusy as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "browser_session_busy", "message": str(exc), "retryable": True},
+        ) from exc
+
+
+async def _pelorus_control_locked(body: PelorusControlRequest):
     if not await pelorus_ready():
         return {
             "desktop_control": False,
@@ -754,6 +816,16 @@ async def pelorus_control(body: PelorusControlRequest):
 
 @app.get("/read", response_model=BrowserReadResponse)
 async def read_active_page():
+    try:
+        return await _with_browser_session_lock(_read_active_page_locked)
+    except BrowserSessionBusy as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "browser_session_busy", "message": str(exc), "retryable": True},
+        ) from exc
+
+
+async def _read_active_page_locked():
     try:
         active_tab, websocket_url = await _with_active_tab_websocket()
         tab_url = str(active_tab.get("url") or "")
@@ -791,6 +863,16 @@ async def capture_page():
     Capture the current browser page as PDF using direct CDP WebSocket.
     Connects to existing browser, finds active tab, prints to PDF, saves to /captures.
     """
+    try:
+        return await _with_browser_session_lock(_capture_page_locked)
+    except BrowserSessionBusy as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "browser_session_busy", "message": str(exc), "retryable": True},
+        ) from exc
+
+
+async def _capture_page_locked():
     try:
         logger.info(f"Connecting to browser at {BROWSER_DEBUG_URL}")
         
