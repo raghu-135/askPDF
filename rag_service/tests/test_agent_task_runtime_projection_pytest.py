@@ -430,7 +430,7 @@ async def test_result_review_interrupt_includes_visual_prefetch_gap(
             "status": "completed_with_warnings",
             "text": "Report with a visual prefetch failure.",
             "warnings": [],
-            "gaps": [],
+            "gaps": [visual_gap],
             "usage": {},
         },
     })
