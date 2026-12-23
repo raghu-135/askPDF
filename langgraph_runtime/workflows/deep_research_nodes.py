@@ -1976,6 +1976,12 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     return update
 
 
+def deep_task_planner_route(state: Dict[str, Any]) -> str:
+    if state.get("task_identical_replan_skipped"):
+        return "schedule"
+    return "review"
+
+
 def deep_task_route(state: Dict[str, Any]) -> str:
     route = str(state.get("task_controller_route") or "fail")
     return route if route in {"dispatch_more", "replan", "synthesize", "pause", "fail"} else "fail"

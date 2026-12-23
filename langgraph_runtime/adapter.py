@@ -8,7 +8,7 @@ import hashlib
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from langgraph_runtime.runtime_adapter import AgentRuntimeAdapter, RuntimeExecutionContext
 from runtime_protocol.contracts import (
@@ -31,6 +31,29 @@ from langgraph_runtime.runtime_support.observability import normalize_runtime_ev
 from langgraph_runtime.runtime_support.task_results import normalize_runtime_task_result
 from langgraph_runtime.bindings import issue_binding, resolve_binding
 from langgraph_runtime.models.llm import model_client_scope
+
+
+def _plan_review_resume_channel_update(
+    interrupt: Mapping[str, Any],
+    context: RuntimeExecutionContext,
+) -> Dict[str, Any]:
+    if str(interrupt.get("response_operation") or "") != "task.plan_review.respond":
+        return {}
+    task = context.task_context
+    if task is None:
+        return {}
+    metadata = dict(task.metadata or {})
+    decision = interrupt.get("decision") if isinstance(interrupt.get("decision"), Mapping) else {}
+    action = str(decision.get("action") or "")
+    update: Dict[str, Any] = {
+        "task_todos": [dict(todo) for todo in task.todos],
+        "task_plan_revision": int(metadata.get("plan_revision") or 0),
+    }
+    if action == "revise":
+        update["task_plan_revise_guidance"] = str(metadata.get("plan_revise_guidance") or "").strip()
+    else:
+        update["task_plan_revise_guidance"] = ""
+    return update
 
 
 def _public_value(value: Any) -> Any:
@@ -683,12 +706,17 @@ class LangGraphRuntimeAdapter(AgentRuntimeAdapter):
         mcp_token = self._mcp_token(request)
         if bridge is not None:
             kwargs["execution_event_sink"] = bridge
+        channel_update = _plan_review_resume_channel_update(interrupt, context)
         async with checkpointing.open_agent_checkpointer() as checkpointer:
             async with model_client_scope():
                 try:
                     result = await router_runtime.resume_compiled_rag_chat(
-                        run, interrupt=dict(interrupt), checkpointer=checkpointer,
-                        mcp_execution_context_token=mcp_token, **kwargs
+                        run,
+                        interrupt=dict(interrupt),
+                        checkpointer=checkpointer,
+                        channel_update=channel_update or None,
+                        mcp_execution_context_token=mcp_token,
+                        **kwargs,
                     )
                 finally:
                     if bridge is not None:

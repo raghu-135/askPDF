@@ -31,6 +31,7 @@ from app.time_utils import parse_datetime_utc, utc_now
 from app.product_orchestration.interrupts import (
     PRODUCT_OWNED_REVIEW_RESPONSE_OPERATIONS,
     product_owned_review_pending,
+    rewrite_runtime_plan_review_interrupt,
 )
 from app.product_orchestration.trace_details import sanitize_trace_detail
 from app.product_orchestration.trace_payloads import append_runtime_event_to_debug_payload
@@ -362,6 +363,24 @@ async def get_latest_plan(task_id: str, *, agent_run_id: Optional[str] = None) -
         if agent_run_id is not None:
             query = query.where(AgentTaskPlanRevision.agent_run_id == agent_run_id)
         return (await session.execute(query.order_by(AgentTaskPlanRevision.revision.desc()).limit(1))).scalar_one_or_none()
+
+
+async def normalize_plan_review_pending_interrupt(
+    task_id: str,
+    pending: Mapping[str, Any],
+) -> Dict[str, Any]:
+    if str(pending.get("type") or "") != "plan_review":
+        return dict(pending)
+    revision = await get_latest_plan(task_id)
+    todos = await list_todos(task_id)
+    plan_revision = int(pending.get("plan_revision") or getattr(revision, "revision", 0) or 0)
+    return rewrite_runtime_plan_review_interrupt(
+        dict(pending),
+        plan_revision=plan_revision,
+        content_hash=str(getattr(revision, "content_hash", "") or ""),
+        todo_count=len(todos),
+        reason=str(getattr(revision, "reason", None) or pending.get("reason") or "initial"),
+    )
 
 
 async def current_plan_payload(
@@ -2320,11 +2339,15 @@ async def align_product_owned_review_state(task_id: str, run_id: str) -> AgentTa
 
 
 def _completed_todo_immutable_fields(todo: Any) -> dict[str, Any]:
+    dependency_ids = list(todo.dependency_ids_json or [])
     return {
         "title": str(todo.title or ""),
         "description": str(todo.description or ""),
         "completion_criteria": str(todo.completion_criteria or ""),
         "profile_id": str(todo.profile_id or ""),
+        "dependency_ids": dependency_ids,
+        "priority": int(todo.priority or 0),
+        "required": bool(todo.required),
     }
 
 
@@ -2339,12 +2362,16 @@ def _validate_plan_preserves_completed(existing: Iterable[Any], proposal: DeepRe
                 "plan_completed_todo_changed",
                 "Completed todos cannot be removed from the plan",
             )
-        if _completed_todo_immutable_fields(todo) != {
+        proposed_fields = {
             "title": item.title,
             "description": item.description,
             "completion_criteria": item.completion_criteria,
             "profile_id": item.profile_id.value,
-        }:
+            "dependency_ids": list(item.dependency_ids),
+            "priority": int(item.priority),
+            "required": bool(item.required),
+        }
+        if _completed_todo_immutable_fields(todo) != proposed_fields:
             raise AgentTaskConflict(
                 "plan_completed_todo_changed",
                 "Completed todos cannot be modified",
@@ -2369,8 +2396,9 @@ async def respond_to_plan_review(
     if decision == "revise" and not str(guidance or "").strip():
         raise AgentTaskConflict("plan_review_guidance_required", "Revision guidance is required")
 
-    version_gate = expected_version
-    planner_visit = 0
+    allowed_versions = {expected_version}
+    if decision == "accept_edited":
+        allowed_versions.add(expected_version + 1)
 
     async with async_session_maker() as session:
         async with session.begin():
@@ -2400,7 +2428,7 @@ async def respond_to_plan_review(
                     "Plan review is already resolved",
                     current_version=task.version,
                 )
-            if task.version != version_gate:
+            if task.version not in allowed_versions:
                 raise AgentTaskConflict("task_version_conflict", "Task version is stale", current_version=task.version)
             if task.status != AgentTaskStatus.AWAITING_APPROVAL.value or task.active_run_id != run.id:
                 raise AgentTaskConflict(
@@ -2440,19 +2468,21 @@ async def respond_to_plan_review(
 
     if decision == "accept_edited":
         assert plan is not None
-        try:
-            await persist_plan(
-                task_id,
-                plan,
-                agent_run_id=run_id,
-                reason="user_edit",
-                planner_visit=planner_visit,
-            )
-        except AgentTaskConflict:
-            raise
-        except ValueError as exc:
-            raise AgentTaskConflict("plan_invalid", str(exc)) from exc
-        version_gate = expected_version + 1
+        current = await get_task(task_id)
+        if current is not None and current.version == expected_version:
+            try:
+                await persist_plan(
+                    task_id,
+                    plan,
+                    agent_run_id=run_id,
+                    reason="user_edit",
+                    planner_visit=planner_visit,
+                    idempotency_key=idempotency_key,
+                )
+            except AgentTaskConflict:
+                raise
+            except ValueError as exc:
+                raise AgentTaskConflict("plan_invalid", str(exc)) from exc
 
     async with async_session_maker() as session:
         async with session.begin():
@@ -2482,7 +2512,7 @@ async def respond_to_plan_review(
                     "Plan review is already resolved",
                     current_version=task.version,
                 )
-            if task.version != version_gate:
+            if task.version not in allowed_versions:
                 raise AgentTaskConflict("task_version_conflict", "Task version is stale", current_version=task.version)
             now = utc_now()
             if decision == "revise":
@@ -3685,7 +3715,21 @@ async def _assert_task_turn_admission(
 
     status = task.status
     if status == AgentTaskStatus.AWAITING_APPROVAL.value:
-        raise AgentTaskConflict("task_turn_review_pending", "Result review is pending", current_version=task.version)
+        active_run = None
+        if task.active_run_id:
+            active_run = (await session.execute(
+                select(AgentRun).where(AgentRun.id == task.active_run_id)
+            )).scalar_one_or_none()
+        pending = dict((active_run.pending_interrupt_json if active_run else None) or {})
+        phase = str(task.current_phase or "")
+        message = "Result review is pending"
+        if phase == "plan_review" or pending.get("type") == "plan_review":
+            message = "Plan review is pending"
+        elif phase == "awaiting_result_review" or pending.get("type") == "incomplete_result_review":
+            message = "Result review is pending"
+        elif pending.get("type") == "budget_review":
+            message = "Budget review is pending"
+        raise AgentTaskConflict("task_turn_review_pending", message, current_version=task.version)
     if status in {
         AgentTaskStatus.QUEUED.value,
         AgentTaskStatus.RUNNING.value,

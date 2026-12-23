@@ -108,6 +108,7 @@ class RouteFunctionId(str, Enum):
     CORRECTIVE_RETRIEVAL = "corrective_retrieval_route"
     GROUNDED_ANSWER = "grounded_answer_route"
     DEEP_TASK_DISPATCH = "deep_task_dispatch_route"
+    DEEP_TASK_PLANNER_ROUTE = "deep_task_planner_route"
     DEEP_TASK = "deep_task_route"
     BUDGET_REVIEW = "budget_review_route"
     AUTO_ORCHESTRATOR = "auto_orchestrator_route"

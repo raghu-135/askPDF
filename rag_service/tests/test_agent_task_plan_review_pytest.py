@@ -11,6 +11,13 @@ from app.services.agent_task_repository import AgentTaskConflict
 from test_agent_task_runtime_projection_pytest import _task_and_run
 
 
+def test_conflict_maps_plan_review_400_codes():
+    from app.api.agent_tasks import _conflict
+
+    error = _conflict(AgentTaskConflict("plan_invalid", "bad plan"))
+    assert error.status_code == 400
+
+
 def test_rewrite_runtime_plan_review_interrupt_normalizes_contract():
     pending = rewrite_runtime_plan_review_interrupt(
         {

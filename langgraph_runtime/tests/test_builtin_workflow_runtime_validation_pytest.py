@@ -56,7 +56,11 @@ def test_deep_research_agent_has_plan_review_gate_before_scheduler():
     spec = _load_spec("deep_research_agent")
     edges = spec["config"]["graph"]["edges"]
     planner_edge = next(edge for edge in edges if edge.get("from") == "deep_task_planner")
-    assert planner_edge.get("to") == "task_plan_review_gate"
+    assert planner_edge.get("conditional") is True
+    assert planner_edge.get("route_fn") == "deep_task_planner_route"
+    planner_routes = planner_edge.get("routes") or {}
+    assert planner_routes.get("review") == "task_plan_review_gate"
+    assert planner_routes.get("schedule") == "deep_task_scheduler"
     gate_edge = next(
         edge for edge in edges
         if edge.get("from") == "task_plan_review_gate" and edge.get("route_fn") == "hitl_gate_route"

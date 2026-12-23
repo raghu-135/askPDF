@@ -185,3 +185,25 @@ async def test_hermes_prepare_request_persists_failed_prefetch_metadata(monkeypa
     )
     assert persisted.get("run_id") == "run-failed-prefetch"
     assert dict(persisted.get("document_visual_inspection") or {})["records"][0]["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_execute_claimed_task_persistence_chain_writes_failed_prefetch_to_run(
+    test_session_maker, sample_thread,
+):
+    from app.product_orchestration.repository import AgentWorkflowRepository
+    from app.services.agent_task_runtime import persist_document_visual_inspection_metadata
+    from test_agent_task_runtime_projection_pytest import _task_and_run
+
+    _task, run = await _task_and_run(test_session_maker, sample_thread)
+    outcome = {
+        "attempted": True,
+        "records": [{"document_id": "b" * 32, "status": "failed", "error": {"code": "inspect_failed"}}],
+    }
+    await persist_document_visual_inspection_metadata(
+        run.id,
+        {"document_visual_inspection": outcome},
+    )
+    refreshed = await AgentWorkflowRepository().get_run(run.id)
+    stored = dict((refreshed.run_metadata_json or {}).get("document_visual_inspection") or {})
+    assert stored["records"][0]["status"] == "failed"

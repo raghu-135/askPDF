@@ -1299,15 +1299,35 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                     debug_trace_json=debug_payload,
                 )
             else:
+                pending = await tasks.normalize_plan_review_pending_interrupt(task.id, pending)
                 await repository.mark_run_awaiting_human(
                     run.id,
                     pending,
                     metrics_json=metrics,
                     debug_trace_json=debug_payload,
                 )
-                task_status = AgentTaskStatus.PAUSED.value if pending.get("type") == "task_pause" else AgentTaskStatus.AWAITING_APPROVAL.value
-                await tasks.set_task_runtime_status(task.id, task_status, phase="checkpointed_interrupt")
-                if task_status == AgentTaskStatus.AWAITING_APPROVAL.value:
+                if pending.get("type") == "task_pause":
+                    task_status = AgentTaskStatus.PAUSED.value
+                    phase = "checkpointed_interrupt"
+                elif pending.get("type") == "plan_review":
+                    task_status = AgentTaskStatus.AWAITING_APPROVAL.value
+                    phase = "plan_review"
+                else:
+                    task_status = AgentTaskStatus.AWAITING_APPROVAL.value
+                    phase = "checkpointed_interrupt"
+                await tasks.set_task_runtime_status(task.id, task_status, phase=phase)
+                if pending.get("type") == "plan_review":
+                    await tasks.append_event(
+                        task.id,
+                        "task.plan_review_requested",
+                        agent_run_id=run.id,
+                        payload={
+                            "interrupt_id": pending.get("interrupt_id"),
+                            "plan_revision": pending.get("plan_revision"),
+                            "reason": pending.get("reason"),
+                        },
+                    )
+                elif task_status == AgentTaskStatus.AWAITING_APPROVAL.value:
                     await tasks.append_event(
                         task.id,
                         "task.approval_requested",

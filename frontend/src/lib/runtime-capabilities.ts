@@ -53,7 +53,6 @@ export function runtimeInterruptResponseOperation(
     || operation === 'task.budget_review.respond'
     || operation === 'task.plan_review.respond'
     || operation === 'task.result_review.respond'
-    || operation === 'task.plan_review.respond'
   ) {
     return operation;
   }

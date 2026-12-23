@@ -283,7 +283,13 @@ async def _require_task_capability(task: Any, action: str) -> None:
 def _conflict(exc: repository.AgentTaskConflict) -> HTTPException:
     if exc.code in {"task_not_found", "final_report_not_found"}:
         status_code = 404
-    elif exc.code == "task_turn_canvas_required":
+    elif exc.code in {
+        "task_turn_canvas_required",
+        "plan_review_plan_required",
+        "plan_review_guidance_required",
+        "plan_review_decision_invalid",
+        "plan_invalid",
+    }:
         status_code = 400
     else:
         status_code = 409
@@ -744,6 +750,9 @@ async def respond_to_agent_task_plan_review(
             run=run,
             task=task,
         )
+    except AgentRuntimeError as exc:
+        raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
+    try:
         task, duplicate = await repository.respond_to_plan_review(
             task_id,
             run_id=req.run_id,

@@ -229,7 +229,12 @@
           },
           {
             "from": "deep_task_planner",
-            "to": "task_plan_review_gate"
+            "conditional": true,
+            "route_fn": "deep_task_planner_route",
+            "routes": {
+              "review": "task_plan_review_gate",
+              "schedule": "deep_task_scheduler"
+            }
           },
           {
             "from": "task_plan_review_gate",
