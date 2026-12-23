@@ -58,7 +58,11 @@ async def _plan_review_http_task(test_session_maker, sample_thread, *, key: str)
 
 
 @pytest.mark.asyncio
-async def test_plan_review_http_accept(async_api_client, test_session_maker, sample_thread):
+async def test_plan_review_http_accept(async_api_client, test_session_maker, sample_thread, monkeypatch):
+    async def allow_capability(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(agent_tasks, "require_capability", allow_capability)
     task, run = await _plan_review_http_task(test_session_maker, sample_thread, key="http-plan-accept-task")
     async with test_session_maker() as session:
         async with session.begin():
@@ -232,8 +236,8 @@ async def test_plan_review_completed_todo_priority_change_rejected(test_session_
                 id="todo-done",
                 task_id=task.id,
                 title="Done",
-                description="",
-                completion_criteria="",
+                description="Completed work",
+                completion_criteria="Done when shipped",
                 priority=1,
                 required=True,
                 dependency_ids_json=[],
@@ -246,12 +250,12 @@ async def test_plan_review_completed_todo_priority_change_rejected(test_session_
         objective="Obj",
         success_criteria=["ok"],
         todos=[
-            DeepResearchTodoProposal(
-                id="todo-done",
-                title="Done",
-                description="",
-                completion_criteria="",
-                priority=9,
+                DeepResearchTodoProposal(
+                    id="todo-done",
+                    title="Done",
+                    description="Completed work",
+                    completion_criteria="Done when shipped",
+                    priority=9,
                 required=True,
                 dependency_ids=[],
                 profile_id=SubagentProfileId.DOCUMENT,
