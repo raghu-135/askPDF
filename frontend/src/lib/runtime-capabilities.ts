@@ -18,6 +18,7 @@ export type RuntimeControlOperation =
   | 'task.retry'
   | 'task.result_review.respond'
   | 'task.budget_review.respond'
+  | 'task.plan_review.respond'
   | 'task.course_correction.submit'
   | 'task.turn.submit';
 
@@ -39,6 +40,7 @@ export type RuntimeInterruptResponseOperation =
   | 'run.resume'
   | 'run.approval.respond'
   | 'task.budget_review.respond'
+  | 'task.plan_review.respond'
   | 'task.result_review.respond';
 
 export function runtimeInterruptResponseOperation(
@@ -49,7 +51,9 @@ export function runtimeInterruptResponseOperation(
     operation === 'run.resume'
     || operation === 'run.approval.respond'
     || operation === 'task.budget_review.respond'
+    || operation === 'task.plan_review.respond'
     || operation === 'task.result_review.respond'
+    || operation === 'task.plan_review.respond'
   ) {
     return operation;
   }

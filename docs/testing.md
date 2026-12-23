@@ -66,6 +66,14 @@ Visual prefetch contract tests:
 `rag_service/tests/test_document_visual_inspection_protocol_pytest.py` and
 `langgraph_runtime/tests/test_canvas_document_visuals_pytest.py`.
 
+Editable plan review (Milestone 4A):
+`rag_service/tests/test_agent_task_plan_review_pytest.py` (projection, scheduler
+gate, repository responses), `langgraph_runtime/tests/test_deep_research_controls_pytest.py`
+and `langgraph_runtime/tests/test_builtin_workflow_runtime_validation_pytest.py`
+(graph gate), `frontend/tests/deep-research-plan-review.test.mjs` (product
+endpoint, not `resumeAgentRun`). Hermes prefetch metadata:
+`rag_service/tests/test_hermes_visual_prefetch_pytest.py`.
+
 ## Useful commands
 
     ./run_tests.sh --unit

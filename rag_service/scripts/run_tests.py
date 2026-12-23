@@ -47,6 +47,7 @@ UNIT_TEST_FILES = [
     "test_agent_task_timeline_api_pytest.py",
     "test_agent_task_run_evidence_pytest.py",
     "test_agent_task_review_state_alignment_pytest.py",
+    "test_agent_task_plan_review_pytest.py",
     "test_agent_task_events_pytest.py",
     "test_agent_task_routes_pytest.py",
     "test_agent_task_contract_pytest.py",

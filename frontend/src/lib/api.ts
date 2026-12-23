@@ -1394,7 +1394,7 @@ export interface AgentRunPendingInterrupt {
   node_id?: string | null;
   type?: string | null;
   kind?: 'approval' | 'interrupt' | string | null;
-  response_operation: 'run.resume' | 'run.approval.respond' | 'task.result_review.respond' | 'task.budget_review.respond';
+  response_operation: 'run.resume' | 'run.approval.respond' | 'task.result_review.respond' | 'task.budget_review.respond' | 'task.plan_review.respond';
   response_schema?: Record<string, any>;
   status?: InterruptStatusValue | string;
   requested_at?: string | null;
@@ -1541,6 +1541,7 @@ export type RuntimeCapabilitySemantics =
   | 'product_task_retry'
   | 'product_task_result_review'
   | 'product_task_budget_review'
+  | 'product_task_plan_review'
   | 'product_task_course_correction'
   | 'product_task_turn_submit'
   | 'resume_from_interrupt'
@@ -2476,6 +2477,37 @@ export async function streamResumeAgentRun(
 
 export type AgentTaskStatus = 'created' | 'queued' | 'running' | 'pausing' | 'paused' | 'awaiting_approval' | 'cancelling' | 'recovery_required' | 'cancelled' | 'completed' | 'failed' | 'expired';
 
+export interface DeepResearchPlanTodo {
+  id: string;
+  title: string;
+  description: string;
+  completion_criteria: string;
+  dependency_ids?: string[];
+  priority?: number;
+  required?: boolean;
+  profile_id: string;
+}
+
+export interface DeepResearchPlanProposal {
+  objective: string;
+  success_criteria: string[];
+  assumptions?: string[];
+  constraints?: string[];
+  todos: DeepResearchPlanTodo[];
+}
+
+export interface AgentTaskCurrentPlan {
+  revision: number;
+  reason: string;
+  objective: string;
+  success_criteria: string[];
+  assumptions: string[];
+  constraints: string[];
+  todos: DeepResearchPlanTodo[];
+  content_hash: string;
+  review_status: 'proposed' | 'accepted';
+}
+
 export interface AgentTaskSummary {
   id: string;
   thread_id: string;
@@ -2496,6 +2528,8 @@ export interface AgentTaskSummary {
   updated_at: string;
   active_run?: { id: string; status: string; runtime_binding_status?: string; pending_interrupt?: AgentRunPendingInterrupt | null } | null;
   plan?: { revision: number; reason: string; objective: string; completion_criteria: string[]; ordered_todo_ids: string[]; content_hash: string } | null;
+  current_plan?: AgentTaskCurrentPlan | null;
+  todos?: AgentTaskTodo[];
   course_corrections?: Array<{
     command_id: string;
     correction_id: string;
@@ -2730,6 +2764,27 @@ export async function respondToAgentTaskResultReview(
   },
 ): Promise<{ task: AgentTaskSummary; linked_run?: AgentTaskRun | null; duplicate: boolean }> {
   const response = await fetch(`${API_BASE}/api/agent-tasks/${encodeURIComponent(taskId)}/result-review/responses?${taskQuery(threadId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(await readApiError(response));
+  return response.json();
+}
+
+export async function respondToAgentTaskPlanReview(
+  taskId: string,
+  threadId: string,
+  payload: {
+    run_id: string;
+    interrupt_id: string;
+    expected_version: number;
+    decision: 'accept' | 'accept_edited' | 'revise';
+    plan?: DeepResearchPlanProposal;
+    guidance?: string;
+  },
+): Promise<{ task: AgentTaskSummary; duplicate: boolean }> {
+  const response = await fetch(`${API_BASE}/api/agent-tasks/${encodeURIComponent(taskId)}/plan-review/responses?${taskQuery(threadId)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify(payload),

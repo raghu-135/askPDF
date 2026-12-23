@@ -1,7 +1,7 @@
-from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
+from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 
-def test_repair_drops_unknown_dependency_todo12_todo5():
+def test_unknown_dependency_returns_structured_error():
     raw = {
         "objective": "Explain pages 8-10",
         "success_criteria": ["Pages summarized"],
@@ -24,8 +24,7 @@ def test_repair_drops_unknown_dependency_todo12_todo5():
             },
         ],
     }
-    repaired, warnings = repair_plan_todo_dependencies(raw)
-    assert warnings
-    assert "todo-99" in warnings[0]
-    todo12 = next(item for item in repaired["todos"] if item["id"] == "todo-12")
-    assert todo12["dependency_ids"] == ["todo-5"]
+    errors = plan_dependency_errors(raw)
+    assert errors
+    assert errors[0]["code"] == "plan_unknown_dependency"
+    assert "todo-99" in errors[0]["message"]

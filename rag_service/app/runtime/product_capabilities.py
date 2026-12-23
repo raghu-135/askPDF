@@ -36,6 +36,7 @@ PUBLIC_OPERATION_IDS = frozenset({
     RuntimeOperationId.TASK_RETRY,
     RuntimeOperationId.TASK_RESULT_REVIEW_RESPOND,
     RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND,
+    RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND,
     RuntimeOperationId.TASK_COURSE_CORRECTION_SUBMIT,
     RuntimeOperationId.TASK_TURN_SUBMIT,
     RuntimeOperationId.ARTIFACT_LIST,
@@ -104,6 +105,11 @@ def product_operation_descriptors() -> dict[RuntimeOperationId, RuntimeOperation
             owner=RuntimeOperationOwner.PRODUCT,
             enabled=True,
             semantics=RuntimeCapabilitySemantics.PRODUCT_TASK_BUDGET_REVIEW,
+        ),
+        RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND: conditional(
+            owner=RuntimeOperationOwner.PRODUCT,
+            enabled=True,
+            semantics=RuntimeCapabilitySemantics.PRODUCT_TASK_PLAN_REVIEW,
         ),
         RuntimeOperationId.TASK_COURSE_CORRECTION_SUBMIT: conditional(
             owner=RuntimeOperationOwner.PRODUCT,

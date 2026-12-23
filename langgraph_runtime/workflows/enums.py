@@ -17,6 +17,9 @@ class AgentRunResumeAction(str, Enum):
     REJECT = "reject"
     EDIT = "edit"
     CONTINUE_WITHOUT = "continue_without"
+    ACCEPT = "accept"
+    ACCEPT_EDITED = "accept_edited"
+    REVISE = "revise"
 
 
 class HitlMode(str, Enum):

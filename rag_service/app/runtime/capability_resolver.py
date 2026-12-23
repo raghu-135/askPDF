@@ -81,6 +81,7 @@ RESPONSE_OPERATIONS = frozenset({
     RuntimeOperationId.RUN_APPROVAL_RESPOND,
     RuntimeOperationId.TASK_RESULT_REVIEW_RESPOND,
     RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND,
+    RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND,
 })
 
 TASK_ONLY_OPERATIONS = frozenset({
@@ -91,6 +92,7 @@ TASK_ONLY_OPERATIONS = frozenset({
     RuntimeOperationId.TASK_RETRY,
     RuntimeOperationId.TASK_RESULT_REVIEW_RESPOND,
     RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND,
+    RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND,
     RuntimeOperationId.TASK_COURSE_CORRECTION_SUBMIT,
     RuntimeOperationId.TASK_TURN_SUBMIT,
 })
@@ -543,6 +545,7 @@ async def resolve_run_capability_resolution(
                     operations[operation], RuntimeCapabilityDisabledReason.RECOVERY_REQUIRED,
                 )
     budget_review = operations.get(RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND)
+    plan_review = operations.get(RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND)
     behavior = (
         capabilities.behavior.to_dict()
         if hasattr(capabilities.behavior, "to_dict")
@@ -551,6 +554,31 @@ async def resolve_run_capability_resolution(
     if budget_review is not None:
         operations[RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND] = replace(
             budget_review,
+            preserves_run_id=bool(behavior.get("preserves_run_id")),
+            preserves_session_id=True,
+        )
+    if plan_review is not None:
+        resume = operations.get(RuntimeOperationId.RUN_RESUME)
+        pending = getattr(run, "pending_interrupt_json", None)
+        pending_type = str(pending.get("type") or "") if isinstance(pending, Mapping) else ""
+        enabled = (
+            pending_type == "plan_review"
+            and task_status == AgentTaskStatus.AWAITING_APPROVAL.value
+            and resume is not None
+            and resume.enabled
+            and bool(behavior.get("preserves_run_id"))
+            and str(getattr(definition, "framework", "") or "") == "langgraph"
+        )
+        operations[RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND] = replace(
+            plan_review,
+            enabled=enabled,
+            disabled_reason=None if enabled else (
+                RuntimeCapabilityDisabledReason.RUNTIME_CAPABILITY_UNSUPPORTED
+                if str(getattr(definition, "framework", "") or "") != "langgraph"
+                else RuntimeCapabilityDisabledReason.NO_PENDING_INTERRUPT
+                if pending_type != "plan_review"
+                else RuntimeCapabilityDisabledReason.RUNTIME_CONFIGURATION_INVALID
+            ),
             preserves_run_id=bool(behavior.get("preserves_run_id")),
             preserves_session_id=True,
         )

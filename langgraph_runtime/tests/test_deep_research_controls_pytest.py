@@ -7,7 +7,6 @@ from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDec
 from langgraph_runtime.mcp_client import coerce_tool_arguments
 from langgraph_runtime.workflows.deep_research_nodes import (
     _dedupe_critic_issues,
-    _ensure_web_research_todo,
     _objective_requests_live_web,
     _sanitize_critic_issue,
     filter_stale_index_readiness_gaps,
@@ -101,27 +100,22 @@ def test_fail_controller_route_projects_failed_runtime_status():
     assert result.orchestration_delta.result["status"] == "failed"
 
 
-def test_ensure_web_research_todo_injects_when_mode_on():
-    proposal = DeepResearchPlanProposal(
-        objective="Test",
-        success_criteria=["done"],
-        todos=[
-            DeepResearchTodoProposal(
-                id="todo-1",
-                title="Read docs",
-                description="d",
-                completion_criteria="c",
-                dependency_ids=[],
-                profile_id=SubagentProfileId.DOCUMENT,
-            ),
-        ],
-    )
-    updated = _ensure_web_research_todo(
-        proposal,
-        web_search_mode="ask",
-        enabled_profiles=["document_researcher", "web_researcher"],
-    )
-    assert any(todo.profile_id == SubagentProfileId.WEB for todo in updated.todos)
+def test_plan_proposal_rejects_unknown_dependency():
+    with pytest.raises(ValueError, match="todo-99"):
+        DeepResearchPlanProposal(
+            objective="Test",
+            success_criteria=["done"],
+            todos=[
+                DeepResearchTodoProposal(
+                    id="todo-1",
+                    title="Read docs",
+                    description="d",
+                    completion_criteria="c",
+                    dependency_ids=["todo-99"],
+                    profile_id=SubagentProfileId.DOCUMENT,
+                ),
+            ],
+        )
 
 
 def test_objective_web_benchmark_detection():

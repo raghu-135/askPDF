@@ -104,7 +104,9 @@ excluded. Document-scope decline uses the canonical
     task creation with Idempotency-Key
       → durable AgentTask
       → task worker and AgentRun attempt
-      → plans, todos, subagents, artifacts, events, and reviews
+      → planner proposes a plan revision; product-owned plan review
+        (`task.plan_review.respond`) gates execution before todos schedule
+      → plans, todos, subagents, artifacts, events, and other reviews
       → runtime execution and recovery
       → final artifact
       → optional publication as a ChatTurn

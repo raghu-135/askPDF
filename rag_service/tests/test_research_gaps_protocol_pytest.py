@@ -1,6 +1,6 @@
 """Ensure shared gap helpers live in runtime_protocol (rag-service image dependency)."""
 
-from runtime_protocol.deep_research_plan import repair_plan_todo_dependencies
+from runtime_protocol.deep_research_plan import plan_dependency_errors
 from runtime_protocol.read_context_pages import extract_page_ranges
 from runtime_protocol.research_gaps import (
     augment_task_delivery_gaps,
@@ -61,10 +61,9 @@ def test_repair_drops_unknown_dependency_todo12_todo5():
             },
         ],
     }
-    repaired, warnings = repair_plan_todo_dependencies(raw)
-    assert warnings
-    todo12 = next(item for item in repaired["todos"] if item["id"] == "todo-12")
-    assert todo12["dependency_ids"] == ["todo-5"]
+    errors = plan_dependency_errors(raw)
+    assert errors
+    assert "todo-99" in errors[0]["message"]
 
 
 def test_extract_page_ranges_finds_span():

@@ -221,7 +221,10 @@ async def _invoke_task_runtime(
                 context=runtime_context,
                 event_sink=runtime_event_sink,
             )
-        if response_operation == RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND.value:
+        if response_operation in {
+            RuntimeOperationId.TASK_BUDGET_REVIEW_RESPOND.value,
+            RuntimeOperationId.TASK_PLAN_REVIEW_RESPOND.value,
+        }:
             await require_capability(
                 definition,
                 RuntimeOperationId.RUN_RESUME,
@@ -604,6 +607,18 @@ async def _heartbeat(task_id: str, worker_id: str) -> None:
             return
 
 
+async def persist_document_visual_inspection_metadata(
+    run_id: str,
+    runtime_input: Mapping[str, Any] | None,
+) -> None:
+    inspection_outcome = dict(runtime_input or {}).get("document_visual_inspection")
+    if isinstance(inspection_outcome, Mapping):
+        workflow_repository = AgentWorkflowRepository()
+        await workflow_repository.update_run_metadata_fields(run_id, {
+            "document_visual_inspection": dict(inspection_outcome),
+        })
+
+
 async def execute_claimed_task(task_id: str, worker_id: str) -> None:
     task = await tasks.get_task(task_id)
     if task is None:
@@ -784,6 +799,11 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 "The task run has no materialized runtime definition",
                 retryable=False,
             )
+        plan_revise_entries = [
+            dict(value) for value in (task.config_json or {}).get("plan_revise_context") or []
+            if isinstance(value, Mapping)
+        ]
+        latest_plan_revise = plan_revise_entries[-1] if plan_revise_entries else {}
         task_context = RuntimeTaskContext(
             task_id=task.id,
             objective=runtime_question,
@@ -823,6 +843,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 "acknowledged_runtime_plan_revision": acknowledged_runtime_plan_revision,
                 "budget_usage": dict(task.budgets_json or {}),
                 "course_corrections": pending_corrections,
+                "plan_revise_guidance": str(latest_plan_revise.get("guidance") or "").strip(),
                 "orchestration": dict(
                     (dict((resolved_spec.get("config") or {}).get("task_policy") or {})).get("orchestration")
                     or {}
@@ -862,11 +883,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             task_context=task_context,
         )
         runtime_request = await adapter.prepare_request(runtime_request, context=runtime_context)
-        inspection_outcome = dict(runtime_request.input or {}).get("document_visual_inspection")
-        if isinstance(inspection_outcome, Mapping):
-            await repository.update_run_metadata_fields(run.id, {
-                "document_visual_inspection": dict(inspection_outcome),
-            })
+        await persist_document_visual_inspection_metadata(run.id, runtime_request.input)
         # Re-read the durable ownership immediately before transport.  A
         # result-review response may have completed this run while this
         # worker was assembling context.  Returning here lets the queued

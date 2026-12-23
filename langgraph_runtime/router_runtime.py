@@ -774,6 +774,7 @@ async def _handle_compiled_rag_chat(
         "task_budget_usage": dict(getattr(req, "task_budget_usage", None) or {}),
         "task_orchestration": dict(getattr(req, "task_orchestration", None) or {}),
         "task_course_corrections": list(getattr(req, "task_course_corrections", None) or []),
+        "task_plan_revise_guidance": str(getattr(req, "task_plan_revise_guidance", None) or ""),
         "runtime_execution_mode": bool(getattr(req, "runtime_execution_mode", False)),
         "runtime_artifact_manifest": list(getattr(req, "runtime_artifact_manifest", None) or []),
         "runtime_artifact_contents": dict(getattr(req, "runtime_artifact_contents", None) or {}),

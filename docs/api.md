@@ -81,9 +81,26 @@ Completed tasks accept **post-accept follow-up turns** via
 `Idempotency-Key` and body `{ expected_version, instruction, canvas_id?,
 section_title?, excerpt? }`. The task reopens (`completed` → `queued`), records an
 `agent_task_turns` row, and starts a linked run from the frozen configuration snapshot.
-While `status=awaiting_approval`, clients must use
-`POST /api/agent-tasks/{task_id}/result-review/responses` (`retry_with_input`);
-`POST /turns` returns `409 task_turn_review_pending`. Whitespace-only
+While `status=awaiting_approval`, clients must use the matching product-owned
+review endpoint (`result-review`, `budget-review`, or `plan-review` responses);
+`POST /turns` returns `409 task_turn_review_pending`.
+
+`POST /api/agent-tasks/{task_id}/plan-review/responses?thread_id=...` requires
+header `Idempotency-Key` and body `AgentTaskPlanReviewRequest`
+(`decision`: `accept`, `accept_edited`, or `revise`; `plan` required for
+`accept_edited`; non-empty `guidance` for `revise`). Success:
+`{ task, duplicate }`. Typical errors: `plan_review_not_pending`,
+`plan_review_identity_mismatch`, `plan_review_already_resolved`,
+`task_version_conflict`, `plan_revision_budget_exhausted`,
+`plan_completed_todo_changed`, `plan_invalid`, and capability-disabled
+`task.plan_review.respond` on Hermes or when no plan review is pending.
+
+Task GET/list may include `current_plan` (`revision`, `reason`, objective fields,
+`todos`, `content_hash`, `review_status`=`proposed`|`accepted`) for the plan
+editor; the compact `pending_interrupt` carries only revision metadata.
+
+For result review, use `POST /api/agent-tasks/{task_id}/result-review/responses`
+(`retry_with_input`) instead of `POST /turns`. Whitespace-only
 `instruction` returns `422` (schema validation). `section_title` or `excerpt`
 without `canvas_id` returns `400 task_turn_canvas_required`. Other admission
 failures return `409`, including `task_turn_not_completed`,

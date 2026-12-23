@@ -102,3 +102,86 @@ async def test_hermes_prepare_request_injects_visual_section(monkeypatch):
     prepared = await adapter.prepare_request(request, context=context)
     assert "fig-1" in str(prepared.input.get("question") or "")
     assert prepared.input.get("document_visual_inspection") == outcome
+
+
+@pytest.mark.asyncio
+async def test_hermes_prepare_request_persists_failed_prefetch_metadata(monkeypatch):
+    from app.product_orchestration.repository import AgentWorkflowRepository
+    from app.services import agent_task_runtime
+
+    adapter = HermesRuntimeAdapter(base_url="http://hermes.test")
+    outcome = {
+        "attempted": True,
+        "canvas_emit_enabled": True,
+        "document_inspection_enabled": True,
+        "records": [
+            {
+                "document_id": "a" * 32,
+                "status": "failed",
+                "error": {"code": "inspect_failed"},
+            }
+        ],
+    }
+    monkeypatch.setattr(
+        "app.services.document_visual_prefetch.prefetch_document_visual_inspection_for_context",
+        AsyncMock(return_value=outcome),
+    )
+    monkeypatch.setattr(
+        "app.runtime.hermes_adapter.issue_execution_context_token",
+        lambda *args, **kwargs: "token",
+    )
+    monkeypatch.setattr(
+        "app.runtime.vision_tools.filter_tools_for_model_capabilities",
+        AsyncMock(side_effect=lambda tools, **kwargs: tools),
+    )
+    monkeypatch.setattr(
+        "app.services.tool_approval.invocation_policies",
+        lambda *args, **kwargs: {},
+    )
+    persisted: dict[str, object] = {}
+
+    async def capture_metadata(_self, run_id: str, fields: dict):
+        persisted.update(fields)
+        persisted["run_id"] = run_id
+
+    monkeypatch.setattr(
+        AgentWorkflowRepository,
+        "update_run_metadata_fields",
+        capture_metadata,
+    )
+    request = AgentRuntimeRequest(
+        run_id="run-failed-prefetch",
+        thread_id="thread-1",
+        definition_id="hermes_rag_agent",
+        framework="hermes",
+        builder_id="hermes_agent",
+        input={"question": "Objective"},
+        task_id="task-1",
+    )
+    task_context = RuntimeTaskContext(
+        task_id="task-1",
+        context_data={"documents": [{"file_hash": "a" * 32}]},
+    )
+    from app.runtime.adapter import RuntimeInvocationContext
+
+    context = RuntimeInvocationContext(
+        embedding_model="embed",
+        resolved_spec={
+            "config": {
+                "mcp": {"allowed_tool_ids": ["inspect_document", "research_canvas"]},
+            },
+            "managed_profile": {
+                "mcp": {"allowed_tool_ids": ["inspect_document", "research_canvas"]},
+                "model_policy": {"model": "openai/gpt-4.1-mini"},
+            },
+        },
+        task_context=task_context,
+    )
+    prepared = await adapter.prepare_request(request, context=context)
+    assert prepared.input.get("document_visual_inspection") == outcome
+    await agent_task_runtime.persist_document_visual_inspection_metadata(
+        request.run_id,
+        prepared.input,
+    )
+    assert persisted.get("run_id") == "run-failed-prefetch"
+    assert dict(persisted.get("document_visual_inspection") or {})["records"][0]["status"] == "failed"

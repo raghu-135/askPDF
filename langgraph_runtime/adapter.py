@@ -515,6 +515,7 @@ class LangGraphRuntimeAdapter(AgentRuntimeAdapter):
             task_course_corrections=[
                 value.to_dict() for value in task.active_corrections
             ],
+            task_plan_revise_guidance=str(metadata.get("plan_revise_guidance") or ""),
             runtime_execution_mode=True,
             runtime_artifact_manifest=[dict(value) for value in task.artifact_manifests],
             runtime_artifact_contents=dict(task.artifact_contents),

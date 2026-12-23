@@ -89,6 +89,9 @@ async def test_budget_steer_delivers_durable_command_before_releasing_resume(mon
     async def list_task_turns(_task_id):
         return []
 
+    async def current_plan_payload(*_args, **_kwargs):
+        return None
+
     async def mark_delivered(command_id, *, receipt):
         delivered.append((command_id, receipt))
         task.current_phase = "budget_continuation_queued"
@@ -119,6 +122,7 @@ async def test_budget_steer_delivers_durable_command_before_releasing_resume(mon
     monkeypatch.setattr(agent_tasks.repository, "mark_course_correction_delivered", mark_delivered)
     monkeypatch.setattr(agent_tasks.repository, "get_task", get_task)
     monkeypatch.setattr(agent_tasks.repository, "list_task_turns", list_task_turns)
+    monkeypatch.setattr(agent_tasks.repository, "current_plan_payload", current_plan_payload)
     monkeypatch.setattr(agent_tasks, "definition_from_run", lambda _run: definition)
     monkeypatch.setattr(agent_tasks, "adapter_for_definition", lambda _definition: Adapter())
 

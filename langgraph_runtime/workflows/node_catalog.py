@@ -402,6 +402,7 @@ NODE_CATALOG: Dict[str, Dict[str, Any]] = {
             NODE_ANSWER_EVALUATOR,
             NODE_FINALIZER,
             NODE_DEEP_COORDINATOR,
+            NODE_DEEP_TASK_PLANNER,
             NODE_AUTO_ORCHESTRATOR,
         ],
         "allowed_child_types": [
@@ -421,10 +422,11 @@ NODE_CATALOG: Dict[str, Dict[str, Any]] = {
             NODE_ANSWER_EVALUATOR,
             NODE_FINALIZER,
             NODE_DEEP_TASK_SCHEDULER,
+            NODE_DEEP_TASK_PLANNER,
             NODE_WORKFLOW_DELEGATE,
             END_NODE,
         ],
-        "limits": {"default_max_visits": 2, "max_visits": 16},
+        "limits": {"default_max_visits": 2, "max_visits": 1000000},
     },
     NODE_PARALLEL_DISPATCH: {
         "display_name": "Parallel Dispatch",
@@ -516,7 +518,7 @@ NODE_CATALOG: Dict[str, Dict[str, Any]] = {
         "capabilities": [NodeCapability.TASK_PLAN.value], "allowed_route_functions": [],
         "allowed_tool_contract_ids": [],
         "allowed_parent_types": [NODE_CONTEXT_LOADER, NODE_DEEP_COORDINATOR, NODE_EVIDENCE_CRITIC, NODE_HITL_GATE],
-        "allowed_child_types": [NODE_DEEP_TASK_SCHEDULER],
+        "allowed_child_types": [NODE_DEEP_TASK_SCHEDULER, NODE_HITL_GATE],
         "limits": {"default_max_visits": 6, "max_visits": 1000000},
     },
     NODE_DEEP_TASK_SCHEDULER: {

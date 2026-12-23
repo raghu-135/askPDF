@@ -33,9 +33,11 @@ different input is rejected.
 
 Product task commands use the task.start, task.pause, task.resume, task.cancel,
 and task.retry namespace. Completed-task post-accept follow-ups use
-`task.turn.submit` (HTTP `POST /api/agent-tasks/{id}/turns`). Result-review
-`retry_with_input` stays on `task.result_review.respond`. Runtime continuation
-operations use the run namespace.
+`task.turn.submit` (HTTP `POST /api/agent-tasks/{id}/turns`). Product-owned
+reviews use `task.result_review.respond`, `task.budget_review.respond`, and
+`task.plan_review.respond` (HTTP `.../result-review/responses`,
+`.../budget-review/responses`, `.../plan-review/responses`). Plan review must
+not call `run.resume`. Runtime continuation operations use the run namespace.
 
 ## Cleanup
 

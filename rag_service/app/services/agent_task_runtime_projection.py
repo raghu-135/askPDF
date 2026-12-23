@@ -13,7 +13,11 @@ from typing import Any, Iterable, Mapping
 from sqlalchemy import func
 from sqlalchemy.future import select
 
-from app.product_orchestration.interrupts import normalize_pending_interrupt_payload, run_interrupt_resume_guard
+from app.product_orchestration.interrupts import (
+    normalize_pending_interrupt_payload,
+    rewrite_runtime_plan_review_interrupt,
+    run_interrupt_resume_guard,
+)
 from app.db.connection_sqlmodel import async_session_maker
 from app.db.enums import AgentRunStatus
 from app.db.jsonb_utils import replace_jsonb_field
@@ -1295,19 +1299,65 @@ async def apply_runtime_task_delta(
                         interrupt_gaps = _merge_review_display_gaps(interrupt_gaps, interrupt_warnings)
                     interrupt_value["gaps"] = interrupt_gaps
                     interrupt_value["warnings"] = interrupt_warnings
+                    if str(interrupt_value.get("type") or "") == "plan_review":
+                        latest_revision = (await session.execute(
+                            select(AgentTaskPlanRevision).where(
+                                AgentTaskPlanRevision.task_id == task_id,
+                                AgentTaskPlanRevision.revision == plan_revision,
+                            )
+                        )).scalar_one_or_none()
+                        if latest_revision is None and plan_revision > 0:
+                            latest_revision = (await session.execute(
+                                select(AgentTaskPlanRevision).where(
+                                    AgentTaskPlanRevision.task_id == task_id,
+                                ).order_by(AgentTaskPlanRevision.revision.desc()).limit(1)
+                            )).scalar_one_or_none()
+                        interrupt_value = rewrite_runtime_plan_review_interrupt(
+                            interrupt_value,
+                            plan_revision=int(getattr(latest_revision, "revision", plan_revision) or plan_revision),
+                            content_hash=str(getattr(latest_revision, "content_hash", "") or ""),
+                            todo_count=len(all_todos),
+                            reason=str(getattr(latest_revision, "reason", None) or "initial"),
+                        )
                     pending = normalize_pending_interrupt_payload({
                         **interrupt_value,
                         "resume_guard": run_interrupt_resume_guard(run),
                     })
                     replace_jsonb_field(run, "pending_interrupt_json", pending)
                     run.status = AgentRunStatus.AWAITING_HUMAN.value
-                    task.status = AgentTaskStatus.PAUSED.value if pending.get("type") == "task_pause" else AgentTaskStatus.AWAITING_APPROVAL.value
-                    task.current_phase = "checkpointed_interrupt"
+                    if pending.get("type") == "task_pause":
+                        task.status = AgentTaskStatus.PAUSED.value
+                    else:
+                        task.status = AgentTaskStatus.AWAITING_APPROVAL.value
+                    task.current_phase = {
+                        "plan_review": "plan_review",
+                        "budget_review": "budget_review",
+                        "task_pause": "checkpointed_interrupt",
+                    }.get(str(pending.get("type") or ""), "checkpointed_interrupt")
                     task.paused_at = utc_now() if task.status == AgentTaskStatus.PAUSED.value else task.paused_at
                     task.expires_at = utc_now() + timedelta(days=7)
                     task.lease_owner = None
                     task.lease_expires_at = None
-                    await tasks._append_event(session, task, "task.approval_requested" if task.status == AgentTaskStatus.AWAITING_APPROVAL.value else "task.paused", agent_run_id=agent_run_id, payload={"interrupt_id": pending.get("interrupt_id"), "type": pending.get("type")})
+                    if pending.get("type") == "plan_review":
+                        await tasks._append_event(
+                            session,
+                            task,
+                            "task.plan_review_requested",
+                            agent_run_id=agent_run_id,
+                            payload={
+                                "interrupt_id": pending.get("interrupt_id"),
+                                "plan_revision": pending.get("plan_revision"),
+                                "reason": pending.get("reason"),
+                            },
+                        )
+                    else:
+                        await tasks._append_event(
+                            session,
+                            task,
+                            "task.approval_requested" if task.status == AgentTaskStatus.AWAITING_APPROVAL.value else "task.paused",
+                            agent_run_id=agent_run_id,
+                            payload={"interrupt_id": pending.get("interrupt_id"), "type": pending.get("type")},
+                        )
                 elif operation == "clear":
                     replace_jsonb_field(run, "pending_interrupt_json", {})
                 else:

@@ -24,6 +24,12 @@ The protocol is strictly validated and JSON-oriented. It currently has no
 protocol-version negotiation, so changes require coordinated updates to the
 control plane, runtime adapters, and runtime services.
 
+Task product-owned review operations include `task.result_review.respond`,
+`task.budget_review.respond`, and `task.plan_review.respond` (capability
+semantics `product_task_plan_review`). Plan review uses the same opaque
+continuation binding and same-run resume contract as other LangGraph HITL gates;
+Hermes advertises `task.plan_review.respond` as unsupported.
+
 Related source:
 
 - runtime_protocol/

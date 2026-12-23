@@ -39,6 +39,10 @@ pause/resume surface.
 The product capability gate must be consulted before exposing or invoking an
 operation. See [Capability matrix](capability-matrix.md).
 
+Hermes does not emit product plan revisions and does not support same-run resume;
+`task.plan_review.respond` stays disabled with `runtime_capability_unsupported`.
+The UI must not show an editable Deep Research plan panel for Hermes tasks.
+
 ## Storage and scaling
 
 The bundled gateway uses a file-backed atomic journal and is intentionally
