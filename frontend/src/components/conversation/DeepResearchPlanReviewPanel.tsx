@@ -61,8 +61,8 @@ export default function DeepResearchPlanReviewPanel({
     return Array.isArray(configured) ? configured.map(String) : [];
   }, [task.configuration?.enabled_profiles]);
   const browserMode = String(task.configuration?.browser_access_mode || 'off');
-  const profileOptions = useMemo(() => {
-    const options = [...BASE_PROFILE_OPTIONS];
+  const profileOptions = useMemo((): string[] => {
+    const options: string[] = [...BASE_PROFILE_OPTIONS];
     if (browserMode !== 'off' && enabledProfiles.includes('browser_researcher')) {
       options.push('browser_researcher');
     }
