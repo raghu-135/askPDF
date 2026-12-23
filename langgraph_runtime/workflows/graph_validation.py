@@ -1026,6 +1026,9 @@ class GenericGraphValidator:
         adjacency: dict[str, set[str]],
         node_types_by_id: dict[str, str],
     ) -> set[str]:
+        immediate = node_types_by_id.get(target)
+        if immediate == "hitl_gate":
+            return {"hitl_gate"}
         pending = [target]
         visited: set[str] = set()
         result: set[str] = set()
