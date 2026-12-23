@@ -87,11 +87,7 @@ async def test_submit_agent_task_turn_endpoint_returns_202(
         linked_run_id=None,
     )
     linked_run = SimpleNamespace(id="run-http-turn", status="created")
-    workflow = SimpleNamespace(
-        spec_json={"config": {"task_policy": {"orchestration": {}}}},
-    )
     monkeypatch.setattr(agent_tasks, "_owned_task", AsyncMock(return_value=task))
-    monkeypatch.setattr(agent_tasks.AgentWorkflowRepository, "get_workflow", AsyncMock(return_value=workflow))
     monkeypatch.setattr(agent_tasks, "require_capability", AsyncMock(return_value=None))
     monkeypatch.setattr(agent_tasks, "get_runtime_registry", lambda: None)
     monkeypatch.setattr(
@@ -143,11 +139,7 @@ async def test_http_post_turn_canvas_required_returns_400(
     from tests.test_agent_task_turns_pytest import _completed_task
 
     task = await _completed_task(test_session_maker, sample_thread, key="http-turn-canvas")
-    workflow = SimpleNamespace(
-        spec_json={"config": {"task_policy": {"orchestration": {}}}},
-    )
     monkeypatch.setattr(agent_tasks, "_owned_task", AsyncMock(return_value=task))
-    monkeypatch.setattr(agent_tasks.AgentWorkflowRepository, "get_workflow", AsyncMock(return_value=workflow))
     monkeypatch.setattr(agent_tasks, "require_capability", AsyncMock(return_value=None))
     monkeypatch.setattr(agent_tasks, "get_runtime_registry", lambda: None)
     monkeypatch.setattr(
