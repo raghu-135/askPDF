@@ -41,11 +41,11 @@ async def test_hermes_prepare_request_injects_visual_section(monkeypatch):
         lambda *args, **kwargs: "token",
     )
     monkeypatch.setattr(
-        "app.runtime.hermes_adapter.filter_tools_for_model_capabilities",
+        "app.runtime.vision_tools.filter_tools_for_model_capabilities",
         AsyncMock(side_effect=lambda tools, **kwargs: tools),
     )
     monkeypatch.setattr(
-        "app.runtime.hermes_adapter.invocation_policies",
+        "app.services.tool_approval.invocation_policies",
         lambda *args, **kwargs: {},
     )
     request = AgentRuntimeRequest(

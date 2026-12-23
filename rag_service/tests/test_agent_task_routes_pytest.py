@@ -80,11 +80,21 @@ async def test_submit_agent_task_turn_endpoint_returns_202(
     from tests.test_agent_task_turns_pytest import _completed_task
 
     task = await _completed_task(test_session_maker, sample_thread, key="http-turn-ok")
+    from app.time_utils import utc_now
+
+    now = utc_now()
     turn = SimpleNamespace(
         id="turn-http",
+        task_id=task.id,
         sequence=2,
         instruction="Add a competitor table.",
+        canvas_id=None,
+        section_title=None,
+        excerpt=None,
+        source_run_id=None,
         linked_run_id=None,
+        status="queued",
+        created_at=now,
     )
     linked_run = SimpleNamespace(id="run-http-turn", status="created")
     monkeypatch.setattr(agent_tasks, "_owned_task", AsyncMock(return_value=task))

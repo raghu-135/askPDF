@@ -277,7 +277,7 @@ async def test_runtime_question_includes_task_followup_marker(test_session_maker
         thread_id=sample_thread.id,
         expected_version=task.version,
         instruction="Refresh the executive summary.",
-        canvas_id=None,
+        canvas_id="canvas-review-1",
         section_title="Executive summary",
         excerpt="Old intro",
         idempotency_key="turn-runtime",
@@ -587,6 +587,7 @@ async def test_recovery_required_closes_open_turns(test_session_maker, sample_th
     run = AgentRun(
         id=str(uuid.uuid4()),
         thread_id=task.thread_id,
+        task_id=task.id,
         workflow_id=task.workflow_id,
         framework="langgraph",
         builder_id="langgraph_graph",

@@ -71,6 +71,7 @@ def test_formatter_includes_success_assets_only():
 
 def test_augment_appends_visual_gaps():
     outcome = {
+        "attempted": True,
         "records": [
             {
                 "document_id": "a" * 32,

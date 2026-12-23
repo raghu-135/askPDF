@@ -71,6 +71,7 @@ def test_formatter_includes_success_assets_only():
 
 def test_augment_appends_visual_gaps():
     outcome = {
+        "attempted": True,
         "records": [
             {
                 "document_id": "a" * 32,
@@ -79,7 +80,7 @@ def test_augment_appends_visual_gaps():
                 "message": "boom",
                 "visual_assets": [],
             }
-        ]
+        ],
     }
     gaps = augment_gaps({"document_visual_inspection": outcome}, [])
     assert any(line.startswith("document_visual_prefetch_failed:") for line in gaps)
