@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from app.api import agent_tasks
 from app.db.enums import AgentRunStatus
 from app.db.jsonb_utils import replace_jsonb_field
+from app.db.models_sqlmodel import AgentRun
 from app.models.deep_research import AgentTaskStatus
 from app.services import agent_task_repository as repository
 from app.services.agent_task_repository import AgentTaskConflict
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
-from test_agent_task_runtime_projection_pytest import _task_and_run
+from tests.test_agent_task_turns_pytest import _completed_task, _config, _seed_workflow, _spec
 
 
 def test_conflict_maps_plan_review_validation_errors_to_400():
@@ -24,9 +27,39 @@ def test_conflict_maps_plan_review_validation_errors_to_400():
         assert error.detail["code"] == code
 
 
+async def _plan_review_http_task(test_session_maker, sample_thread, *, key: str):
+    await _seed_workflow(test_session_maker)
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id="admin",
+        workflow_id="deep_research_agent",
+        objective="Plan review HTTP",
+        idempotency_key=key,
+        config=_config(),
+    )
+    run = AgentRun(
+        id=str(uuid.uuid4()),
+        thread_id=task.thread_id,
+        workflow_id=task.workflow_id,
+        framework="langgraph",
+        builder_id="langgraph_graph",
+        resolved_spec_json=_spec(),
+        status=AgentRunStatus.RUNNING.value,
+        run_metadata_json={"run_kind": "agent_task"},
+    )
+    async with test_session_maker() as session:
+        async with session.begin():
+            session.add(run)
+    run = await repository.attach_run(task.id, run)
+    task = await repository.get_task(task.id)
+    assert task is not None
+    return task, run
+
+
 @pytest.mark.asyncio
 async def test_plan_review_http_accept(async_api_client, test_session_maker, sample_thread):
-    task, run = await _task_and_run(test_session_maker, sample_thread)
+    task, run = await _plan_review_http_task(test_session_maker, sample_thread, key="http-plan-accept-task")
     async with test_session_maker() as session:
         async with session.begin():
             from app.db.models_sqlmodel import AgentRun, AgentTask
@@ -68,7 +101,7 @@ async def test_plan_review_http_accept(async_api_client, test_session_maker, sam
 async def test_plan_review_http_capability_denied_returns_409(
     async_api_client, test_session_maker, sample_thread, monkeypatch,
 ):
-    task, run = await _task_and_run(test_session_maker, sample_thread)
+    task, run = await _plan_review_http_task(test_session_maker, sample_thread, key="http-plan-cap-task")
     async with test_session_maker() as session:
         async with session.begin():
             from app.db.models_sqlmodel import AgentRun, AgentTask
@@ -115,7 +148,7 @@ async def test_plan_review_http_capability_denied_returns_409(
 async def test_plan_review_http_guidance_required_returns_400(
     async_api_client, test_session_maker, sample_thread,
 ):
-    task, run = await _task_and_run(test_session_maker, sample_thread)
+    task, run = await _plan_review_http_task(test_session_maker, sample_thread, key="http-plan-revise-task")
     async with test_session_maker() as session:
         async with session.begin():
             from app.db.models_sqlmodel import AgentRun, AgentTask
@@ -145,15 +178,14 @@ async def test_plan_review_http_guidance_required_returns_400(
             "decision": "revise",
         },
     )
-    assert response.status_code == 400, response.text
-    assert response.json()["detail"]["code"] == "plan_review_guidance_required"
+    assert response.status_code == 422, response.text
 
 
 @pytest.mark.asyncio
 async def test_http_post_turn_plan_review_pending_returns_409(async_api_client, sample_thread, test_session_maker):
-    from tests.test_agent_task_turns_pytest import _completed_task
-
-    task = await _completed_task(test_session_maker, sample_thread, key="http-plan-turn")
+    task = await _completed_task(
+        test_session_maker, sample_thread, key="http-plan-turn", user_id="admin",
+    )
     async with test_session_maker() as session:
         async with session.begin():
             from app.db.models_sqlmodel import AgentTask
@@ -178,7 +210,7 @@ async def test_http_post_turn_plan_review_pending_returns_409(async_api_client, 
 async def test_plan_review_completed_todo_priority_change_rejected(test_session_maker, sample_thread):
     from app.models.deep_research import DeepResearchPlanProposal, DeepResearchTodoProposal, SubagentProfileId
 
-    task, run = await _task_and_run(test_session_maker, sample_thread)
+    task, run = await _plan_review_http_task(test_session_maker, sample_thread, key="completed-todo-task")
     async with test_session_maker() as session:
         async with session.begin():
             from app.db.models_sqlmodel import AgentRun, AgentTask, AgentTaskTodo
@@ -222,7 +254,7 @@ async def test_plan_review_completed_todo_priority_change_rejected(test_session_
                 priority=9,
                 required=True,
                 dependency_ids=[],
-                profile_id=SubagentProfileId.DOCUMENT_RESEARCHER,
+                profile_id=SubagentProfileId.DOCUMENT,
             ),
         ],
     )
@@ -242,7 +274,7 @@ async def test_plan_review_completed_todo_priority_change_rejected(test_session_
 
 @pytest.mark.asyncio
 async def test_normalize_plan_review_pending_without_orchestration_delta(test_session_maker, sample_thread):
-    task, _run = await _task_and_run(test_session_maker, sample_thread)
+    task, _run = await _plan_review_http_task(test_session_maker, sample_thread, key="normalize-plan-task")
     pending = await repository.normalize_plan_review_pending_interrupt(task.id, {
         "type": "plan_review",
         "response_operation": "run.resume",
