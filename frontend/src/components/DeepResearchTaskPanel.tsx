@@ -18,7 +18,7 @@ import {
   deepResearchComposerSurface,
   deepResearchReadOnlySeedHelperText,
 } from '../lib/composer-seed-routing';
-import { isAgentTaskContractInvalid } from '../lib/agent-task-contract';
+import { isAgentTaskContractInvalid, validateAgentTaskContract } from '../lib/agent-task-contract';
 import {
   API_BASE,
   commandAgentTask,
@@ -770,9 +770,11 @@ export default function DeepResearchTaskPanel({
   const frozen = Boolean(task);
   const taskContractInvalid = task ? isAgentTaskContractInvalid(task) : false;
   const displayedContextWindow = frozen
-    ? (typeof task?.configuration?.context_window === 'number' && Number.isInteger(task.configuration.context_window)
+    ? (typeof task?.configuration?.context_window === 'number'
+      && Number.isInteger(task.configuration.context_window)
+      && task.configuration.context_window >= 2048
       ? task.configuration.context_window
-      : NaN)
+      : 0)
     : contextWindow;
   const configuredWebMode = String(task?.configuration?.web_search_mode ?? '') as 'off' | 'ask' | 'on';
   const displayedContextBudget = frozen
@@ -1102,8 +1104,10 @@ export default function DeepResearchTaskPanel({
       {task?.status === 'recovery_required' && <Alert severity="warning" sx={{ mb: 1 }}>
         Runtime execution finished, but its product-state update could not be applied safely. Retry the task or ask an administrator to reconcile this run.
       </Alert>}
-      {taskContractInvalid && task?.contract_error ? <Alert severity="error" sx={{ mb: 1 }}>
-        {task.contract_error.message || 'This Deep Research task has invalid configuration.'}
+      {taskContractInvalid ? <Alert severity="error" sx={{ mb: 1 }}>
+        {task?.contract_error?.message
+          || validateAgentTaskContract(task)?.message
+          || 'This Deep Research task has invalid configuration.'}
       </Alert> : null}
       {frozen && task && !taskContractInvalid ? <Alert severity="info" sx={{ mb: 1 }} icon={false}>
         Model, agent, context window, context budget, web search, and browser access are locked for this task. Start a new Deep Research task to change them.

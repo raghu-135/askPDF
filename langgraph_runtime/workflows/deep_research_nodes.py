@@ -68,7 +68,10 @@ from langgraph_runtime.agent.canvas_v2_authoring import (
 from langgraph_runtime.agent.citation_display import build_citation_display_map
 from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
 from langgraph_runtime.workflows.canvas_citation_menu import canvas_prompt_sections
-from langgraph_runtime.workflows.canvas_document_visuals import ensure_canvas_document_visuals_in_state
+from langgraph_runtime.workflows.canvas_document_visuals import (
+    ensure_canvas_document_visuals_in_state,
+    visual_prefetch_graph_update,
+)
 from langgraph_runtime.workflows.canvas_publish import synthesize_with_canvas_draft
 from langgraph_runtime.workflows.evidence import format_prefetch_summary
 from langgraph_runtime.budgets import planner_limits
@@ -2024,6 +2027,9 @@ async def deep_task_synthesizer(state: Dict[str, Any], config: RunnableConfig) -
         todo for todo in state.get("task_todos") or []
         if isinstance(todo, dict) and todo.get("required") and todo.get("status") != "completed"
     ]
+    layout = canvas_v2_authoring_section(state.get("allowed_tool_ids")) if not provisional else ""
+    if canvas_emit_enabled(state.get("allowed_tool_ids")) and not provisional:
+        await ensure_canvas_document_visuals_in_state(state, config, node=DEEP_NODE_SYNTHESIZER)
     result_gaps = [str(value) for value in state.get("task_result_gaps") or [] if str(value).strip()]
     manifest_entries = [
         item for item in (
@@ -2063,9 +2069,7 @@ Do not end the report with promises to continue extraction later; describe only 
             "before claiming missing uploads or quoting document text):\n"
             f"{thread_context}"
         )
-    layout = canvas_v2_authoring_section(state.get("allowed_tool_ids")) if not provisional else ""
     if layout:
-        await ensure_canvas_document_visuals_in_state(state, config, node=DEEP_NODE_SYNTHESIZER)
         canvas_context = canvas_prompt_sections(state)
         if canvas_context:
             prompt += f"\n\n{canvas_context}"
@@ -2151,11 +2155,14 @@ Do not end the report with promises to continue extraction later; describe only 
         "final_answer": text,
         "task_draft_metadata": metadata,
         "task_incomplete_reasons": [str(todo.get("id")) for todo in failed] + all_gaps,
+        "task_result_gaps": result_gaps,
         "task_result_warnings": [
             dict(value) for value in state.get("task_result_warnings") or [] if isinstance(value, Mapping)
         ] + ([synthesis_error] if synthesis_error else []) + synthesis_warnings,
         "task_provisional_synthesis_failed": synthesis_error or {},
     }
+    if canvas_emit_enabled(state.get("allowed_tool_ids")) and not provisional:
+        update.update(visual_prefetch_graph_update(state))
     update["task_canvas_publish_required"] = True
     if canvas_draft is not None:
         update["task_canvas_draft"] = dict(canvas_draft)

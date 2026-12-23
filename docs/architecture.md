@@ -112,6 +112,10 @@ excluded. Document-scope decline uses the canonical
         `agent_task_turns` and `POST /api/agent-tasks/{id}/turns` (linked run,
         frozen configuration; next `research_canvas` create supersedes the task head)
 
+Document figure/table prefetch for canvas authoring is a shared
+`runtime_protocol.document_visual_inspection` contract invoked by LangGraph
+workflow nodes and by the control plane for Hermes `prepare_request`.
+
 ## Context engineering (prefetch vs workflow)
 
 Run settings expose a **context window** and an **initial retrieval budget**

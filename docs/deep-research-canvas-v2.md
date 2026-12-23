@@ -27,6 +27,8 @@ alias** for the same handler; not a v1 converter):
 
 Versions share a logical canvas id; persistence uses `supersedes_id` like v1.
 
+LangGraph synthesis and Hermes task runs both receive the same prefetched `visual_assets` section (from shared document visual inspection) when canvas emit tools are admitted, so `<PdfFigure documentId assetId />` tags use real ids from `inspect_document`.
+
 ## Validation and repair
 
 One shared validator for MDX and TSX (forbidden network, allowlisted components/imports, minimum

@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import socket
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,13 @@ BrowserUrlPolicyError = _url_policy.BrowserUrlPolicyError
 validate_navigation_url = _url_policy.validate_navigation_url
 
 
-def test_validate_navigation_url_accepts_https():
+def test_validate_navigation_url_accepts_https(monkeypatch):
+    def _public_example_com(host, port, *args, **kwargs):
+        if host == "example.com":
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+        raise socket.gaierror(f"unexpected host in test: {host}")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _public_example_com)
     assert validate_navigation_url("https://example.com/path") == "https://example.com/path"
 
 

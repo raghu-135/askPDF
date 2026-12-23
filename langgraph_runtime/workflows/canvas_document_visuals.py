@@ -8,83 +8,73 @@ from typing import Any, Mapping
 
 from langchain_core.runnables import RunnableConfig
 
-from langgraph_runtime.agent.canvas_v2_authoring import canvas_emit_enabled
-from langgraph_runtime.workflows.enums import ToolContractId, ToolName
+from langgraph_runtime.workflows.enums import ToolName
 from langgraph_runtime.workflows.runtime_invocation import invoke_tool_for_node, tool_config_for_node
 from langgraph_runtime.workflows.state import RouterRagState
+from runtime_protocol.document_visual_inspection import (
+    MAX_PREFETCH_DOCUMENTS,
+    classify_inspect_document_result,
+    finalize_prefetch_outcome,
+    format_document_visual_section,
+    invoke_failure_record,
+    is_completed_prefetch_outcome,
+    plan_document_visual_prefetch,
+    thread_document_ids as collect_thread_document_ids,
+    visual_inspection_delivery_gaps,
+    visual_inspection_warnings,
+)
 
-_MAX_DOCUMENTS = 6
+
+def _merge_visual_quality_signals(state: RouterRagState, outcome: Mapping[str, Any]) -> None:
+    gaps = list(dict.fromkeys([
+        *(str(value) for value in state.get("task_result_gaps") or [] if str(value).strip()),
+        *visual_inspection_delivery_gaps(outcome),
+    ]))
+    warnings = [dict(item) for item in state.get("task_result_warnings") or [] if isinstance(item, Mapping)]
+    seen = {json.dumps(item, sort_keys=True, separators=(",", ":"), default=str) for item in warnings}
+    for item in visual_inspection_warnings(outcome):
+        identity = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        warnings.append(item)
+    state["task_result_gaps"] = gaps
+    state["task_result_warnings"] = warnings
 
 
-def document_inspection_enabled(state: Mapping[str, Any]) -> bool:
-    allowed = state.get("allowed_tool_ids")
-    if not isinstance(allowed, list):
-        return False
-    allowed_ids = {str(item) for item in allowed if item}
-    return ToolContractId.DOCUMENT_INSPECTION.value in allowed_ids
-
-
-def thread_document_ids(state: Mapping[str, Any], *, limit: int = _MAX_DOCUMENTS) -> list[str]:
+def thread_document_ids(state: Mapping[str, Any], *, limit: int = MAX_PREFETCH_DOCUMENTS) -> list[str]:
     bundle = state.get("pre_fetch_bundle") if isinstance(state.get("pre_fetch_bundle"), Mapping) else {}
-    docs: list[str] = []
-    seen: set[str] = set()
+    doc_rows: list[Mapping[str, Any]] = []
     for item in bundle.get("documents") or []:
-        if not isinstance(item, Mapping):
-            continue
-        file_hash = str(item.get("file_hash") or "").strip()
-        if len(file_hash) != 32 or file_hash in seen:
-            continue
-        seen.add(file_hash)
-        docs.append(file_hash)
-        if len(docs) >= limit:
-            return docs
+        if isinstance(item, Mapping):
+            doc_rows.append(item)
     for source in state.get("document_sources") or []:
-        if not isinstance(source, Mapping):
-            continue
-        file_hash = str(source.get("file_hash") or "").strip()
-        if len(file_hash) != 32 or file_hash in seen:
-            continue
-        seen.add(file_hash)
-        docs.append(file_hash)
-        if len(docs) >= limit:
-            break
-    return docs
+        if isinstance(source, Mapping):
+            doc_rows.append(source)
+    return collect_thread_document_ids(doc_rows, limit=limit)
 
 
-def format_document_visual_section(records: list[Mapping[str, Any]]) -> str:
-    if not records:
-        return ""
-    lines = [
-        "## Document visual assets (inspect_document)",
-        "",
-        "Use these exact `documentId` (file hash) and `assetId` values in `<PdfFigure />`. Do not invent ids.",
-        "",
-    ]
-    for record in records:
-        document_id = str(record.get("document_id") or "").strip()
-        if not document_id:
-            continue
-        page_count = record.get("page_count")
-        assets = record.get("visual_assets") if isinstance(record.get("visual_assets"), list) else []
-        preview = {
-            "document_id": document_id,
-            "page_count": page_count,
-            "visual_assets": assets[:40],
-        }
-        lines.append(f"### `{document_id}`")
-        lines.append("```json")
-        lines.append(json.dumps(preview, ensure_ascii=True, indent=2))
-        lines.append("```")
-        lines.append("")
-    return "\n".join(lines).strip()
+def visual_prefetch_graph_update(state: Mapping[str, Any]) -> dict[str, Any]:
+    """State keys LangGraph must return from a node (undeclared in-place writes are dropped)."""
+
+    update: dict[str, Any] = {}
+    inspection = state.get("document_visual_inspection")
+    if is_completed_prefetch_outcome(inspection):
+        update["document_visual_inspection"] = dict(inspection)
+    gaps = [str(value) for value in state.get("task_result_gaps") or [] if str(value).strip()]
+    warnings = [dict(item) for item in state.get("task_result_warnings") or [] if isinstance(item, Mapping)]
+    if gaps:
+        update["task_result_gaps"] = gaps
+    if warnings:
+        update["task_result_warnings"] = warnings
+    return update
 
 
 def document_visual_section_from_state(state: Mapping[str, Any]) -> str:
     cached = state.get("document_visual_inspection")
-    if not isinstance(cached, list) or not cached:
+    if cached is None:
         return ""
-    records = [item for item in cached if isinstance(item, Mapping)]
-    return format_document_visual_section(records)
+    return format_document_visual_section(cached)
 
 
 async def ensure_canvas_document_visuals_in_state(
@@ -95,17 +85,22 @@ async def ensure_canvas_document_visuals_in_state(
 ) -> None:
     """Mutate state with inspect_document metadata when canvas synthesis may use PdfFigure."""
 
-    if state.get("document_visual_inspection") is not None:
+    if is_completed_prefetch_outcome(state.get("document_visual_inspection")):
         return
-    if not canvas_emit_enabled(state.get("allowed_tool_ids")):
-        state["document_visual_inspection"] = []
-        return
-    if not document_inspection_enabled(state):
-        state["document_visual_inspection"] = []
-        return
-    document_ids = thread_document_ids(state)
-    if not document_ids:
-        state["document_visual_inspection"] = []
+
+    doc_rows: list[Mapping[str, Any]] = []
+    bundle = state.get("pre_fetch_bundle") if isinstance(state.get("pre_fetch_bundle"), Mapping) else {}
+    for item in bundle.get("documents") or []:
+        if isinstance(item, Mapping):
+            doc_rows.append(item)
+    for source in state.get("document_sources") or []:
+        if isinstance(source, Mapping):
+            doc_rows.append(source)
+
+    planned, document_ids = plan_document_visual_prefetch(state.get("allowed_tool_ids"), doc_rows)
+    if planned is not None:
+        state["document_visual_inspection"] = planned
+        _merge_visual_quality_signals(state, planned)
         return
 
     records: list[dict[str, Any]] = []
@@ -119,7 +114,8 @@ async def ensure_canvas_document_visuals_in_state(
                 tool_name=ToolName.INSPECT_DOCUMENT.value,
                 started=started,
             )
-        except Exception:
+        except Exception as exc:
+            records.append(invoke_failure_record(document_id, reason=str(exc)))
             continue
         try:
             raw = await invoke_tool_for_node(
@@ -130,17 +126,15 @@ async def ensure_canvas_document_visuals_in_state(
                 node=node,
                 started=started,
             )
-        except Exception:
+        except Exception as exc:
+            records.append(invoke_failure_record(document_id, reason=str(exc)))
             continue
-        if not isinstance(raw, Mapping) or not raw.get("ok", True):
-            continue
-        artifacts = raw.get("artifacts") if isinstance(raw.get("artifacts"), Mapping) else {}
-        visual_assets = artifacts.get("visual_assets")
-        records.append(
-            {
-                "document_id": document_id,
-                "page_count": artifacts.get("page_count"),
-                "visual_assets": visual_assets if isinstance(visual_assets, list) else [],
-            }
-        )
-    state["document_visual_inspection"] = records
+        records.append(classify_inspect_document_result(document_id, raw))
+
+    outcome = finalize_prefetch_outcome(
+        allowed_tool_ids=state.get("allowed_tool_ids"),
+        documents=doc_rows,
+        records=records,
+    )
+    state["document_visual_inspection"] = outcome
+    _merge_visual_quality_signals(state, outcome)

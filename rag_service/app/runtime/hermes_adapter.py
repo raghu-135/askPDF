@@ -114,26 +114,43 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
         }
         if user_question:
             extensions["user_question"] = user_question
+        tool_context = ToolInvocationContext(
+            thread_id=request.thread_id,
+            run_id=request.run_id,
+            embedding_model=context.embedding_model,
+            context_window=context_window,
+            use_web_search=mcp.get("runtime_profile") == "askpdf-deep-external",
+            use_browser_access=bool(config.get("use_browser_access")),
+            use_reranker=True,
+            extensions=extensions,
+        )
         token = issue_execution_context_token(
-            ToolInvocationContext(
-                thread_id=request.thread_id,
-                run_id=request.run_id,
-                embedding_model=context.embedding_model,
-                context_window=context_window,
-                use_web_search=mcp.get("runtime_profile") == "askpdf-deep-external",
-                use_browser_access=bool(config.get("use_browser_access")),
-                use_reranker=True,
-                extensions=extensions,
-            ),
+            tool_context,
             task_id=approval_task_id,
             allowed_tools=allowed_tools,
             ttl_seconds=ttl_seconds,
         )
-        return replace(request, input={
+        updated_input = {
             **dict(request.input),
             "task_context": data,
             "mcp_execution_context_token": token,
-        })
+        }
+        question = str(updated_input.get("question") or user_question or "").strip()
+        from runtime_protocol.document_visual_inspection import canvas_emit_enabled, format_document_visual_section
+        from app.services.document_visual_prefetch import prefetch_document_visual_inspection_for_context
+
+        if canvas_emit_enabled(allowed_tools):
+            inspection_outcome = await prefetch_document_visual_inspection_for_context(
+                allowed_tool_ids=allowed_tools,
+                task_context=data,
+                context=tool_context,
+            )
+            updated_input["document_visual_inspection"] = inspection_outcome
+            visual_section = format_document_visual_section(inspection_outcome)
+            if visual_section:
+                question = f"{question}\n\n{visual_section}".strip() if question else visual_section
+                updated_input["question"] = question
+        return replace(request, input=updated_input)
 
     def __init__(self, base_url: str | None = None, **kwargs: Any) -> None:
         configured_base_url = base_url or os.getenv("HERMES_RUNTIME_URL", "").strip()

@@ -278,7 +278,13 @@ async def _require_task_capability(task: Any, action: str) -> None:
 
 
 def _conflict(exc: repository.AgentTaskConflict) -> HTTPException:
-    return HTTPException(status_code=404 if exc.code in {"task_not_found", "final_report_not_found"} else 409, detail={
+    if exc.code in {"task_not_found", "final_report_not_found"}:
+        status_code = 404
+    elif exc.code == "task_turn_canvas_required":
+        status_code = 400
+    else:
+        status_code = 409
+    return HTTPException(status_code=status_code, detail={
         "code": exc.code, "message": str(exc), "current_version": exc.current_version,
     })
 
@@ -589,6 +595,20 @@ async def submit_agent_task_turn(
     workflow = await AgentWorkflowRepository().get_workflow(task.workflow_id, include_custom=True)
     if workflow is None:
         raise HTTPException(status_code=409, detail={"code": "agent_workflow_unavailable"})
+    try:
+        await repository.validate_task_turn_admission(
+            task_id,
+            thread_id=thread_id,
+            expected_version=req.expected_version,
+            instruction=req.instruction,
+            canvas_id=req.canvas_id,
+            section_title=req.section_title,
+            excerpt=req.excerpt,
+        )
+    except repository.AgentTaskConflict as exc:
+        if exc.code == "not_found":
+            raise HTTPException(status_code=404, detail={"code": exc.code, "message": exc.message}) from exc
+        raise _conflict(exc) from exc
     definition = definition_from_workflow(workflow)
     capability_run = None
     if task.primary_run_id:

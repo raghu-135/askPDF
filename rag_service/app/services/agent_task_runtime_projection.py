@@ -513,6 +513,7 @@ def _delivery_gap_context(
             "task_canvas_publish_required",
             "task_canvas_publish_failed",
             "task_canvas_ref",
+            "document_visual_inspection",
         ):
             if key in result_envelope:
                 context[key] = result_envelope[key]
@@ -1252,14 +1253,16 @@ async def apply_runtime_task_delta(
                         if isinstance(value, Mapping)
                     ]
                     interrupt_gaps = _canonical_gap_lines(interrupt_value.get("gaps") or [])
-                    if task_result:
+                    delivery_context = None
+                    if task_result or result_envelope:
                         delivery_context = await _resolved_delivery_gap_context(
                             session,
                             task,
-                            task_result,
+                            dict(task_result) if task_result else {},
                             run,
                             result_envelope=result_envelope,
                         )
+                    if delivery_context is not None and task_result:
                         enriched_gaps = _filter_interrupt_gaps(
                             _enrich_result_gaps(
                                 task.budgets_json if isinstance(task.budgets_json, Mapping) else {},
@@ -1277,6 +1280,17 @@ async def apply_runtime_task_delta(
                         )
                         interrupt_gaps = _merge_review_display_gaps(enriched_gaps, enriched_warnings)
                         interrupt_warnings = enriched_warnings
+                    elif delivery_context is not None:
+                        interrupt_gaps = _merge_review_display_gaps(
+                            _enrich_result_gaps(
+                                task.budgets_json if isinstance(task.budgets_json, Mapping) else {},
+                                interrupt_gaps,
+                                dict(task_result) if task_result else {},
+                                guidance_texts=_task_guidance_texts(task.config_json),
+                                delivery_context=delivery_context,
+                            ),
+                            interrupt_warnings,
+                        )
                     elif interrupt_warnings:
                         interrupt_gaps = _merge_review_display_gaps(interrupt_gaps, interrupt_warnings)
                     interrupt_value["gaps"] = interrupt_gaps

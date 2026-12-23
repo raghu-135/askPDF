@@ -81,6 +81,7 @@ _PUBLIC_RESULT_KEYS = frozenset({
     "task_todos", "task_budget_usage", "runtime_artifacts",
     "final_artifact_id", "runtime_artifact_manifest", "task_artifact_manifest",
     "task_evidence_manifest", "result_outcome", "checkpoint_boundary_available",
+    "document_visual_inspection",
 })
 
 
@@ -131,6 +132,13 @@ def _canonical_task_quality(result: Mapping[str, Any]) -> tuple[list[dict[str, A
         if str(value).strip()
     ))
     gaps = augment_task_delivery_gaps(result, gaps)
+    from runtime_protocol.document_visual_inspection import visual_inspection_warnings
+
+    for item in visual_inspection_warnings(result.get("document_visual_inspection")):
+        identity = json.dumps(item, sort_keys=True, separators=(",", ":"), default=str)
+        if identity not in seen_warnings:
+            seen_warnings.add(identity)
+            warnings.append(item)
     if gaps and not any(str(item.get("code") or "") == "research_canvas_unpublished" for item in warnings if isinstance(item, Mapping)):
         for line in gaps:
             if line.startswith("research_canvas_unpublished"):
@@ -286,6 +294,8 @@ def _result_from_graph(
                 "result_outcome": task_result.status.value if task_result is not None else str(result.get("result_outcome") or "") or None,
                 "task_result": task_result.to_dict() if task_result is not None else None,
                 "final_artifact_id": str(result.get("final_artifact_id") or "") or None,
+                **({"document_visual_inspection": _public_value(result["document_visual_inspection"])}
+                   if isinstance(result.get("document_visual_inspection"), Mapping) else {}),
                 **({"error": _public_value(result.get("agent_error"))}
                    if isinstance(result.get("agent_error"), Mapping) else {}),
             },

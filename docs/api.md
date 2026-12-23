@@ -83,9 +83,12 @@ section_title?, excerpt? }`. The task reopens (`completed` → `queued`), record
 `agent_task_turns` row, and starts a linked run from the frozen configuration snapshot.
 While `status=awaiting_approval`, clients must use
 `POST /api/agent-tasks/{task_id}/result-review/responses` (`retry_with_input`);
-`POST /turns` returns `409 task_turn_review_pending`. Admission failures include
-`task_turn_not_completed`, `task_turn_terminal_or_unstarted`,
-`task_turn_canvas_invalid`, and `task_turn_canvas_mismatch`.
+`POST /turns` returns `409 task_turn_review_pending`. Whitespace-only
+`instruction` returns `422` (schema validation). `section_title` or `excerpt`
+without `canvas_id` returns `400 task_turn_canvas_required`. Other admission
+failures return `409`, including `task_turn_not_completed`,
+`task_turn_terminal_or_unstarted`, `task_turn_canvas_invalid`, and
+`task_turn_canvas_mismatch`.
 
 The implementation is in rag_service/app/api/agent_tasks.py.
 

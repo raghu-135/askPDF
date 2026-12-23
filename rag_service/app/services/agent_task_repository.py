@@ -977,6 +977,7 @@ async def apply_command(
                     task.total_todos = len(todos)
                     task.progress = int((completed * 100) / len(todos)) if todos else 0
             if target == AgentTaskStatus.EXPIRED.value:
+                await _set_open_turn_status(session, task.id, status="failed")
                 task.completed_at = now
                 task.terminal_reason = "approval_or_pause_expired"
             if target == AgentTaskStatus.PAUSED.value:
@@ -2123,6 +2124,7 @@ async def mark_runtime_projection_recovery_required(
             task.lease_expires_at = None
             task.updated_at = utc_now()
             task.version += 1
+            await _set_open_turn_status(session, task_id, status="failed")
             await _append_event(
                 session,
                 task,
@@ -3405,6 +3407,108 @@ async def _resolve_turn_canvas_lineage_head(
     return head_id, record
 
 
+def _normalized_turn_instruction(instruction: str) -> str:
+    return " ".join(instruction.split()).strip()
+
+
+async def _assert_task_turn_admission(
+    task: AgentTask,
+    *,
+    task_id: str,
+    thread_id: str,
+    expected_version: int,
+    canvas_id: str | None,
+    section_title: str | None,
+    excerpt: str | None,
+    session,
+) -> None:
+    if task.version != expected_version:
+        raise AgentTaskConflict("task_version_conflict", "Task version is stale", current_version=task.version)
+
+    status = task.status
+    if status == AgentTaskStatus.AWAITING_APPROVAL.value:
+        raise AgentTaskConflict("task_turn_review_pending", "Result review is pending", current_version=task.version)
+    if status in {
+        AgentTaskStatus.QUEUED.value,
+        AgentTaskStatus.RUNNING.value,
+        AgentTaskStatus.PAUSING.value,
+        AgentTaskStatus.PAUSED.value,
+        AgentTaskStatus.CANCELLING.value,
+    }:
+        raise AgentTaskConflict("task_turn_not_completed", "Task is still active", current_version=task.version)
+    if status in {
+        AgentTaskStatus.CANCELLED.value,
+        AgentTaskStatus.FAILED.value,
+        AgentTaskStatus.EXPIRED.value,
+        AgentTaskStatus.RECOVERY_REQUIRED.value,
+        AgentTaskStatus.CREATED.value,
+    }:
+        raise AgentTaskConflict(
+            "task_turn_terminal_or_unstarted",
+            "Task cannot accept a follow-up turn",
+            current_version=task.version,
+        )
+    if status != AgentTaskStatus.COMPLETED.value:
+        raise AgentTaskConflict("task_turn_not_completed", "Task is not completed", current_version=task.version)
+
+    if canvas_id:
+        head_id, record = await _resolve_turn_canvas_lineage_head(thread_id, canvas_id)
+        artifact = (await session.execute(
+            select(AgentTaskArtifact).where(AgentTaskArtifact.id == head_id)
+        )).scalar_one_or_none()
+        artifact_task_id = str(getattr(artifact, "task_id", "") or "").strip() if artifact is not None else ""
+        if artifact_task_id and artifact_task_id != task_id:
+            raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas belongs to another task", current_version=task.version)
+        if not artifact_task_id:
+            from app.db.repositories.canvas_repo_sqlmodel import CanvasRepository
+
+            current_ids = {
+                item.id for item in await CanvasRepository().list_for_thread(thread_id, current_only=True)
+            }
+            if head_id not in current_ids:
+                raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas is not current on this thread", current_version=task.version)
+            canvas_refs = await list_research_canvas_refs_for_task_ids(thread_id, [task_id])
+            known_ids = {str(item["id"]) for item in canvas_refs.get(task_id, [])}
+            if head_id not in known_ids and str(record.get("requested_id") or canvas_id) not in known_ids:
+                raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas is not linked to this task", current_version=task.version)
+
+
+async def validate_task_turn_admission(
+    task_id: str,
+    *,
+    thread_id: str,
+    expected_version: int,
+    instruction: str,
+    canvas_id: str | None,
+    section_title: str | None,
+    excerpt: str | None,
+) -> None:
+    """Read-only admission checks for POST /turns before runtime capability gating."""
+
+    if not _normalized_turn_instruction(instruction):
+        raise AgentTaskConflict("task_turn_instruction_required", "instruction is required")
+    if bool(section_title or excerpt) and not canvas_id:
+        raise AgentTaskConflict("task_turn_canvas_required", "canvas_id is required when section or excerpt is provided")
+
+    async with async_session_maker() as session:
+        async with session.begin():
+            task = (await session.execute(
+                select(AgentTask).where(AgentTask.id == task_id, AgentTask.thread_id == thread_id)
+            )).scalar_one_or_none()
+            if task is None:
+                raise AgentTaskConflict("task_missing", "Agent task not found")
+            await _assert_task_turn_admission(
+                task,
+                task_id=task_id,
+                thread_id=thread_id,
+                expected_version=expected_version,
+                canvas_id=canvas_id,
+                section_title=section_title,
+                excerpt=excerpt,
+                session=session,
+            )
+
+
 async def submit_task_turn(
     task_id: str,
     *,
@@ -3416,7 +3520,7 @@ async def submit_task_turn(
     excerpt: str | None,
     idempotency_key: str,
 ) -> tuple[AgentTask, AgentTaskTurn, bool]:
-    normalized_instruction = " ".join(instruction.split()).strip()
+    normalized_instruction = _normalized_turn_instruction(instruction)
     if not normalized_instruction:
         raise AgentTaskConflict("task_turn_instruction_required", "instruction is required")
     if bool(section_title or excerpt) and not canvas_id:
@@ -3441,56 +3545,20 @@ async def submit_task_turn(
                 await session.refresh(existing)
                 return task, existing, True
 
-            if task.version != expected_version:
-                raise AgentTaskConflict("task_version_conflict", "Task version is stale", current_version=task.version)
-
-            status = task.status
-            if status == AgentTaskStatus.AWAITING_APPROVAL.value:
-                raise AgentTaskConflict("task_turn_review_pending", "Result review is pending", current_version=task.version)
-            if status in {
-                AgentTaskStatus.QUEUED.value,
-                AgentTaskStatus.RUNNING.value,
-                AgentTaskStatus.PAUSING.value,
-                AgentTaskStatus.PAUSED.value,
-                AgentTaskStatus.CANCELLING.value,
-            }:
-                raise AgentTaskConflict("task_turn_not_completed", "Task is still active", current_version=task.version)
-            if status in {
-                AgentTaskStatus.CANCELLED.value,
-                AgentTaskStatus.FAILED.value,
-                AgentTaskStatus.EXPIRED.value,
-                AgentTaskStatus.RECOVERY_REQUIRED.value,
-                AgentTaskStatus.CREATED.value,
-            }:
-                raise AgentTaskConflict(
-                    "task_turn_terminal_or_unstarted",
-                    "Task cannot accept a follow-up turn",
-                    current_version=task.version,
-                )
-            if status != AgentTaskStatus.COMPLETED.value:
-                raise AgentTaskConflict("task_turn_not_completed", "Task is not completed", current_version=task.version)
+            await _assert_task_turn_admission(
+                task,
+                task_id=task_id,
+                thread_id=thread_id,
+                expected_version=expected_version,
+                canvas_id=canvas_id,
+                section_title=section_title,
+                excerpt=excerpt,
+                session=session,
+            )
 
             stored_canvas_id = None
             if canvas_id:
                 head_id, record = await _resolve_turn_canvas_lineage_head(thread_id, canvas_id)
-                artifact = (await session.execute(
-                    select(AgentTaskArtifact).where(AgentTaskArtifact.id == head_id)
-                )).scalar_one_or_none()
-                artifact_task_id = str(getattr(artifact, "task_id", "") or "").strip() if artifact is not None else ""
-                if artifact_task_id and artifact_task_id != task_id:
-                    raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas belongs to another task", current_version=task.version)
-                if not artifact_task_id:
-                    from app.db.repositories.canvas_repo_sqlmodel import CanvasRepository
-
-                    current_ids = {
-                        item.id for item in await CanvasRepository().list_for_thread(thread_id, current_only=True)
-                    }
-                    if head_id not in current_ids:
-                        raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas is not current on this thread", current_version=task.version)
-                    canvas_refs = await list_research_canvas_refs_for_task_ids(thread_id, [task_id])
-                    known_ids = {str(item["id"]) for item in canvas_refs.get(task_id, [])}
-                    if head_id not in known_ids and str(record.get("requested_id") or canvas_id) not in known_ids:
-                        raise AgentTaskConflict("task_turn_canvas_mismatch", "Canvas is not linked to this task", current_version=task.version)
                 stored_canvas_id = head_id
 
             source_run_id = task.primary_run_id

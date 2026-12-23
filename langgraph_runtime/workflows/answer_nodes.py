@@ -38,7 +38,10 @@ from langgraph_runtime.workflows.document_scope import (
 from langgraph_runtime.workflows.router_scope import router_attachment_scope_decline
 from langgraph_runtime.workflows.prompting import build_final_answer_messages
 from langgraph_runtime.agent.canvas_v2_authoring import canvas_emit_enabled
-from langgraph_runtime.workflows.canvas_document_visuals import ensure_canvas_document_visuals_in_state
+from langgraph_runtime.workflows.canvas_document_visuals import (
+    ensure_canvas_document_visuals_in_state,
+    visual_prefetch_graph_update,
+)
 from langgraph_runtime.workflows.canvas_publish import (
     publish_deep_research_canvas_draft,
     synthesize_with_canvas_publish,
@@ -230,6 +233,8 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
             "code": "publish_canvas_failed",
             "message": "The research canvas could not be published for this answer.",
         }
+    if canvas_emit_enabled(state.get("allowed_tool_ids")):
+        update.update(visual_prefetch_graph_update(state))
     return update
 
 

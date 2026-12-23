@@ -111,6 +111,7 @@ def normalize_product_event_kind(kind: str, *, source_metadata: Mapping[str, Any
             "cancel": "run.cancel_requested",
             "pause": "run.paused",
             "resume": "run.resumed",
+            "expire": "run.failed",
         }.get(action)
         if requested_kind is not None:
             mapping[value] = requested_kind

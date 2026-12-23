@@ -104,6 +104,23 @@ test('normalizeReviewGapText extracts structured gap messages', () => {
   assert.equal(text, 'Sales figures were not found in the document.');
 });
 
+test('reviewLimitationItems includes document_visual_prefetch_failed gap text', () => {
+  const gap =
+    'document_visual_prefetch_failed: Visual inspection failed for abcd (failed): timeout';
+  const items = reviewLimitationItems({ gaps: [gap], warnings: [] });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].kind, 'gap');
+  assert.match(items[0].text, /document_visual_prefetch_failed/);
+});
+
+test('resultReviewCanvasBlocksAcceptance stays false for visual-only gap', () => {
+  const pending = {
+    gaps: ['document_visual_prefetch_failed: Visual inspection failed for abcd (failed): timeout'],
+    warnings: [{ code: 'document_visual_prefetch_failed' }],
+  };
+  assert.equal(resultReviewCanvasBlocksAcceptance(pending), false);
+});
+
 test('resultReviewCanvasBlocksAcceptance respects published canvas override', () => {
   const pending = {
     gaps: ['research_canvas_unpublished: missing'],
