@@ -640,6 +640,9 @@ services:
         condition: service_healthy
       integration-langgraph-runtime:
         condition: service_healthy
+    volumes:
+    - ./langgraph_runtime:/app/langgraph_runtime:ro
+    - ./runtime_protocol:/app/runtime_protocol:ro
     profiles:
     - integration
     image: askpdf-langgraph-runtime-tests

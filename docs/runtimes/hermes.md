@@ -39,8 +39,9 @@ Hermes binds the
 
 ## Capabilities and limitations
 
-Hermes supports execution, event streaming, approvals, and cooperative
-cancellation. `GET /v1/capabilities` marks these **run** verbs unsupported
+Hermes supports execution, event streaming, native approvals (`run.approval.respond`),
+and cooperative cancellation. Pending interrupts use the same contract as LangGraph
+(product layer may rewrite types but not omit required fields). `GET /v1/capabilities` marks these **run** verbs unsupported
 (`runtime_capability_unsupported`): `run.cleanup`, `run.resume`,
 `run.steer_live`, `run.update_state`, `run.send_followup`,
 `run.interrupt_with_input`. There is no active-run course correction or general

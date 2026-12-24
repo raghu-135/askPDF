@@ -32,12 +32,20 @@ Identical retries replay the original result. A reused operation ID with
 different input is rejected.
 
 Product task commands use the task.start, task.pause, task.resume, task.cancel,
-and task.retry namespace. Completed-task post-accept follow-ups use
+and task.retry namespace. Completed-task post-accept turns use
 `task.turn.submit` (HTTP `POST /api/agent-tasks/{id}/turns`). Product-owned
 reviews use `task.result_review.respond`, `task.budget_review.respond`, and
 `task.plan_review.respond` (HTTP `.../result-review/responses`,
 `.../budget-review/responses`, `.../plan-review/responses`). Plan review must
 not call `run.resume`. Runtime continuation operations use the run namespace.
+
+Pending interrupts are contract-first (`runtime_protocol/interrupt_contract.py`).
+Each payload carries `type`, `kind`, `response_operation`, `allowed_actions`, and
+`resume_version`. Chat and Deep Research classify interrupts with the same
+rules: illegal or incomplete contracts fail closed (`interrupt_contract_invalid`);
+the UI disables actions instead of guessing a continuation verb. Hermes tool
+approval uses `run.approval.respond`; LangGraph HITL and delegated-child
+continuations use `run.resume` where the runtime supports it.
 
 ## Cleanup
 

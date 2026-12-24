@@ -9,7 +9,8 @@ langgraph-runtime owns:
 
 - workflow validation and compilation
 - graph and Deep Agent execution
-- framework interrupts
+- framework interrupts (emitted with full pending-interrupt contract fields;
+  LangGraph HITL types continue through `run.resume` when legal)
 - Postgres checkpoints
 - execution leases and event journals
 - dependency discovery
