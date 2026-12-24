@@ -420,3 +420,75 @@ async def test_browser_save_to_thread_queues_browser_file_with_metadata(
     assert captured[0]["source_type"] == FileSourceType.BROWSER.value
     assert captured[0]["indexing_metadata"]["source_kind"] == "browser_capture"
     assert captured[0]["file_hash"] == valid_hash
+
+
+@pytest.mark.asyncio
+async def test_ensure_task_run_preserves_frozen_browser_over_thread_settings(
+    test_session_maker,
+    sample_thread,
+    monkeypatch,
+):
+    import os
+
+    from app.db import update_thread_settings
+    from app.runtime.hermes_adapter import HermesRuntimeAdapter
+    from app.runtime.http_adapter import HttpLangGraphRuntimeAdapter
+    from app.services import agent_task_repository as repository
+    from app.services.agent_task_runtime import ensure_task_run
+    from tests.conftest import _patch_fake_langgraph_runtime
+    from tests.support.fake_runtime import FakeRuntimeServer
+    from tests.test_agent_task_turns_pytest import _config, _seed_workflow
+
+    await _seed_workflow(test_session_maker)
+    await update_thread_settings(
+        sample_thread.id,
+        {"browser_access_mode": "off", "use_browser_access": False},
+    )
+    config = dict(_config())
+    config.update({
+        "browser_access_mode": "on",
+        "use_browser_access": True,
+        "enabled_profiles": [
+            "document_researcher",
+            "web_researcher",
+            "memory_researcher",
+            "browser_researcher",
+            "evidence_critic",
+        ],
+    })
+    task, _ = await repository.create_task(
+        thread_id=sample_thread.id,
+        project_id=sample_thread.project_id,
+        user_id="admin",
+        workflow_id="deep_research_agent",
+        objective="Frozen browser on",
+        idempotency_key="ensure-run-browser-on",
+        config=config,
+    )
+    fake_runtime = FakeRuntimeServer()
+    fake_hermes_runtime = FakeRuntimeServer()
+    monkeypatch.setenv("LANGGRAPH_RUNTIME_URL", "http://fake-langgraph-runtime")
+    monkeypatch.setenv("LANGGRAPH_RUNTIME_TOKEN", "test-langgraph-runtime-token-32-characters")
+    monkeypatch.setenv("HERMES_RUNTIME_URL", "http://fake-hermes-runtime")
+    hermes_profiles = {
+        value.strip()
+        for value in os.environ.get("COMPOSE_PROFILES", "").split(",")
+        if value.strip()
+    }
+    hermes_profiles.add("hermes")
+    monkeypatch.setenv("COMPOSE_PROFILES", ",".join(sorted(hermes_profiles)))
+    fake_adapter = HttpLangGraphRuntimeAdapter(
+        base_url="http://fake-langgraph-runtime",
+        client=fake_runtime.client(),
+    )
+    hermes_adapter = HermesRuntimeAdapter(
+        base_url="http://fake-hermes-runtime",
+        client=fake_hermes_runtime.client(),
+    )
+    _patch_fake_langgraph_runtime(monkeypatch, fake_adapter, extra_adapters=[hermes_adapter])
+
+    run = await ensure_task_run(task.id)
+    frozen = dict(run.resolved_spec_json or {}).get("config") or {}
+    assert frozen.get("browser_access_mode") == "on"
+    assert frozen.get("use_browser_access") is True
+    assert "browser_researcher" in list(frozen.get("task_policy", {}).get("profiles") or [])
