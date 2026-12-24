@@ -63,6 +63,7 @@ async def test_workflow_delegate_waits_on_delegated_child_awaiting_human(monkeyp
         "thread_id": "thread-1",
         "question": "Search the web",
         "pre_fetch_bundle": {},
+        "browser_access_mode": "off",
         "delegate_invocation_count": 0,
         "node_events": [],
     }
