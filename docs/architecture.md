@@ -74,6 +74,15 @@ store execution/checkpoint state owned by their respective runtime.
       → model-specific Weaviate collection
       → retrieval during chat or task execution
 
+Interactive browsing uses the shared workbench browser (`browser-capture`).
+`browser_access_mode` (`off` / `ask` / `on`) is frozen on the chat run or
+AgentTask. `browser_save_to_thread` captures the active page as PDF, attaches
+it to the thread with `source_type=browser`, and queues the same parse and
+index path as an uploaded PDF. LangGraph Deep Research then records those
+captures on `task_run_thread_documents` so later `document_researcher` todos
+can search them. The capture service serializes workbench operations; a busy
+session returns retryable `browser_session_busy`.
+
 ### Chat flow
 
 The default chat preset is **Auto** (`auto_rag_agent`), an orchestrator workflow
@@ -113,6 +122,14 @@ excluded. Document-scope decline uses the canonical
       → when the user accepts the result, optional post-accept follow-ups via
         `agent_task_turns` and `POST /api/agent-tasks/{id}/turns` (linked run,
         frozen configuration; next `research_canvas` create supersedes the task head)
+
+LangGraph Deep Research admits profile `browser_researcher` when frozen
+`browser_access_mode` is `ask` or `on`. That profile may call
+`browser_navigate`, `browser_snapshot`, `browser_act`, `browser_read`, and
+`browser_save_to_thread`. The scheduler runs at most one `browser_researcher`
+todo at a time. Hermes admits the same askPDF browser MCP tools on the
+managed profile when the frozen mode is `ask` or `on`. Hermes task policy
+keeps `document_researcher`, `memory_researcher`, and `evidence_critic`.
 
 Document figure/table prefetch for canvas authoring is a shared
 `runtime_protocol.document_visual_inspection` contract invoked by LangGraph

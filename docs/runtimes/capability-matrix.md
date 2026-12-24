@@ -13,6 +13,8 @@ execution is owned by the selected external runtime.
 | Cancellation | Product service and runtime | Cancelled status and cleanup behavior |
 | Deep-research tasks | Task repository and selected runtime | Task/run/todo/artifact linkage |
 | Plan review (editable plan before todos) | Product interrupt + LangGraph HITL gate; Hermes unsupported | `pending_interrupt_json`, plan revisions, `current_plan` |
+| Browser access (`browser_access_mode`) | Product freeze + MCP admission; LangGraph `browser_researcher`; Hermes native browser MCP | Frozen task/run `browser_access_mode`; derived `use_browser_access` |
+| Capture page to thread PDF | `browser_save_to_thread` via browser-capture; product file processing | File `source_type=browser`, thread association, parse/index jobs |
 | Runtime failures | Runtime adapter and API | Typed error payload and terminal state |
 | Trace persistence/redaction | Trace recorder and product projection | debug_trace_json and trace references |
 | Checkpoint pruning | Runtime administration | Paused checkpoints retained |

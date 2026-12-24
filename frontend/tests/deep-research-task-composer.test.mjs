@@ -22,6 +22,12 @@ test('DeepResearchTaskPanel exposes Steer only (no legacy run verb composers)', 
   assert.match(panelSource, /courseCorrectionAvailability\.enabled/);
 });
 
+test('DeepResearchTaskPanel renders browser access control hooks', () => {
+  assert.match(panelSource, /renderBrowserControl/);
+  assert.match(panelSource, /browserAccessField/);
+  assert.match(panelSource, /does not allow the browser agent/);
+});
+
 test('DeepResearchTaskPanel locks configuration when a task record exists', () => {
   assert.match(panelSource, /const frozen = Boolean\(task\)/);
   assert.match(

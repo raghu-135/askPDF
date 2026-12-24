@@ -63,9 +63,10 @@ def resolve_hermes_profile(spec: Mapping[str, Any]) -> dict[str, Any]:
     if unknown_tools:
         raise ValueError(f"Hermes definitions contain unsupported research tools: {', '.join(sorted(unknown_tools))}")
     external_enabled = bool(config.get("use_web_search", False))
-    browser_enabled = str(config.get("browser_access_mode") or "off") != "off" or bool(
-        config.get("use_browser_access", False)
-    )
+    browser_mode = str(config.get("browser_access_mode") or "").strip()
+    if browser_mode not in {"off", "ask", "on"}:
+        raise ValueError("task_configuration_invalid")
+    browser_enabled = browser_mode != "off"
     permitted = set(HERMES_BASE_TOOL_IDS)
     if external_enabled:
         permitted.update(HERMES_EXTERNAL_TOOL_IDS)

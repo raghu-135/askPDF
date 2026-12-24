@@ -86,6 +86,7 @@ async def _invocation(prompt: str) -> tuple[AgentRuntimeRequest, RuntimeInvocati
         request_overrides={
             "llm_model": _TEST_MODEL,
             "context_window": context_window,
+            "browser_access_mode": "off",
         },
     )
     return request, RuntimeInvocationContext(resolved_spec=resolved)

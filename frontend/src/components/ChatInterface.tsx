@@ -3420,6 +3420,11 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 disabled={savingWebSearchMode || disabled}
                 onChange={handleWebSearchModeChange}
             />}
+            renderBrowserControl={(mode, disabled) => <BrowserAccessModeControl
+                mode={mode}
+                disabled={savingBrowserAccessMode || disabled}
+                onChange={handleBrowserAccessModeChange}
+            />}
             webSearchMode={webSearchMode}
             browserAccessMode={browserAccessMode}
             onModelChange={(model) => void handleLlmModelChange(model)}

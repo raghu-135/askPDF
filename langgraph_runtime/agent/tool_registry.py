@@ -376,6 +376,11 @@ for _deep_tool_name in (
     TOOL_NAME_SEMANTIC_SCHOLAR,
     TOOL_NAME_STACK_EXCHANGE,
     TOOL_NAME_YAHOO_FINANCE_NEWS,
+    TOOL_NAME_BROWSER_NAVIGATE,
+    TOOL_NAME_BROWSER_SNAPSHOT,
+    TOOL_NAME_BROWSER_ACT,
+    TOOL_NAME_BROWSER_READ,
+    TOOL_NAME_BROWSER_SAVE_TO_THREAD,
 ):
     _deep_contract = TOOL_CONTRACT_METADATA[_deep_tool_name]
     _deep_contract["allowed_caller_nodes"] = list(dict.fromkeys([

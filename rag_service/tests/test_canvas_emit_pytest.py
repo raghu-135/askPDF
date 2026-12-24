@@ -20,9 +20,9 @@ def _long_mdx(cite_id: str = "src_doc_a") -> str:
 
 
 def test_hitl_canvas_publish_asks_before_durable_write():
-    policies = invocation_policies({"hitl_canvas_publish": True})
+    policies = invocation_policies({"hitl_canvas_publish": True, "browser_access_mode": "off"})
     assert policies["research_canvas"] == {"mode": "ask", "scope": "run"}
-    assert "research_canvas" not in invocation_policies({})
+    assert "research_canvas" not in invocation_policies({"browser_access_mode": "off"})
 
 
 @pytest.mark.asyncio

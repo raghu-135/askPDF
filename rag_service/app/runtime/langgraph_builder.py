@@ -51,7 +51,6 @@ class LangGraphBuilderProvider:
             "web_search_mode",
             "hitl_web_approval",
             "browser_access_mode",
-            "hitl_browser_approval",
             "hitl_canvas_publish",
             "use_web_search",
             "use_browser_access",

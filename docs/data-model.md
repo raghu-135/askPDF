@@ -10,7 +10,10 @@ are derived or service-owned stores.
 - Project: name, description, embedding model, settings, and activity.
 - Thread: project membership, immutable embedding model, chat settings,
   metadata, and denormalized statistics.
-- File: content-addressed object metadata, processing state, and parsed output.
+- File: content-addressed object metadata, processing state, parsed output,
+  and `source_type` (`pdf` or `browser`). Browser captures store
+  `source_type=browser` and indexing metadata `source_kind=browser_capture`
+  with the captured URL and title.
 - ThreadFile: thread/file association and thread-specific annotations.
 - ProjectFile: project-level knowledge association.
 - ChatTurn: one persisted interaction whose variable content is stored in JSONB.
@@ -32,7 +35,14 @@ attached to the file.
 - AgentRunEvent: canonical framework-neutral event journal.
 - ToolInvocation: invocation identity, argument hash, status, and result.
 - ToolApprovalDecision: durable approval bound to a run, tool, invocation, and scope.
-- AgentTask: durable user-facing long-running task.
+- AgentTask: durable user-facing long-running task. Frozen `config_json`
+  includes `browser_access_mode` (`off` / `ask` / `on`), derived
+  `use_browser_access` (`mode != off`), `web_search_mode`, and
+  `enabled_profiles`. LangGraph Deep Research profiles include
+  `browser_researcher` when the frozen browser mode is `ask` or `on`.
+  Hermes task configuration stores the same frozen browser mode; Hermes
+  profiles remain `document_researcher`, `memory_researcher`, and
+  `evidence_critic`.
 - AgentTaskTurn: post-accept follow-up instruction on a completed task (sequence,
   optional canvas lineage head, linked run metadata, idempotency). Distinct from
   result-review `retry_with_input`, which remains on `result_review_context`.

@@ -84,6 +84,12 @@ async def test_hermes_prepare_request_injects_visual_section(monkeypatch):
     task_context = RuntimeTaskContext(
         task_id="task-1",
         context_data={"documents": [{"file_hash": "a" * 32}]},
+        permissions={
+            "browser_access_mode": "off",
+            "use_browser_access": False,
+            "use_web_search": False,
+            "web_search_mode": "off",
+        },
     )
     from app.runtime.adapter import RuntimeInvocationContext
 
@@ -91,6 +97,7 @@ async def test_hermes_prepare_request_injects_visual_section(monkeypatch):
         embedding_model="embed",
         resolved_spec={
             "config": {
+                "browser_access_mode": "off",
                 "mcp": {"allowed_tool_ids": ["inspect_document", "research_canvas"]},
             },
             "managed_profile": {

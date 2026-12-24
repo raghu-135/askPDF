@@ -113,10 +113,24 @@ class HermesBuilderProvider:
                     issues.append(RuntimeValidationIssue("invalid_limit", f"{key} must be a positive integer", f"config.{key}"))
             if any(key in config for key in ("graph", "nodes", "edges", "route_fn")) or any(key in spec for key in ("graph", "nodes", "edges", "route_fn")):
                 issues.append(RuntimeValidationIssue("graph_fields_not_supported", "Hermes definitions cannot contain graph fields", "config"))
-            try:
-                resolve_hermes_profile(spec)
-            except ValueError as exc:
-                issues.append(RuntimeValidationIssue("invalid_hermes_profile", str(exc), "config"))
+            profile_spec = dict(spec)
+            profile_config = dict(config)
+            catalog_browser_mode = str(profile_config.get("browser_access_mode") or "off").strip()
+            if catalog_browser_mode not in {"off", "ask", "on"}:
+                issues.append(
+                    RuntimeValidationIssue(
+                        "invalid_hermes_profile",
+                        "task_configuration_invalid",
+                        "config.browser_access_mode",
+                    )
+                )
+            else:
+                profile_config["browser_access_mode"] = catalog_browser_mode
+                profile_spec["config"] = profile_config
+                try:
+                    resolve_hermes_profile(profile_spec)
+                except ValueError as exc:
+                    issues.append(RuntimeValidationIssue("invalid_hermes_profile", str(exc), "config"))
         return issues
 
     async def capabilities(self, definition: AgentDefinition) -> BuilderCapabilities:
@@ -197,11 +211,13 @@ class HermesBuilderProvider:
             config.get("use_web_search", False)
             or (thread_settings or {}).get("use_web_search", False)
         )
-        use_browser_access = (
-            str(config.get("browser_access_mode") or (thread_settings or {}).get("browser_access_mode") or "off") != "off"
-            or bool(config.get("use_browser_access", False))
-            or bool((thread_settings or {}).get("use_browser_access", False))
-        )
+        if "browser_access_mode" not in config:
+            raise ValueError("task_configuration_invalid")
+        browser_mode = str(config.get("browser_access_mode") or "").strip()
+        if browser_mode not in {"off", "ask", "on"}:
+            raise ValueError("task_configuration_invalid")
+        config["browser_access_mode"] = browser_mode
+        use_browser_access = browser_mode != "off"
         merged_tool_instructions: dict[str, str] = {}
         if isinstance(thread_settings, Mapping):
             raw_thread = thread_settings.get("tool_instructions")

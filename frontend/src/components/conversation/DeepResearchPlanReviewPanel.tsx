@@ -18,7 +18,7 @@ import { respondToAgentTaskPlanReview } from '../../lib/api';
 import type { RuntimeOperationAvailability } from '../../lib/runtime-capabilities';
 import { DeepResearchGuidanceField } from './DeepResearchDecisionContent';
 
-const PROFILE_OPTIONS = [
+const BASE_PROFILE_OPTIONS = [
   'document_researcher',
   'web_researcher',
   'memory_researcher',
@@ -56,6 +56,18 @@ export default function DeepResearchPlanReviewPanel({
   todos,
 }: Props) {
   const sourcePlan = task.current_plan;
+  const enabledProfiles = useMemo(() => {
+    const configured = task.configuration?.enabled_profiles;
+    return Array.isArray(configured) ? configured.map(String) : [];
+  }, [task.configuration?.enabled_profiles]);
+  const browserMode = String(task.configuration?.browser_access_mode || 'off');
+  const profileOptions = useMemo((): string[] => {
+    const options: string[] = [...BASE_PROFILE_OPTIONS];
+    if (browserMode !== 'off' && enabledProfiles.includes('browser_researcher')) {
+      options.push('browser_researcher');
+    }
+    return options;
+  }, [browserMode, enabledProfiles]);
 
   const [editedPlan, setEditedPlan] = useState<DeepResearchPlanProposal | null>(null);
   const [guidance, setGuidance] = useState('');
@@ -108,7 +120,7 @@ export default function DeepResearchPlanReviewPanel({
 
   const addTodo = () => {
     const id = newTodoId();
-    const profile = PROFILE_OPTIONS[0];
+    const profile = profileOptions[0] || BASE_PROFILE_OPTIONS[0];
     const nextTodo: DeepResearchPlanTodo = {
       id,
       title: 'New todo',
@@ -231,7 +243,7 @@ export default function DeepResearchPlanReviewPanel({
               disabled={readOnly}
               onChange={(event) => updateTodo(index, { profile_id: event.target.value })}
             >
-              {PROFILE_OPTIONS.map((profile) => (
+              {profileOptions.map((profile) => (
                 <MenuItem key={profile} value={profile}>{profile}</MenuItem>
               ))}
             </TextField>

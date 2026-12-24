@@ -150,11 +150,18 @@ def make_tool_error_result(
     code: Optional[str] = None,
     evidence_gap: bool = False,
 ) -> ToolResult:
+    resolved_code = code
+    retryable = True
+    if resolved_code is None and getattr(error, "code", None):
+        resolved_code = str(error.code)
+        status_code = getattr(error, "status_code", None)
+        if status_code is not None:
+            retryable = int(status_code) >= 500 or int(status_code) == 429
     tool_error = ToolError(
-        code=code or ToolErrorCode.failed(tool_name),
+        code=resolved_code or ToolErrorCode.failed(tool_name),
         message=str(error),
         type=type(error).__name__,
-        retryable=True,
+        retryable=retryable,
         evidence_gap=evidence_gap,
     )
     result = make_tool_result(

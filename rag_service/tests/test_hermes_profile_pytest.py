@@ -25,6 +25,7 @@ def _spec() -> dict:
             "skills": ["summarize", "research", "summarize"],
             "allow_subagents": True,
             "allow_persistent_memory": False,
+            "browser_access_mode": "off",
         },
     }
 

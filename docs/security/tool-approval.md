@@ -34,6 +34,18 @@ derived only when `web_search_mode` is absent. `off` is an admission deny for
 every `CAT_WEB` and `CAT_EXTERNAL_RESEARCH` tool, even if the tools map asked
 to gate them. That deny is not a human skip.
 
+Browser access uses `browser_access_mode` (`off` / `ask` / `on`) as the
+authoritative product field on AgentTasks. Approval compilation requires that
+frozen value on permissions or config for task runs. Missing or unknown frozen
+task values fail closed with `task_configuration_invalid`. Chat requests that
+omit the field may default to `off` for MCP grant compilation when no task is
+present. `use_browser_access` is compiled from the resolved mode
+(`mode != off`) for tool context. `off` is an admission deny
+for `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_read`,
+and `browser_save_to_thread`, even if the tools map asked to gate them.
+`ask` wraps those tools with human approval (`run` or `task` scope). `on`
+allows them unless the tools map already names the tool.
+
 Thread setting `hitl_canvas_publish` (default false) is the product shortcut
 for the **`research_canvas`** MCP tool (registry id `research_canvas_publish`;
 legacy alias **`publish_canvas`**). When true, the compiler adds

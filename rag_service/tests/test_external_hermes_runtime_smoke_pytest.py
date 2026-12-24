@@ -91,7 +91,11 @@ async def test_external_hermes_runtime_contract_and_execution():
         resolved_spec = await HermesBuilderProvider().resolve(
             definition,
             spec,
-            request_overrides={"llm_model": _TEST_MODEL, "context_window": configured_context},
+            request_overrides={
+                "llm_model": _TEST_MODEL,
+                "context_window": configured_context,
+                "browser_access_mode": "off",
+            },
         )
         result = await adapter.start(
             request,

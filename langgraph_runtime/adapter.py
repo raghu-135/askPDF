@@ -492,6 +492,13 @@ from langgraph_runtime import checkpointing
 class LangGraphRuntimeAdapter(AgentRuntimeAdapter):
     framework = "langgraph"
     builder_id = "langgraph_graph"
+
+    @staticmethod
+    def _task_browser_access_mode(permissions: Mapping[str, Any]) -> str:
+        from runtime_protocol.permission_modes import resolve_browser_access_mode
+
+        return resolve_browser_access_mode(browser_access_mode=permissions.get("browser_access_mode"))
+
     implemented_operations = frozenset({
         RuntimeOperationId.RUN_START,
         RuntimeOperationId.RUN_CANCEL,
@@ -510,14 +517,15 @@ class LangGraphRuntimeAdapter(AgentRuntimeAdapter):
             return context
         metadata = dict(task.metadata or {})
         permissions = dict(task.permissions or {})
+        browser_mode = LangGraphRuntimeAdapter._task_browser_access_mode(permissions)
         request = SimpleNamespace(
             question=task.objective,
             llm_model=metadata.get("llm_model"),
             context_window=metadata.get("context_window"),
             use_web_search=bool(permissions.get("use_web_search")),
             web_search_mode=str(permissions.get("web_search_mode") or "off"),
-            use_browser_access=bool(permissions.get("use_browser_access")),
-            browser_access_mode=str(permissions.get("browser_access_mode") or "off"),
+            use_browser_access=browser_mode != "off",
+            browser_access_mode=browser_mode,
             use_reranker=bool(metadata.get("use_reranker", True)),
             bypass_clarification=True,
             system_role_override="",

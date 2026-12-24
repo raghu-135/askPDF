@@ -30,6 +30,17 @@ Deep Research builtin graphs pause at `task_plan_review_gate` after
 projects a `plan_review` interrupt with `task.plan_review.respond`; accept,
 edited accept, and revise resume the same run through the opaque binding.
 
+Deep Research profile `browser_researcher` is enabled when frozen
+`browser_access_mode` is `ask` or `on`. The planner may emit that profile
+for interactive browsing, workbench pages, or a durable page capture saved
+to the thread. Permitted tools are `browser_navigate`, `browser_snapshot`,
+`browser_act`, `browser_read`, and `browser_save_to_thread`. When the mode
+is `off`, those tools are withheld and ready `browser_researcher` todos are
+blocked with `browser_access_disabled_for_task`. The scheduler dispatches at
+most one `browser_researcher` todo at a time. Successful
+`browser_save_to_thread` results append captured PDFs to
+`task_run_thread_documents` for later document research.
+
 Canvas synthesis nodes call the shared document visual prefetch wrapper
 (`langgraph_runtime/workflows/canvas_document_visuals.py`); inspect failures
 are recorded on `document_visual_inspection` and surfaced as structured delivery

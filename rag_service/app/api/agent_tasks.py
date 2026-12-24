@@ -328,12 +328,23 @@ async def create_agent_task(
                 "agent_definition_browser_unavailable",
                 "The selected definition does not support browser agent tools.",
             )
+        policy_profiles = {
+            str(value) for value in (task_policy.get("profiles") or []) if str(value).strip()
+        }
+        from app.models.deep_research import normalize_enabled_profiles_for_task_policy
+
+        enabled_profiles = normalize_enabled_profiles_for_task_policy(
+            list(req.enabled_profiles),
+            web_search_mode=req.web_search_mode,
+            browser_access_mode=req.browser_access_mode,
+            policy_profile_ids=policy_profiles,
+        )
         config = req.model_dump(mode="json")
         config.pop("definition_id", None)
+        config["enabled_profiles"] = [profile.value for profile in enabled_profiles]
         config["use_web_search"] = req.web_search_mode != "off"
         config["browser_access_mode"] = req.browser_access_mode
         config["use_browser_access"] = req.browser_access_mode != "off"
-        config["hitl_browser_approval"] = req.browser_access_mode == "ask"
         requested_limits = (
             req.limits.model_dump(mode="json")
             if req.limits is not None

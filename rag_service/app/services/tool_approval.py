@@ -31,20 +31,24 @@ BROWSER_MCP_TOOL_NAMES = frozenset({
 
 
 def resolved_browser_access_mode(
-    config: Mapping[str, Any], *, permissions: Mapping[str, Any] | None = None,
+    config: Mapping[str, Any],
+    *,
+    permissions: Mapping[str, Any] | None = None,
+    require_explicit: bool = False,
 ) -> str:
-    """Prefer browser_access_mode; derive ask/on from legacy knobs when absent."""
+    """Resolve browser_access_mode; stored tasks must freeze an explicit value."""
+    from runtime_protocol.permission_modes import resolve_browser_access_mode
+
     permissions = permissions or {}
-    for source in (permissions.get("browser_access_mode"), config.get("browser_access_mode")):
-        if source in {"on", "off", "ask"}:
-            return str(source)
-        if source not in (None, ""):
-            raise ValueError("Unknown browser access permission mode")
-    if config.get("hitl_browser_approval"):
-        return "ask"
-    if config.get("use_browser_access"):
-        return "on"
-    return "off"
+    try:
+        return resolve_browser_access_mode(
+            browser_access_mode=permissions.get("browser_access_mode"),
+            config=config,
+        )
+    except ValueError:
+        if require_explicit:
+            raise
+        return "off"
 
 
 def resolved_web_search_mode(
@@ -114,7 +118,11 @@ def invocation_policies(
         if metadata.get("category") in {CAT_WEB, CAT_EXTERNAL_RESEARCH}:
             if web_mode is ApprovalMode.DENY or name not in rules:
                 rules[name] = ToolApprovalPolicy(web_mode, scope).to_dict()
-    browser_mode_value = resolved_browser_access_mode(config, permissions=permissions)
+    browser_mode_value = resolved_browser_access_mode(
+        config,
+        permissions=permissions,
+        require_explicit=bool(task_id),
+    )
     browser_mode = {"on": ApprovalMode.ALLOW, "off": ApprovalMode.DENY, "ask": ApprovalMode.ASK}[browser_mode_value]
     for name in BROWSER_MCP_TOOL_NAMES:
         if name in TOOL_CONTRACT_METADATA:

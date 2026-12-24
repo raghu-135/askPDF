@@ -58,6 +58,16 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
         raw_mcp = profile.get("mcp") if has_managed_profile else config.get("mcp")
         mcp = dict(raw_mcp) if isinstance(raw_mcp, Mapping) else {}
         allowed_tools = list(mcp.get("allowed_tool_ids") or [])
+        from app.services.tool_approval import BROWSER_MCP_TOOL_NAMES
+        from runtime_protocol.permission_modes import resolve_browser_access_mode
+
+        permissions = dict(task_context.permissions or {}) if task_context is not None else {}
+        browser_mode = resolve_browser_access_mode(
+            browser_access_mode=permissions.get("browser_access_mode"),
+            config=config,
+        )
+        if browser_mode == "off":
+            allowed_tools = [name for name in allowed_tools if name not in BROWSER_MCP_TOOL_NAMES]
         approval_task_id = str(
             (task_context.task_id if task_context is not None else None) or request.task_id or ""
         ) or None
@@ -120,7 +130,7 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
             embedding_model=context.embedding_model,
             context_window=context_window,
             use_web_search=mcp.get("runtime_profile") == "askpdf-deep-external",
-            use_browser_access=bool(config.get("use_browser_access")),
+            use_browser_access=browser_mode != "off",
             use_reranker=True,
             extensions=extensions,
         )

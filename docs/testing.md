@@ -66,6 +66,22 @@ Visual prefetch contract tests:
 `rag_service/tests/test_document_visual_inspection_protocol_pytest.py` and
 `langgraph_runtime/tests/test_canvas_document_visuals_pytest.py`.
 
+Browser researcher (Milestone 4B):
+`rag_service/tests/test_browser_researcher_milestone_4b_pytest.py` (profile normalization
+for LangGraph vs Hermes, frozen `browser_access_mode` on task permissions,
+HTTP create freezing Hermes trio vs LangGraph `browser_researcher`,
+`http_adapter` MCP token grants, Hermes builder fail-closed resolve, tool registry
+admission, invocation policy compilation, Hermes managed profile browser gating,
+`browser_save_to_thread` browser file metadata),
+`rag_service/tests/test_browser_capture_client_pytest.py` (capture client transport/503
+mapping including preserved `browser_session_busy`),
+`langgraph_runtime/tests/test_browser_researcher_milestone_4b_pytest.py`
+(subagent caller allowlist, `_permitted_profile_tools` intersection, create-model
+profile rules, LangGraph adapter fail-closed permissions, scheduler browser gating
+and single in-flight `browser_researcher` todo, `task_run_thread_documents` hints
+from `browser_save_to_thread`), and `frontend/tests/deep-research-task-composer.test.mjs`
+(Deep Research launch browser control and disabled-definition alerts).
+
 Editable plan review (Milestone 4A):
 `rag_service/tests/test_agent_task_plan_review_pytest.py` (projection, scheduler
 gate, repository responses, revise-context retirement),
