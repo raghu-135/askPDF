@@ -386,7 +386,6 @@ async def test_browser_save_to_thread_queues_browser_file_with_metadata(
     from unittest.mock import AsyncMock
 
     from app.db import FileSourceType
-    from app.services import file_processing_service
     from app.tools.browser_workspace import EmptyBrowserRequest, browser_save_to_thread
     from app.tools.context import ToolInvocationContext
 
@@ -406,13 +405,10 @@ async def test_browser_save_to_thread_queues_browser_file_with_metadata(
         "app.tools.browser_workspace._ingest_capture_pdf_to_content_store",
         AsyncMock(return_value=None),
     )
-    monkeypatch.setattr(
-        file_processing_service,
-        "queue_file_processing",
-        AsyncMock(side_effect=lambda **kwargs: captured.append(kwargs)),
-    )
-    monkeypatch.setattr(file_processing_service, "update_indexing_status", AsyncMock())
-    monkeypatch.setattr(file_processing_service, "update_parsing_status", AsyncMock())
+    async def capture_queue(**kwargs):
+        captured.append(kwargs)
+
+    monkeypatch.setattr("app.tools.browser_workspace.queue_file_processing", capture_queue)
 
     context = ToolInvocationContext(
         thread_id=sample_thread.id,
