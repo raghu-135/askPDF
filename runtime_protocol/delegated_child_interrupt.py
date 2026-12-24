@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from runtime_protocol.interrupt_contract import delegated_child_requires_fields
+
 
 def delegated_child_interrupt_payload(
     *,
@@ -13,16 +15,17 @@ def delegated_child_interrupt_payload(
 ) -> dict[str, Any]:
     """Build a parent-graph interrupt that resumes the child after human review."""
 
+    delegated_child_requires_fields(pending_interrupt)
+    interrupt_type = str(pending_interrupt.get("type") or pending_interrupt.get("interrupt_type") or "")
+    response_operation = str(pending_interrupt.get("response_operation") or "")
+
     payload = {
         key: value
         for key, value in pending_interrupt.items()
         if value is not None
     }
-    payload.setdefault(
-        "type",
-        str(pending_interrupt.get("type") or pending_interrupt.get("interrupt_type") or "tool_approval"),
-    )
-    payload.setdefault("response_operation", pending_interrupt.get("response_operation") or "run.resume")
+    payload["type"] = interrupt_type
+    payload["response_operation"] = response_operation
     payload.setdefault("checkpoint_resume", True)
     payload["delegated_child_run_id"] = child_run_id
     payload["delegated_child_workflow_id"] = child_workflow_id
@@ -30,11 +33,10 @@ def delegated_child_interrupt_payload(
     payload["node_id"] = "workflow_delegate"
     payload["target_node_id"] = "workflow_delegate"
     payload["target_node_type"] = "workflow_delegate"
-    payload.setdefault("title", pending_interrupt.get("title") or "Delegated workflow needs your approval")
-    payload.setdefault(
-        "prompt",
-        pending_interrupt.get("prompt") or "Approve or decline so the delegated agent can continue.",
-    )
+    if pending_interrupt.get("title"):
+        payload.setdefault("title", pending_interrupt.get("title"))
+    if pending_interrupt.get("prompt"):
+        payload.setdefault("prompt", pending_interrupt.get("prompt"))
     if pending_interrupt.get("proposed_tool") is not None:
         payload["proposed_tool"] = pending_interrupt.get("proposed_tool")
     return payload

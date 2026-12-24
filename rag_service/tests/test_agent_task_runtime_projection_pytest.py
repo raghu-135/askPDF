@@ -295,9 +295,11 @@ async def test_projection_applies_multiple_boundaries_and_exact_replay(
             "value": {
                 "interrupt_id": "review-1",
                 "type": "budget_review",
+                "kind": "interrupt",
                 "status": "pending",
                 "response_operation": "task.budget_review.respond",
                 "allowed_actions": ["continue", "steer", "accept_partial"],
+                "resume_version": 1,
             },
         },
     )

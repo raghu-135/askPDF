@@ -72,28 +72,7 @@ CAPTURES_DIR.mkdir(parents=True, exist_ok=True)
 BROWSER_DEBUG_URL = os.environ.get("BROWSER_DEBUG_URL", "localhost:9222")
 FILE_HASH_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 CAPTURE_READY_TIMEOUT_MS = int(os.environ.get("CAPTURE_READY_TIMEOUT_MS", "8000"))
-_BROWSER_SESSION_LOCK = asyncio.Lock()
-BROWSER_SESSION_LOCK_TIMEOUT_SECONDS = float(os.environ.get("BROWSER_SESSION_LOCK_TIMEOUT_SECONDS", "120"))
-
-
-class BrowserSessionBusy(Exception):
-    """Shared workbench browser is locked by another caller."""
-
-
-async def _with_browser_session_lock(operation):
-    try:
-        await asyncio.wait_for(
-            _BROWSER_SESSION_LOCK.acquire(),
-            timeout=BROWSER_SESSION_LOCK_TIMEOUT_SECONDS,
-        )
-    except asyncio.TimeoutError as exc:
-        raise BrowserSessionBusy(
-            "The shared workbench browser is busy. Retry shortly."
-        ) from exc
-    try:
-        return await operation()
-    finally:
-        _BROWSER_SESSION_LOCK.release()
+from session_lock import BrowserSessionBusy, _with_browser_session_lock
 
 # HTTP session with connection pooling for CDP requests
 _cdp_session = requests.Session()

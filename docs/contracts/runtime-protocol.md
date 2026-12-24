@@ -37,6 +37,32 @@ permissions, or frozen config. Missing or unknown values fail closed with
 `browser_access_mode` and sets `use_browser_access` from that resolved mode.
 Task and run permissions freeze `browser_access_mode` for MCP admission.
 
+## Pending interrupt taxonomy
+
+`runtime_protocol/interrupt_contract.py` is the shared source of truth for
+`pending_interrupt` payloads across runtimes, product persistence, and the UI.
+
+Required fields: `interrupt_id`, `type`, `kind` (`approval` | `interrupt` |
+`pause`), `response_operation`, non-empty `allowed_actions`, `resume_version`
+(integer `>= 1`, no default), and `status`.
+
+Legal `(type, response_operation)` pairs:
+
+| type | response_operation |
+| --- | --- |
+| `tool_approval` | `run.resume` or `run.approval.respond` |
+| `task_pause` | `run.resume` |
+| `plan_review` | `task.plan_review.respond` |
+| `budget_review` | `task.budget_review.respond` |
+| `incomplete_result_review` | `task.result_review.respond` |
+| LangGraph HITL types (`human_review`, `option_review`, `final_answer_review`, custom gate `interrupt_type` values) | `run.resume` |
+
+Missing fields, unknown operations, or illegal pairs fail closed:
+`interrupt_contract_invalid` or `interrupt_response_operation_invalid`.
+`normalize_pending_interrupt_payload` in the product layer enforces the contract
+before JSON persistence. Delegated-child projection requires the child interrupt
+`type` and `response_operation`; it does not invent defaults.
+
 Related source:
 
 - runtime_protocol/

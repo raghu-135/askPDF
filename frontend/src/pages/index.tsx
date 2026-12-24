@@ -37,6 +37,7 @@ import {
 import {
   canvasDeepLinkResumeState,
   parseCanvasWorkspaceDeepLink,
+  parseDeepResearchWorkspaceDeepLink,
   stripCanvasWorkspaceDeepLink,
 } from '../lib/workspace-deep-link.ts';
 import { closeInstanceTab } from '../lib/instance-tabs.ts';
@@ -356,6 +357,9 @@ export default function Home() {
   }, [clearCanvasTabs, clearTraces, confirmDiscardMemoryCurator, hydrateResumedDocumentTab, memoryManagerIntent, openCanvas, persistWorkspaceResume, setActiveCanvasId, setActiveTraceId, setCanvasRefreshVersion]);
 
   const canvasDeepLinkHandledRef = useRef(false);
+  const [deepResearchUrlRestore, setDeepResearchUrlRestore] = useState<
+    { taskId: string | null } | 'invalid' | null
+  >(null);
   useEffect(() => {
     if (canvasDeepLinkHandledRef.current || typeof window === 'undefined') return;
     const link = parseCanvasWorkspaceDeepLink(window.location.search);
@@ -371,6 +375,24 @@ export default function Home() {
       .catch((error) => {
         console.error('Failed to open canvas deep link', error);
         canvasDeepLinkHandledRef.current = false;
+      });
+  }, [handleThreadSelect]);
+
+  const deepResearchDeepLinkHandledRef = useRef(false);
+  useEffect(() => {
+    if (deepResearchDeepLinkHandledRef.current || typeof window === 'undefined') return;
+    const link = parseDeepResearchWorkspaceDeepLink(window.location.search);
+    if (!link) return;
+    deepResearchDeepLinkHandledRef.current = true;
+    void getThread(link.threadId)
+      .then((thread) => {
+        setDeepResearchUrlRestore({ taskId: link.taskId });
+        return handleThreadSelect(thread);
+      })
+      .catch((error) => {
+        console.error('Failed to open Deep Research deep link', error);
+        setDeepResearchUrlRestore('invalid');
+        deepResearchDeepLinkHandledRef.current = false;
       });
   }, [handleThreadSelect]);
 
@@ -1490,6 +1512,7 @@ export default function Home() {
               renderConversation={(thread) => (
                 <ChatInterface
                   activeThread={thread}
+                  deepResearchUrlRestore={deepResearchUrlRestore}
                   chatSentences={chatSentences}
                   setChatSentences={setChatSentences}
                   setChatPlaybackSourceKey={setChatPlaybackSourceKey}

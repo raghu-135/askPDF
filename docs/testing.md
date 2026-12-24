@@ -82,6 +82,15 @@ and single in-flight `browser_researcher` todo, `task_run_thread_documents` hint
 from `browser_save_to_thread`), and `frontend/tests/deep-research-task-composer.test.mjs`
 (Deep Research launch browser control and disabled-definition alerts).
 
+Interrupt taxonomy and Deep Research URL (Milestone 5):
+`runtime_protocol/tests/test_interrupt_contract.py`,
+`rag_service/tests/test_interrupt_contract_normalize_pytest.py`,
+`frontend/tests/interrupt-contract.test.mjs`,
+`frontend/tests/chat-tool-approval-ui.test.mjs` (shared classifier),
+`frontend/tests/workspace-deep-link.test.mjs` (Deep Research reload params),
+`rag_service/tests/test_browser_capture_session_lock_pytest.py` (stdlib lock only;
+does not import `browser_capture/service/main.py`).
+
 Editable plan review (Milestone 4A):
 `rag_service/tests/test_agent_task_plan_review_pytest.py` (projection, scheduler
 gate, repository responses, revise-context retirement),

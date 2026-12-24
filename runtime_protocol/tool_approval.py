@@ -84,6 +84,7 @@ def tool_approval_request(
         "title": f"Approve {tool_name}?",
         "prompt": "Review this tool call before it runs.",
         "allowed_actions": ["approve", "approve_for_scope", "continue_without"],
+        "resume_version": 1,
         "default_action": "continue_without",
         "reject_behavior": "resume",
         "approval_scope_kind": policy.scope.value,

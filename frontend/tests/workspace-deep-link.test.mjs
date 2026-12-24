@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   buildCanvasWorkspaceDeepLink,
   parseCanvasWorkspaceDeepLink,
+  parseDeepResearchWorkspaceDeepLink,
   canvasDeepLinkResumeState,
   stripCanvasWorkspaceDeepLink,
+  WORKSPACE_VIEW_DEEP_RESEARCH,
 } from '../src/lib/workspace-deep-link.ts';
 import { RESEARCH_CANVAS_TAB_ID } from '../src/lib/canvas-spec.ts';
 
@@ -48,4 +50,12 @@ test('canvasDeepLinkResumeState selects research canvas tab', () => {
 
 test('stripCanvasWorkspaceDeepLink is safe without a browser window', () => {
   assert.doesNotThrow(() => stripCanvasWorkspaceDeepLink());
+});
+
+test('parseDeepResearchWorkspaceDeepLink requires thread and deep_research view', () => {
+  assert.equal(parseDeepResearchWorkspaceDeepLink(`?view=${WORKSPACE_VIEW_DEEP_RESEARCH}`), null);
+  assert.deepEqual(
+    parseDeepResearchWorkspaceDeepLink(`?thread=t1&view=${WORKSPACE_VIEW_DEEP_RESEARCH}&task=task-9`),
+    { threadId: 't1', taskId: 'task-9' },
+  );
 });

@@ -306,6 +306,7 @@ class NodeRegistry:
                     "kind": "pause",
                     "response_operation": "run.resume",
                     "allowed_actions": ["approve", "resume"],
+                    "resume_version": 1,
                     "default_action": "approve",
                     "checkpoint_resume": True,
                 })

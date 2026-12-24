@@ -57,6 +57,11 @@ import {
   shouldSubscribeToAgentTaskEvents,
 } from '../lib/deep-research-ui-state';
 import { publishConversationSentences } from '../lib/conversation-sentence-publish';
+import {
+  classifyPendingInterrupt,
+  deepResearchInterruptPanel,
+  isTaskPauseInterrupt,
+} from '../lib/interrupt-contract.ts';
 import { isRuntimeOperationEnabled, runtimeCapabilityResponseMatchesRun, runtimeInterruptResponseOperation, runtimeOperationAvailability, TASK_CONTROL_CATALOG } from '../lib/runtime-capabilities';
 import { useAgentRunCapabilities } from '../lib/use-agent-run-capabilities';
 import {
@@ -372,7 +377,7 @@ export default function DeepResearchTaskPanel({
   renderWebControl,
   renderBrowserControl,
   webSearchMode,
-  browserAccessMode = 'off',
+  browserAccessMode,
   onModelChange,
   onContextWindowChange,
   onContextBudgetChange,
@@ -849,7 +854,8 @@ export default function DeepResearchTaskPanel({
     () => resultReviewCanvasBlocksAcceptance(pendingInterrupt, { hasPublishedCanvas: hasPublishedResearchCanvas }),
     [pendingInterrupt, hasPublishedResearchCanvas],
   );
-  const isTaskPauseInterrupt = pendingInterrupt?.type === 'task_pause' || pendingInterrupt?.node_id === 'task_pause_gate';
+  const interruptPanel = deepResearchInterruptPanel(pendingInterrupt);
+  const interruptContract = classifyPendingInterrupt(pendingInterrupt);
   const approvalTodoIds = Array.isArray(pendingInterrupt?.approval_scope?.todo_ids)
     ? pendingInterrupt.approval_scope.todo_ids.map(String)
     : [];
@@ -859,17 +865,17 @@ export default function DeepResearchTaskPanel({
   });
   useEffect(() => setDecisionError(''), [pendingInterrupt?.interrupt_id]);
 
-  const responseOperation = runtimeInterruptResponseOperation(pendingInterrupt);
-  const isResultReview = pendingInterrupt?.response_operation === 'task.result_review.respond';
-  const isBudgetReview = pendingInterrupt?.response_operation === 'task.budget_review.respond';
-  const isPlanReview = pendingInterrupt?.response_operation === 'task.plan_review.respond';
+  const responseOperation = interruptContract.valid ? interruptContract.responseOperation : undefined;
+  const isResultReview = interruptPanel === 'result_review';
+  const isBudgetReview = interruptPanel === 'budget_review';
+  const isPlanReview = interruptPanel === 'plan_review';
   const resultReviewAvailability = runtimeOperationAvailability(
     effectiveSelectedRunCapabilities,
     'task.result_review.respond',
   );
   const budgetReviewAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.budget_review.respond');
   const planReviewAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.plan_review.respond');
-  const decisionVisible = isTaskPauseInterrupt || (isPlanReview ? planReviewAvailability.visible
+  const decisionVisible = isTaskPauseInterrupt(pendingInterrupt) || (isPlanReview ? planReviewAvailability.visible
     : isResultReview ? resultReviewAvailability.visible
       : responseOperation ? runtimeOperationAvailability(effectiveSelectedRunCapabilities, responseOperation).visible : false);
   const courseCorrectionAvailability = runtimeOperationAvailability(effectiveSelectedRunCapabilities, 'task.course_correction.submit');
@@ -882,7 +888,7 @@ export default function DeepResearchTaskPanel({
     && !taskContractInvalid
     && ['queued', 'running'].includes(task.status),
   );
-  const invalidInterruptContract = Boolean(pendingInterrupt && !responseOperation && !isResultReview && !isBudgetReview && !isPlanReview);
+  const invalidInterruptContract = Boolean(pendingInterrupt && !interruptContract.valid);
   const reviewPanelOpen = Boolean(
     !taskIsTerminal
     && pendingInterrupt
@@ -1140,7 +1146,7 @@ export default function DeepResearchTaskPanel({
       ) : null}
     </>}
     transcript={reviewPanelOpen ? undefined : timelineTranscript}
-    decision={invalidInterruptContract ? <Alert severity="error" sx={{ m: 2 }}>This human-input request has an invalid runtime response contract.</Alert> : !decisionVisible ? undefined : pendingInterrupt && isTaskPauseInterrupt ? <Box sx={{ p: 2 }}>
+    decision={invalidInterruptContract ? <Alert severity="error" sx={{ m: 2 }}>This human-input request has an invalid runtime response contract.</Alert> : !decisionVisible ? undefined : pendingInterrupt && isTaskPauseInterrupt(pendingInterrupt) ? <Box sx={{ p: 2 }}>
       <Typography variant="subtitle2">Deep research paused</Typography>
       <Typography variant="body2" color="text.secondary">The task is paused at a durable checkpoint. Use Resume to continue or Cancel to stop the task.</Typography>
       {decisionError ? <Alert severity="error" sx={{ mt: 1 }}>{decisionError}</Alert> : null}

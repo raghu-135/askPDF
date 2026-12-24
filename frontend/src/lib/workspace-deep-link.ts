@@ -4,7 +4,11 @@ export const WORKSPACE_DEEP_LINK_PARAMS = {
   project: 'project',
   thread: 'thread',
   canvas: 'canvas',
+  view: 'view',
+  task: 'task',
 } as const;
+
+export const WORKSPACE_VIEW_DEEP_RESEARCH = 'deep_research';
 
 export type CanvasWorkspaceDeepLink = {
   projectId?: string | null;
@@ -52,6 +56,54 @@ export const canvasDeepLinkResumeState = (canvasId: string) => ({
   traceId: null,
   canvasId,
 });
+
+export type DeepResearchWorkspaceDeepLink = {
+  threadId: string;
+  taskId: string | null;
+};
+
+export const parseDeepResearchWorkspaceDeepLink = (
+  search: string,
+): DeepResearchWorkspaceDeepLink | null => {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const view = params.get(WORKSPACE_DEEP_LINK_PARAMS.view)?.trim();
+  if (view !== WORKSPACE_VIEW_DEEP_RESEARCH) return null;
+  const threadId = params.get(WORKSPACE_DEEP_LINK_PARAMS.thread)?.trim();
+  if (!threadId) return null;
+  const taskId = params.get(WORKSPACE_DEEP_LINK_PARAMS.task)?.trim() || null;
+  return { threadId, taskId };
+};
+
+export type DeepResearchWorkspaceUrlState = {
+  open: boolean;
+  taskId: string | null;
+};
+
+export const readDeepResearchWorkspaceUrlState = (): DeepResearchWorkspaceUrlState | null => {
+  if (typeof window === 'undefined') return null;
+  const link = parseDeepResearchWorkspaceDeepLink(window.location.search);
+  if (!link) return null;
+  return { open: true, taskId: link.taskId };
+};
+
+export const writeDeepResearchWorkspaceUrlState = (
+  threadId: string,
+  state: DeepResearchWorkspaceUrlState,
+): void => {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.set(WORKSPACE_DEEP_LINK_PARAMS.thread, threadId);
+  if (state.open) {
+    url.searchParams.set(WORKSPACE_DEEP_LINK_PARAMS.view, WORKSPACE_VIEW_DEEP_RESEARCH);
+    if (state.taskId) url.searchParams.set(WORKSPACE_DEEP_LINK_PARAMS.task, state.taskId);
+    else url.searchParams.delete(WORKSPACE_DEEP_LINK_PARAMS.task);
+  } else {
+    url.searchParams.delete(WORKSPACE_DEEP_LINK_PARAMS.view);
+    url.searchParams.delete(WORKSPACE_DEEP_LINK_PARAMS.task);
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(window.history.state, '', next);
+};
 
 export const stripCanvasWorkspaceDeepLink = (): void => {
   if (typeof window === 'undefined') return;

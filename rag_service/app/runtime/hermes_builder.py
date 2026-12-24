@@ -115,8 +115,8 @@ class HermesBuilderProvider:
                 issues.append(RuntimeValidationIssue("graph_fields_not_supported", "Hermes definitions cannot contain graph fields", "config"))
             profile_spec = dict(spec)
             profile_config = dict(config)
-            catalog_browser_mode = str(profile_config.get("browser_access_mode") or "off").strip()
-            if catalog_browser_mode not in {"off", "ask", "on"}:
+            raw_browser_mode = profile_config.get("browser_access_mode")
+            if raw_browser_mode in (None, ""):
                 issues.append(
                     RuntimeValidationIssue(
                         "invalid_hermes_profile",
@@ -124,7 +124,18 @@ class HermesBuilderProvider:
                         "config.browser_access_mode",
                     )
                 )
+                catalog_browser_mode = ""
             else:
+                catalog_browser_mode = str(raw_browser_mode).strip()
+            if catalog_browser_mode not in {"", "off", "ask", "on"}:
+                issues.append(
+                    RuntimeValidationIssue(
+                        "invalid_hermes_profile",
+                        "task_configuration_invalid",
+                        "config.browser_access_mode",
+                    )
+                )
+            elif catalog_browser_mode in {"off", "ask", "on"}:
                 profile_config["browser_access_mode"] = catalog_browser_mode
                 profile_spec["config"] = profile_config
                 try:

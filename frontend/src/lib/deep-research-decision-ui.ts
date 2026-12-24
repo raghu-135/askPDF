@@ -240,7 +240,7 @@ export function reviewLimitationItems(
     if (!enriched) return;
     items.push({ kind: 'gap', text: enriched });
     gapKeys.add(normalizeLimitationKey(enriched));
-    gapKeys.add(normalizeLimitationKey(gap));
+    gapKeys.add(normalizeLimitationKey(typeof gap === 'string' ? gap : enriched));
     limitationTopics(enriched).forEach((topic) => gapTopics.add(topic));
     limitationTopics(typeof gap === 'string' ? gap : enriched).forEach((topic) => gapTopics.add(topic));
   });

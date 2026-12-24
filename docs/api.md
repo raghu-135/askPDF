@@ -17,7 +17,7 @@ this page documents the stable endpoint groups and important behavior.
 | Memory manager | plans, apply, reviews, continuation, status |
 | Workflows | catalog, validation, source, save, delete |
 | Agent runtimes | GET /api/agent-runtimes, runtime and workflow capabilities |
-| Agent runs | events, state, follow-ups, interrupts, steering, cancel, resume |
+| Agent runs | events, state, pending interrupts, `POST .../resume` (dispatches by `response_operation`), cancel |
 | Prompt preview | GET /api/threads/prompt-tools, POST /api/threads/prompt-preview |
 | Agent tasks | create, commands, todos, runs, artifacts, evidence, reviews |
 | Models | model list and chat/embedding health |

@@ -238,6 +238,7 @@ async def hitl_gate_node(
             or gate_policy.get("body")
             or ("Select which options may run." if mode == HitlMode.CHOICE.value else "Review this step before the graph continues."),
             "allowed_actions": allowed_actions,
+            "resume_version": 1,
             "default_action": default_action,
             "selection_mode": gate_policy.get("selection_mode") if mode == HitlMode.CHOICE.value else None,
             "options": options if mode == HitlMode.CHOICE.value else None,

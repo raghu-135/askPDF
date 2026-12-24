@@ -8,9 +8,6 @@ export type RuntimeControlOperation =
   | 'run.cancel'
   | 'run.resume'
   | 'run.approval.respond'
-  | 'run.send_followup'
-  | 'run.interrupt_with_input'
-  | 'run.steer_live'
   | 'task.start'
   | 'task.pause'
   | 'task.resume'
@@ -36,27 +33,16 @@ export const TASK_CONTROL_CATALOG: ReadonlyArray<{
   { action: 'retry', operation: 'task.retry', label: 'retry' },
 ];
 
-export type RuntimeInterruptResponseOperation =
-  | 'run.resume'
-  | 'run.approval.respond'
-  | 'task.budget_review.respond'
-  | 'task.plan_review.respond'
-  | 'task.result_review.respond';
+import { classifyPendingInterrupt, type RuntimeInterruptResponseOperation } from './interrupt-contract.ts';
+import type { AgentRunPendingInterrupt } from './api';
+
+export type { RuntimeInterruptResponseOperation };
 
 export function runtimeInterruptResponseOperation(
-  interrupt: { response_operation?: unknown } | null | undefined,
+  interrupt: AgentRunPendingInterrupt | null | undefined,
 ): RuntimeInterruptResponseOperation | undefined {
-  const operation = interrupt?.response_operation;
-  if (
-    operation === 'run.resume'
-    || operation === 'run.approval.respond'
-    || operation === 'task.budget_review.respond'
-    || operation === 'task.plan_review.respond'
-    || operation === 'task.result_review.respond'
-  ) {
-    return operation;
-  }
-  return undefined;
+  const result = classifyPendingInterrupt(interrupt);
+  return result.valid ? result.responseOperation : undefined;
 }
 
 export type RuntimeOperationAvailability = {
