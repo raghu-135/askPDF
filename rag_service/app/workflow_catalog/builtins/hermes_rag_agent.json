@@ -17,6 +17,7 @@
       "model": "",
       "mcp_server": "askpdf",
       "allowed_tool_ids": ["get_thread_shape", "search_knowledge", "inspect_document", "view_pdf_page", "read_context", "search_thread_conversation_history", "search_thread_events", "search_durable_memory", "research_canvas", "search_web", "browser_navigate", "browser_snapshot", "browser_act", "browser_read", "browser_save_to_thread", "wikipedia", "wikidata", "arxiv", "pubmed", "semantic_scholar", "stack_exchange", "yahoo_finance_news"],
+      "browser_access_mode": "off",
       "allow_subagents": true,
       "allow_persistent_memory": false,
       "skills": [],
