@@ -321,8 +321,7 @@ async def test_hermes_create_http_freezes_browser_mode_and_hermes_trio(
         },
     )
     assert response.status_code == 201, response.text
-    body = response.json()
-    config = body["configuration"]
+    config = response.json()["task"]["configuration"]
     assert config["browser_access_mode"] == "on"
     assert set(config["enabled_profiles"]) == {
         "document_researcher",
@@ -353,7 +352,7 @@ async def test_langgraph_create_http_includes_browser_researcher_when_mode_on(
         },
     )
     assert response.status_code == 201, response.text
-    profiles = response.json()["configuration"]["enabled_profiles"]
+    profiles = response.json()["task"]["configuration"]["enabled_profiles"]
     assert "browser_researcher" in profiles
 
 
@@ -413,7 +412,6 @@ async def test_browser_save_to_thread_queues_browser_file_with_metadata(
     context = ToolInvocationContext(
         thread_id=sample_thread.id,
         use_browser_access=True,
-        tool_name="browser_save_to_thread",
     )
     result = await browser_save_to_thread(EmptyBrowserRequest(), context)
     assert result.ok is True

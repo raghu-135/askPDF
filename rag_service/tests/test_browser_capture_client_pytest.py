@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+import os
+
+_REPO_ROOT = Path(os.environ.get("ASKPDF_REPO_DIR", Path(__file__).resolve().parents[2]))
 _CAPTURE_MAIN = _REPO_ROOT / "browser_capture" / "service" / "main.py"
 
 from app.services.browser_capture_client import (
