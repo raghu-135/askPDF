@@ -74,7 +74,7 @@ HTTP create freezing Hermes trio vs LangGraph `browser_researcher`,
 admission, invocation policy compilation, Hermes managed profile browser gating,
 `browser_save_to_thread` browser file metadata),
 `rag_service/tests/test_browser_capture_client_pytest.py` (capture client transport/503
-mapping, capture-service session lock busy),
+mapping including preserved `browser_session_busy`),
 `langgraph_runtime/tests/test_browser_researcher_milestone_4b_pytest.py`
 (subagent caller allowlist, `_permitted_profile_tools` intersection, create-model
 profile rules, LangGraph adapter fail-closed permissions, scheduler browser gating

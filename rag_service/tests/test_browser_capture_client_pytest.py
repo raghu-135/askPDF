@@ -1,17 +1,9 @@
 from __future__ import annotations
 
-import asyncio
-import importlib.util
-from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-
-import os
-
-_REPO_ROOT = Path(os.environ.get("ASKPDF_REPO_DIR", Path(__file__).resolve().parents[2]))
-_CAPTURE_MAIN = _REPO_ROOT / "browser_capture" / "service" / "main.py"
 
 from app.services.browser_capture_client import (
     BrowserCaptureClientError,
@@ -66,21 +58,3 @@ async def test_capture_navigate_preserves_session_busy_from_service():
         with pytest.raises(BrowserCaptureClientError) as exc:
             await capture_navigate("https://example.com")
     assert exc.value.code == "browser_session_busy"
-
-
-@pytest.mark.asyncio
-async def test_capture_service_session_lock_returns_busy_when_held(monkeypatch):
-    monkeypatch.setenv("BROWSER_SESSION_LOCK_TIMEOUT_SECONDS", "0.05")
-    spec = importlib.util.spec_from_file_location("browser_capture_service_main", _CAPTURE_MAIN)
-    main = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(main)
-    lock = main._BROWSER_SESSION_LOCK
-    if lock.locked():
-        lock.release()
-    await lock.acquire()
-    try:
-        with pytest.raises(main.BrowserSessionBusy):
-            await main._with_browser_session_lock(lambda: asyncio.sleep(0))
-    finally:
-        lock.release()

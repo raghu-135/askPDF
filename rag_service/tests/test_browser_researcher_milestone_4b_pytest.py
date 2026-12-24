@@ -392,15 +392,20 @@ async def test_browser_save_to_thread_queues_browser_file_with_metadata(
 
     captured: list[dict] = []
 
+    valid_hash = "a" * 64
+
     async def fake_capture():
         return {
             "url": "https://example.com/page",
             "title": "Example",
-            "file_hash": "hash-browser-1",
+            "file_hash": valid_hash,
         }
 
     monkeypatch.setattr("app.tools.browser_workspace.capture_current_page", fake_capture)
-    monkeypatch.setattr("app.tools.browser_workspace._ingest_capture_pdf_to_content_store", AsyncMock())
+    monkeypatch.setattr(
+        "app.tools.browser_workspace._ingest_capture_pdf_to_content_store",
+        AsyncMock(return_value=None),
+    )
     monkeypatch.setattr(
         file_processing_service,
         "queue_file_processing",
@@ -418,4 +423,4 @@ async def test_browser_save_to_thread_queues_browser_file_with_metadata(
     assert captured
     assert captured[0]["source_type"] == FileSourceType.BROWSER.value
     assert captured[0]["indexing_metadata"]["source_kind"] == "browser_capture"
-    assert captured[0]["file_hash"] == "hash-browser-1"
+    assert captured[0]["file_hash"] == valid_hash
