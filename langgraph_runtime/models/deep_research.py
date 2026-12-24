@@ -122,6 +122,8 @@ class AgentTaskCreateRequest(BaseModel):
             unique.append(SubagentProfileId.WEB)
         if self.web_search_mode == "off" and SubagentProfileId.WEB in unique:
             raise ValueError("web_researcher requires web_search_mode ask or on")
+        if self.browser_access_mode != "off" and SubagentProfileId.BROWSER not in unique:
+            unique.append(SubagentProfileId.BROWSER)
         if self.browser_access_mode == "off" and SubagentProfileId.BROWSER in unique:
             raise ValueError("browser_researcher requires browser_access_mode ask or on")
         if not unique:
