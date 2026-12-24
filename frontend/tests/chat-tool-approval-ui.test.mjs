@@ -20,8 +20,24 @@ const readyInput = {
   hasInput: false,
 };
 
-const toolApprovalInterrupt = { type: 'tool_approval', interrupt_id: 'i-1' };
-const finalAnswerInterrupt = { type: 'final_answer_review', interrupt_id: 'i-2' };
+const toolApprovalInterrupt = {
+  interrupt_id: 'i-1',
+  type: 'tool_approval',
+  kind: 'approval',
+  response_operation: 'run.resume',
+  allowed_actions: ['approve'],
+  resume_version: 1,
+  status: 'pending',
+};
+const finalAnswerInterrupt = {
+  interrupt_id: 'i-2',
+  type: 'final_answer_review',
+  kind: 'interrupt',
+  response_operation: 'run.resume',
+  allowed_actions: ['approve'],
+  resume_version: 1,
+  status: 'pending',
+};
 
 test('tool approval replaces composer instead of using stacked decision column', () => {
   assert.equal(chatToolApprovalReplacesComposer(toolApprovalInterrupt), true);

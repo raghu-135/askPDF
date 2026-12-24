@@ -1388,19 +1388,27 @@ export interface AgentRunOperationDetail {
 
 export type AgentRunResumeAction = AgentRunResumeActionValue;
 
+export type AgentRunPendingInterruptResponseOperation =
+  | 'run.resume'
+  | 'run.approval.respond'
+  | 'task.result_review.respond'
+  | 'task.budget_review.respond'
+  | 'task.plan_review.respond';
+
 export interface AgentRunPendingInterrupt {
   interrupt_id: string;
+  type: string;
+  kind: 'approval' | 'interrupt' | 'pause';
+  response_operation: AgentRunPendingInterruptResponseOperation;
+  allowed_actions: AgentRunResumeActionValue[] | string[];
+  resume_version: number;
+  status: InterruptStatusValue | string;
   gate_id?: string | null;
   node_id?: string | null;
-  type?: string | null;
-  kind?: 'approval' | 'interrupt' | string | null;
-  response_operation: 'run.resume' | 'run.approval.respond' | 'task.result_review.respond' | 'task.budget_review.respond' | 'task.plan_review.respond';
-  response_schema?: Record<string, any>;
-  status?: InterruptStatusValue | string;
+  response_schema?: Record<string, unknown>;
   requested_at?: string | null;
   expires_at?: string | null;
   default_action?: AgentRunResumeActionValue | string | null;
-  allowed_actions?: AgentRunResumeActionValue[] | string[];
   mode?: HitlModeValue | string | null;
   phase?: HitlPhaseValue | string | null;
   selection_mode?: HitlSelectionModeValue | string | null;
@@ -1409,20 +1417,23 @@ export interface AgentRunPendingInterrupt {
     label?: string;
     target_node_id?: string;
     description?: string;
-    [key: string]: any;
   }[];
   prompt?: string | null;
   title?: string | null;
   body?: string | null;
-  input_summary?: Record<string, any> | string | null;
-  proposed_action?: Record<string, any> | string | null;
-  proposed_tool?: Record<string, any> | string | null;
-  proposed_memory?: Record<string, any> | string | null;
+  input_summary?: Record<string, unknown> | string | null;
+  proposed_action?: Record<string, unknown> | string | null;
+  proposed_tool?: Record<string, unknown> | string | null;
+  proposed_memory?: Record<string, unknown> | string | null;
   proposed_final_answer?: string | null;
   resume_token?: string | null;
-  resume_version?: number | null;
-  decision?: Record<string, any> | null;
-  [key: string]: any;
+  decision?: Record<string, unknown> | null;
+  gaps?: unknown[];
+  warnings?: unknown[];
+  usage?: Record<string, unknown>;
+  provisional_answer?: string | null;
+  approval_scope?: { todo_ids?: string[] };
+  approval_scope_kind?: string;
 }
 
 export interface AgentRunDetails {
@@ -2719,7 +2730,7 @@ export async function createAgentTask(threadId: string, payload: {
   context_window: number;
   context_budget?: ContextBudgetDefaults;
   web_search_mode: 'off' | 'ask' | 'on';
-  browser_access_mode?: 'off' | 'ask' | 'on';
+  browser_access_mode: 'off' | 'ask' | 'on';
 }): Promise<AgentTaskSummary> {
   const response = await fetch(`${API_BASE}/api/threads/${encodeURIComponent(threadId)}/agent-tasks`, {
     method: 'POST',

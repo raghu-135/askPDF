@@ -27,6 +27,7 @@ from langgraph_runtime.workflows.enums import AutoOrchestratorRoute, NodeEventSt
 from langgraph_runtime.workflows.auto_limit_errors import AutoLimitExceeded
 from langgraph_runtime.workflows.runtime_invocation import append_event, log_node_end
 from runtime_protocol.auto_limits import AUTO_LIMIT_MAX_DELEGATES_PER_TURN
+from runtime_protocol.permission_modes import resolve_browser_access_mode
 from langgraph_runtime.workflows.state import RouterRagState
 from langgraph_runtime.workflows.trace import compact_preview
 from langgraph_runtime.workflows.auto_handoff_sources import merge_auto_handoff_sources
@@ -262,6 +263,9 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
         if isinstance(state.get("delegated_child_runs"), list)
         else []
     )
+    resolved_browser_access_mode = resolve_browser_access_mode(
+        browser_access_mode=state.get("browser_access_mode"),
+    )
     response = await delegate_sync(
         parent_run_id=parent_run_id,
         thread_id=thread_id,
@@ -271,8 +275,8 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
         config=config,
         llm_model=state.get("llm_model"),
         use_web_search=bool(state.get("use_web_search")),
-        use_browser_access=bool(state.get("use_browser_access")),
-        browser_access_mode=str(state.get("browser_access_mode") or "off"),
+        use_browser_access=resolved_browser_access_mode != "off",
+        browser_access_mode=resolved_browser_access_mode,
         use_reranker=state.get("use_reranker"),
         system_role=str(state.get("system_role") or ""),
         custom_instructions=str(state.get("custom_instructions") or ""),

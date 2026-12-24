@@ -8,8 +8,9 @@ execution is owned by the selected external runtime.
 | Start and terminal success | AgentRunService and selected runtime | AgentRun, ChatTurn, workflow/version IDs |
 | Stream ordering and terminal event | Event sink and runtime API | Event IDs and trace payload |
 | Clarification | Product projection and runtime | Clarification turn and continuation cleanup |
-| Human interrupt | Product projection and runtime | pending_interrupt_json and opaque binding |
-| Resume | Product service through runtime adapter | Same run ID and opaque binding |
+| Human interrupt | Product projection and runtime | `pending_interrupt_json` (required contract fields) and opaque binding |
+| Interrupt continuation | Shared classifier; product HTTP surface | `response_operation` on the interrupt (`run.resume`, `run.approval.respond`, or `task.*.respond`) |
+| Resume | Product service through runtime adapter | Same run ID and opaque binding; capability checked per interrupt |
 | Cancellation | Product service and runtime | Cancelled status and cleanup behavior |
 | Deep-research tasks | Task repository and selected runtime | Task/run/todo/artifact linkage |
 | Plan review (editable plan before todos) | Product interrupt + LangGraph HITL gate; Hermes unsupported | `pending_interrupt_json`, plan revisions, `current_plan` |
@@ -24,6 +25,8 @@ execution is owned by the selected external runtime.
 
 Capability responses are deployment-specific, definition-specific, and
 run-state-specific. Never infer support from a shared endpoint name alone.
-Hermes advertises unsupported **run.\*** verbs explicitly in `/v1/capabilities`;
-callers that need steer, follow-up, resume, or checkpoint cleanup must use
-LangGraph or the product task surface instead.
+Hermes advertises unsupported **run.\*** verbs explicitly in `/v1/capabilities`
+(`run.cleanup`, `run.resume`, `run.steer_live`, `run.update_state`,
+`run.send_followup`, `run.interrupt_with_input`). Product tool approval on Hermes
+uses **`run.approval.respond`** (supported). LangGraph-only pause/resume and
+checkpoint cleanup stay on LangGraph or the task command surface.

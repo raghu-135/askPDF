@@ -39,7 +39,7 @@ not substituted with API-only setup presented as “UI proof”.
 2. **Upload & index** — Upload a PDF via **Upload PDF** / the file input; wait until the composer leaves “Indexing…” and accepts input.
 3. **Chat** — Select the pinned proof model, type in the **real** multiline composer, send (Enter), wait until the assistant message with **Open trace** appears and the composer is enabled again.
 4. **Workspace navigation** — After upload, open the **document** workspace tab (PDF viewer) or follow a deep link you changed; screenshot that surface, not the home/onboarding page alone.
-5. **HITL (when relevant)** — Turn internet search to “ask me every time”, send a web-search question, wait for `chat-human-review-panel`, click **Approve once** or **Skip this tool**, and wait until the panel closes and the run finishes (do not claim approval is done while **Approving…** is still visible).
+5. **HITL (when relevant)** — Turn internet search to “ask me every time”, send a web-search question, wait for `chat-human-review-panel`, click **Approve once** or **Skip this tool**, and wait until the panel closes and the run finishes (do not claim approval is done while **Approving…** is still visible). For Deep Research, exercise plan, budget, incomplete-result, tool-approval, and pause panels when the task emits them; invalid interrupt contracts must show the disabled/error state, not silent chat fallback.
 
 ## What does **not** count as UI proof
 

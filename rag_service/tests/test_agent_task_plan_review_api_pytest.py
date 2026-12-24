@@ -461,6 +461,7 @@ async def test_normalize_plan_review_pending_without_orchestration_delta(test_se
         "type": "plan_review",
         "response_operation": "run.resume",
         "status": "pending",
+        "resume_version": 1,
     })
     assert pending["response_operation"] == "task.plan_review.respond"
     assert pending["allowed_actions"] == ["accept", "accept_edited", "revise"]

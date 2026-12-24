@@ -800,7 +800,10 @@ async def apply_neutral_task_completion(
                 disposition = "budget_review"
                 pending = {
                     "interrupt_id": f"budget-review:{agent_run_id}:{budget['tranche_index']}",
-                    "type": "budget_review", "response_operation": "task.budget_review.respond",
+                    "type": "budget_review",
+                    "kind": "interrupt",
+                    "response_operation": "task.budget_review.respond",
+                    "resume_version": 1,
                     "status": "pending", "title": "Research budget reached",
                     "allowed_actions": ["continue", "steer"] + (["accept_partial"] if provisional_answer else []),
                     "continuation_semantics": "linked_run" if continuation_is_linked(run) else "checkpoint_same_run",
@@ -830,6 +833,7 @@ async def apply_neutral_task_completion(
                         "interrupt_id": f"result-review:{agent_run_id}:{operation_id}",
                         "type": "incomplete_result_review", "kind": "approval", "status": "pending",
                         "response_operation": "task.result_review.respond",
+                        "resume_version": 1,
                         "title": _result_review_title(budget),
                         "trigger": _result_review_trigger(budget),
                         "body": _result_review_body(budget, warnings, gaps),
@@ -1443,6 +1447,7 @@ async def apply_runtime_task_delta(
                             "trigger": _result_review_trigger(review_budget),
                             "body": _result_review_body(review_budget, warnings, gaps),
                             "response_operation": "task.result_review.respond",
+                            "resume_version": 1,
                             "allowed_actions": ["accept", "retry_with_input"],
                             "response_schema": {"type": "object", "properties": {"followup_input": {"type": "string", "maxLength": 20000}}},
                             "review_round": review_round,

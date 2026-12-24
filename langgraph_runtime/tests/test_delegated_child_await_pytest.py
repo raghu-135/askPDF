@@ -21,10 +21,24 @@ async def test_workflow_delegate_waits_on_delegated_child_awaiting_human(monkeyp
         return {
             "child_run_id": "child-7",
             "status": "awaiting_human",
-            "pending_interrupt": {"interrupt_id": "int-7", "type": "tool_approval"},
+            "pending_interrupt": {
+                "interrupt_id": "int-7",
+                "type": "tool_approval",
+                "kind": "approval",
+                "response_operation": "run.resume",
+                "allowed_actions": ["approve"],
+                "resume_version": 1,
+            },
             "result": {
                 "status": "awaiting_human",
-                "pending_interrupt": {"interrupt_id": "int-7", "type": "tool_approval"},
+                "pending_interrupt": {
+                    "interrupt_id": "int-7",
+                    "type": "tool_approval",
+                    "kind": "approval",
+                    "response_operation": "run.resume",
+                    "allowed_actions": ["approve"],
+                    "resume_version": 1,
+                },
             },
         }
 
@@ -49,6 +63,7 @@ async def test_workflow_delegate_waits_on_delegated_child_awaiting_human(monkeyp
         "thread_id": "thread-1",
         "question": "Search the web",
         "pre_fetch_bundle": {},
+        "browser_access_mode": "off",
         "delegate_invocation_count": 0,
         "node_events": [],
     }

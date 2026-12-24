@@ -22,7 +22,6 @@ ALLOWED_WORKFLOW_CONFIG_KEYS = {
     "web_search_mode",
     "browser_access_mode",
     "hitl_web_approval",
-    "hitl_browser_approval",
     "hitl_canvas_publish",
     "use_web_search",
     "use_browser_access",

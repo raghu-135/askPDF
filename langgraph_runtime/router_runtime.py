@@ -757,7 +757,6 @@ async def _handle_compiled_rag_chat(
         "web_search_mode": web_search_mode,
         "hitl_web_approval": bool(web_search_mode == "ask"),
         "browser_access_mode": browser_mode,
-        "hitl_browser_approval": bool(browser_mode == "ask"),
         "task_version": getattr(req, "agent_task_version", None),
         "task_observed_plan_revision": int(getattr(req, "task_plan_revision", 0) or 0),
         "task_enabled_profiles": list(getattr(req, "task_enabled_profiles", None) or []),

@@ -7,6 +7,13 @@ User-facing **initial retrieval budget** sliders apply only at `context_loader`
 `RETRIEVAL_CHUNKING_VERSION` for highlight/prefetch/trace-only work. Auto thread
 limits use `AUTO_*` env defaults via `app/models/auto_limits.py`.
 
+## Interrupt classification and Deep Research URL
+
+Pending interrupts are contract-first: `runtime_protocol/interrupt_contract.py`
+and `frontend/src/lib/interrupt-contract.ts` classify by `type`,
+`response_operation`, `kind`, `allowed_actions`, and `resume_version` with no
+legacy defaults. Deep Research open state is URL-backed (`thread`, `view=deep_research`, optional `task`); do not persist it in localStorage or on the server.
+
 ## PDF highlight geometry vs retrieval
 
 Highlight and coordinate alignment (bbox, page dimensions, Docling word-cell overlays) are **display-only** relative to retrieval. They must **not** change canonical sentence text, chunk boundaries, `body_text`, or `contextualized_text` used for embedding.

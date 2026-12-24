@@ -166,8 +166,14 @@ async def test_hermes_builder_resolve_requires_frozen_browser_mode():
     provider = HermesBuilderProvider()
     spec = next(item["spec_json"] for item in load_builtin_workflows() if item["builtin_key"] == "hermes_rag_agent")
     definition = AgentDefinition("hermes_rag_agent", "hermes", "hermes_agent")
+    resolved = await provider.resolve(definition, spec, request_overrides={"llm_model": "test/model"})
+    assert resolved["config"]["browser_access_mode"] == "off"
+    spec_missing_mode = {
+        **spec,
+        "config": {key: value for key, value in spec["config"].items() if key != "browser_access_mode"},
+    }
     with pytest.raises(ValueError, match="task_configuration_invalid"):
-        await provider.resolve(definition, spec, request_overrides={"llm_model": "test/model"})
+        await provider.resolve(definition, spec_missing_mode, request_overrides={"llm_model": "test/model"})
 
 
 @pytest.mark.asyncio

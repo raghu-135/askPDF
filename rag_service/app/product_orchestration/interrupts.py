@@ -17,6 +17,11 @@ from app.product_orchestration.enums import (
 from app.db.enums import AgentRunStatus
 from app.db.models_sqlmodel import AgentRun
 from app.time_utils import iso_utc_z, parse_datetime_utc, utc_now
+from runtime_protocol.interrupt_contract import (
+    InterruptContractError,
+    validate_pending_interrupt_contract,
+    validate_resume_version,
+)
 
 
 INTERRUPT_STATUS_PENDING = InterruptStatus.PENDING.value
@@ -70,13 +75,25 @@ def rewrite_runtime_plan_review_interrupt(
     if str(interrupt_value.get("type") or "") != "plan_review":
         return dict(interrupt_value)
     interrupt_id = str(interrupt_value.get("interrupt_id") or uuid.uuid4())
+    try:
+        resume_version = validate_resume_version(interrupt_value.get("resume_version"))
+    except InterruptContractError as exc:
+        raise AgentRunInterruptError(exc.code, exc.message) from exc
+    status = str(interrupt_value.get("status") or "").strip()
+    if status not in {item.value for item in InterruptStatus}:
+        raise AgentRunInterruptError(
+            "interrupt_contract_invalid",
+            "The pending interrupt must declare a valid status.",
+        )
     return {
         "interrupt_id": interrupt_id,
         "type": "plan_review",
+        "kind": "approval",
         "response_operation": "task.plan_review.respond",
-        "status": str(interrupt_value.get("status") or INTERRUPT_STATUS_PENDING),
+        "status": status,
         "title": str(interrupt_value.get("title") or "Review research plan"),
         "allowed_actions": ["accept", "accept_edited", "revise"],
+        "resume_version": resume_version,
         "plan_revision": int(plan_revision),
         "content_hash": str(content_hash),
         "todo_count": int(todo_count),
@@ -142,30 +159,23 @@ def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at
 
     interrupt_id = str(normalized.get("interrupt_id") or uuid.uuid4())
     normalized["interrupt_id"] = interrupt_id
-    normalized["status"] = str(normalized.get("status") or INTERRUPT_STATUS_PENDING)
     normalized["requested_at"] = str(normalized.get("requested_at") or iso_utc_z(now))
 
-    response_operation = normalized.get("response_operation")
-    if response_operation not in PENDING_INTERRUPT_RESPONSE_OPERATIONS:
+    try:
+        contract = validate_pending_interrupt_contract(normalized)
+    except InterruptContractError as exc:
+        if exc.code == "interrupt_response_operation_invalid":
+            raise AgentRunInterruptError(
+                exc.code,
+                exc.message,
+            ) from exc
         raise AgentRunInterruptError(
-            "interrupt_response_operation_invalid",
-            "The pending interrupt must declare a supported response operation.",
-        )
-    normalized["response_operation"] = response_operation
+            exc.code,
+            exc.message,
+        ) from exc
+    normalized.update(contract)
     response_schema = normalized.get("response_schema")
     normalized["response_schema"] = dict(response_schema) if isinstance(response_schema, dict) else {}
-
-    allowed_actions = normalized.get("allowed_actions")
-    if not isinstance(allowed_actions, list) or not all(isinstance(action, str) for action in allowed_actions):
-        allowed_actions = [AgentRunResumeAction.APPROVE.value, AgentRunResumeAction.REJECT.value]
-    normalized["allowed_actions"] = allowed_actions
-
-    resume_version = normalized.get("resume_version")
-    try:
-        resume_version = int(resume_version)
-    except (TypeError, ValueError):
-        resume_version = 1
-    normalized["resume_version"] = max(1, resume_version)
 
     encoded = json.dumps(normalized, ensure_ascii=True, sort_keys=True, default=str)
     if len(encoded.encode("utf-8")) > PENDING_INTERRUPT_MAX_BYTES:

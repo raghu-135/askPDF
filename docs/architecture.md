@@ -147,6 +147,15 @@ Auto orchestrator limits (`AUTO_*` in `.env`) default thread `auto_limits` for
 delegations inherit the parent run’s context window and prefetch snapshot;
 Debug Trace links parent `workflow_delegate` operations to child runs.
 
+## Interrupt classification and Deep Research reload
+
+Chat and Deep Research share `frontend/src/lib/interrupt-contract.ts` (backed by
+`runtime_protocol/interrupt_contract.py`) to map `pending_interrupt.type` and
+`response_operation` to UI panels and capability checks. Invalid contracts
+disable actions. Deep Research open state is stored only in URL query params
+(`thread`, `view=deep_research`, optional `task`); reload restores the thread,
+panel, and task when the task belongs to the thread.
+
 ## Important boundaries
 
 - Product APIs never expose framework checkpoint identifiers.

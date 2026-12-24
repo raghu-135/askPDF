@@ -16,12 +16,12 @@ const response = (operations) => ({
 
 test('unsupported operations are hidden and never enabled', () => {
   const result = runtimeOperationAvailability(response({
-    'run.steer_live': {
+    'task.course_correction.submit': {
       support: 'unsupported',
       enabled: false,
       disabled_reason: 'runtime_capability_unsupported',
     },
-  }), 'run.steer_live');
+  }), 'task.course_correction.submit');
 
   assert.deepEqual(result, { visible: false, enabled: false });
 });
@@ -70,9 +70,7 @@ test('distinct runtime interactions are evaluated independently', () => {
     'run.resume': { support: 'conditional', enabled: true },
     'task.retry': { support: 'conditional', enabled: true },
     'run.approval.respond': { support: 'native', enabled: true },
-    'run.send_followup': { support: 'native', enabled: true },
-    'run.interrupt_with_input': { support: 'emulated', enabled: true },
-    'run.steer_live': { support: 'unsupported', enabled: false, disabled_reason: 'runtime_capability_unsupported' },
+    'task.plan_review.respond': { support: 'conditional', enabled: true },
   });
 
   assert.equal(isRuntimeOperationEnabled(capabilities, 'run.cancel'), true);
@@ -80,18 +78,36 @@ test('distinct runtime interactions are evaluated independently', () => {
   assert.equal(isRuntimeOperationEnabled(capabilities, 'run.resume'), true);
   assert.equal(isRuntimeOperationEnabled(capabilities, 'task.retry'), true);
   assert.equal(isRuntimeOperationEnabled(capabilities, 'run.approval.respond'), true);
-  assert.equal(isRuntimeOperationEnabled(capabilities, 'run.send_followup'), true);
-  assert.equal(isRuntimeOperationEnabled(capabilities, 'run.interrupt_with_input'), true);
-  assert.equal(isRuntimeOperationEnabled(capabilities, 'run.steer_live'), false);
+  assert.equal(isRuntimeOperationEnabled(capabilities, 'task.plan_review.respond'), true);
 });
 
+const validInterrupt = {
+  interrupt_id: 'int-1',
+  type: 'tool_approval',
+  kind: 'approval',
+  response_operation: 'run.resume',
+  allowed_actions: ['approve'],
+  resume_version: 1,
+  status: 'pending',
+};
+
 test('interrupt response operations fail closed when missing or unknown', () => {
-  assert.equal(runtimeInterruptResponseOperation({ response_operation: 'run.resume' }), 'run.resume');
-  assert.equal(runtimeInterruptResponseOperation({ response_operation: 'run.approval.respond' }), 'run.approval.respond');
-  assert.equal(runtimeInterruptResponseOperation({ response_operation: 'task.result_review.respond' }), 'task.result_review.respond');
-  assert.equal(runtimeInterruptResponseOperation({ response_operation: 'task.budget_review.respond' }), 'task.budget_review.respond');
+  assert.equal(runtimeInterruptResponseOperation(validInterrupt), 'run.resume');
+  assert.equal(runtimeInterruptResponseOperation({
+    ...validInterrupt,
+    type: 'incomplete_result_review',
+    response_operation: 'task.result_review.respond',
+  }), 'task.result_review.respond');
+  assert.equal(runtimeInterruptResponseOperation({
+    ...validInterrupt,
+    type: 'budget_review',
+    response_operation: 'task.budget_review.respond',
+  }), 'task.budget_review.respond');
   assert.equal(runtimeInterruptResponseOperation({}), undefined);
-  assert.equal(runtimeInterruptResponseOperation({ response_operation: 'run.unknown' }), undefined);
+  assert.equal(runtimeInterruptResponseOperation({
+    ...validInterrupt,
+    response_operation: 'run.unknown',
+  }), undefined);
 });
 
 test('paused task resume uses task.resume rather than runtime run.resume', () => {

@@ -304,8 +304,10 @@ class NodeRegistry:
                     "target_node_id": str(node_spec.get("target_node_id") or ""),
                     "type": "task_pause",
                     "kind": "pause",
+                    "status": "pending",
                     "response_operation": "run.resume",
                     "allowed_actions": ["approve", "resume"],
+                    "resume_version": 1,
                     "default_action": "approve",
                     "checkpoint_resume": True,
                 })
