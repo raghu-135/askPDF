@@ -176,7 +176,7 @@ async def test_hermes_supported_override_is_merged_and_final_spec_revalidated():
     )
     assert resolved["config"]["model"] == "hermes-proof-model"
 
-    provider._supported_request_override_keys = frozenset({"graph"})
+    provider._supported_request_override_keys = frozenset({"graph", "browser_access_mode"})
     with pytest.raises(ValueError, match="does not support"):
         await provider.resolve(
             _definition(),
