@@ -1225,13 +1225,15 @@ def create_app(*, require_auth: bool = True) -> FastAPI:
                     "status": "awaiting_human",
                     "interruption": {
                         "interrupt_id": interrupt_id,
-                        "type": "hermes_approval",
+                        "type": "tool_approval",
                         "kind": "approval",
+                        "status": "pending",
                         "response_operation": "run.approval.respond",
                         "response_schema": {"decision": actions, "scope": scopes},
                         "title": str(event_payload.get("title") or "Hermes tool approval required"),
                         "description": str(event_payload.get("command") or event_payload.get("description") or ""),
                         "allowed_actions": actions,
+                        "resume_version": 1,
                         "runtime_approval_choices": list(event_payload["choices"]),
                         "checkpoint_resume": True,
                         "runtime_payload": dict(event_payload),
@@ -1239,10 +1241,18 @@ def create_app(*, require_auth: bool = True) -> FastAPI:
                     "continuation": continuation,
                 }
                 if tool_request is not None:
+                    bridged_actions = list(tool_request.get("allowed_actions") or [])
+                    if not bridged_actions:
+                        bridged_actions = ["approve", "continue_without"]
                     result["interruption"] = {
                         **tool_request,
                         "interrupt_id": interrupt_id,
+                        "type": "tool_approval",
+                        "kind": "approval",
+                        "status": "pending",
                         "response_operation": "run.approval.respond",
+                        "allowed_actions": bridged_actions,
+                        "resume_version": int(tool_request.get("resume_version") or 1),
                         "runtime_approval_choices": ["once", "deny"],
                     }
                 approval_usage = dict(cumulative_native_usage)

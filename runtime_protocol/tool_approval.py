@@ -78,6 +78,7 @@ def tool_approval_request(
     return {
         "type": "tool_approval",
         "kind": "approval",
+        "status": "pending",
         "mode": "approval",
         "phase": "before",
         "node_id": caller,

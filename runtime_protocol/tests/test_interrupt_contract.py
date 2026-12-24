@@ -17,6 +17,7 @@ LEGAL_PAIRS = [
     ("human_review", "run.resume"),
     ("option_review", "run.resume"),
     ("final_answer_review", "run.resume"),
+    ("plan_approval", "run.resume"),
 ]
 
 
@@ -33,6 +34,8 @@ def test_legal_type_operation_pairs(interrupt_type, response_operation):
         ("plan_review", "run.resume"),
         ("budget_review", "task.result_review.respond"),
         ("unknown_gate", "task.budget_review.respond"),
+        ("unknown_gate", "run.resume"),
+        ("hermes_approval", "run.approval.respond"),
     ],
 )
 def test_illegal_type_operation_pairs(interrupt_type, response_operation):
@@ -50,11 +53,27 @@ def test_validate_pending_interrupt_requires_core_fields():
         "interrupt_id": "int-1",
         "type": "tool_approval",
         "kind": "approval",
+        "status": "pending",
         "response_operation": "run.resume",
         "allowed_actions": ["approve"],
         "resume_version": 1,
     }
-    assert validate_pending_interrupt_contract(payload)["resume_version"] == 1
+    validated = validate_pending_interrupt_contract(payload)
+    assert validated["resume_version"] == 1
+    assert validated["status"] == "pending"
+
+
+def test_validate_pending_interrupt_rejects_missing_status():
+    with pytest.raises(InterruptContractError) as exc:
+        validate_pending_interrupt_contract({
+            "interrupt_id": "int-1",
+            "type": "tool_approval",
+            "kind": "approval",
+            "response_operation": "run.resume",
+            "allowed_actions": ["approve"],
+            "resume_version": 1,
+        })
+    assert exc.value.code == "interrupt_contract_invalid"
 
 
 def test_delegated_child_missing_fields_fail_closed():

@@ -23,6 +23,30 @@ def test_normalize_rejects_missing_contract_fields():
     assert exc.value.code == "interrupt_contract_invalid"
 
 
+def test_normalize_rejects_missing_status():
+    with pytest.raises(AgentRunInterruptError) as exc:
+        normalize_pending_interrupt_payload(_valid_tool_request(status=None))
+    assert exc.value.code == "interrupt_contract_invalid"
+
+
+def test_plan_review_rewrite_rejects_missing_resume_version():
+    from app.product_orchestration.interrupts import rewrite_runtime_plan_review_interrupt, AgentRunInterruptError
+
+    with pytest.raises(AgentRunInterruptError) as exc:
+        rewrite_runtime_plan_review_interrupt(
+            {
+                "type": "plan_review",
+                "status": "pending",
+                "allowed_actions": ["accept"],
+            },
+            plan_revision=1,
+            content_hash="abc",
+            todo_count=1,
+            reason="initial",
+        )
+    assert exc.value.code == "interrupt_contract_invalid"
+
+
 def test_normalize_rejects_illegal_type_operation_pair():
     with pytest.raises(AgentRunInterruptError) as exc:
         normalize_pending_interrupt_payload(

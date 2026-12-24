@@ -29,6 +29,14 @@ LANGGRAPH_HITL_INTERRUPT_TYPES = frozenset({
     "final_answer_review",
     "hitl_gate",
     "approval",
+    "plan_approval",
+})
+
+PENDING_INTERRUPT_STATUSES = frozenset({
+    "pending",
+    "resumed",
+    "rejected",
+    "expired",
 })
 
 TOOL_APPROVAL_RESPONSE_OPERATIONS = frozenset({
@@ -42,10 +50,10 @@ TYPE_TO_RESPONSE_OPERATIONS: dict[str, frozenset[str]] = {
     "plan_review": frozenset({"task.plan_review.respond"}),
     "budget_review": frozenset({"task.budget_review.respond"}),
     "incomplete_result_review": frozenset({"task.result_review.respond"}),
+    **{hitl_type: frozenset({"run.resume"}) for hitl_type in LANGGRAPH_HITL_INTERRUPT_TYPES},
 }
 
-for _hitl_type in LANGGRAPH_HITL_INTERRUPT_TYPES:
-    TYPE_TO_RESPONSE_OPERATIONS.setdefault(_hitl_type, frozenset({"run.resume"}))
+LEGAL_INTERRUPT_TYPES = frozenset(TYPE_TO_RESPONSE_OPERATIONS)
 
 
 class InterruptContractError(ValueError):
@@ -58,10 +66,12 @@ class InterruptContractError(ValueError):
 
 
 def allowed_response_operations(interrupt_type: str) -> frozenset[str]:
-    if interrupt_type in TYPE_TO_RESPONSE_OPERATIONS:
-        return TYPE_TO_RESPONSE_OPERATIONS[interrupt_type]
-    # Custom gate interrupt_type values from hitl_policy still resume via LangGraph.
-    return frozenset({"run.resume"})
+    if interrupt_type not in TYPE_TO_RESPONSE_OPERATIONS:
+        raise InterruptContractError(
+            "interrupt_contract_invalid",
+            f"Interrupt type {interrupt_type!r} is not in the closed interrupt taxonomy.",
+        )
+    return TYPE_TO_RESPONSE_OPERATIONS[interrupt_type]
 
 
 def validate_interrupt_kind(kind: Any) -> str:
@@ -74,11 +84,26 @@ def validate_interrupt_kind(kind: Any) -> str:
     return normalized
 
 
+def validate_interrupt_status(status: Any) -> str:
+    normalized = str(status or "").strip()
+    if normalized not in PENDING_INTERRUPT_STATUSES:
+        raise InterruptContractError(
+            "interrupt_contract_invalid",
+            "The pending interrupt must declare a valid status.",
+        )
+    return normalized
+
+
 def validate_interrupt_type_and_operation(interrupt_type: str, response_operation: str) -> None:
     if not interrupt_type:
         raise InterruptContractError(
             "interrupt_contract_invalid",
             "The pending interrupt must declare a type.",
+        )
+    if interrupt_type not in LEGAL_INTERRUPT_TYPES:
+        raise InterruptContractError(
+            "interrupt_contract_invalid",
+            f"Interrupt type {interrupt_type!r} is not in the closed interrupt taxonomy.",
         )
     if response_operation not in PENDING_INTERRUPT_RESPONSE_OPERATIONS:
         raise InterruptContractError(
@@ -136,12 +161,14 @@ def validate_pending_interrupt_contract(payload: Mapping[str, Any]) -> dict[str,
     response_operation = str(payload.get("response_operation") or "").strip()
     validate_interrupt_type_and_operation(interrupt_type, response_operation)
     kind = validate_interrupt_kind(payload.get("kind"))
+    status = validate_interrupt_status(payload.get("status"))
     allowed_actions = validate_allowed_actions(payload.get("allowed_actions"))
     resume_version = validate_resume_version(payload.get("resume_version"))
     return {
         "interrupt_id": interrupt_id,
         "type": interrupt_type,
         "kind": kind,
+        "status": status,
         "response_operation": response_operation,
         "allowed_actions": allowed_actions,
         "resume_version": resume_version,

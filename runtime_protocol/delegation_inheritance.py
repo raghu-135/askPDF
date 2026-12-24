@@ -9,7 +9,6 @@ DELEGATE_INHERITED_TOOL_SETTINGS_KEYS = (
     "hitl_web_approval",
     "use_web_search",
     "browser_access_mode",
-    "hitl_browser_approval",
     "use_browser_access",
     "hitl_policy",
     "hitl_canvas_publish",

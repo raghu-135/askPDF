@@ -34,7 +34,7 @@ import {
   routeCanvasComposerSeed,
   shouldSeedChatComposer,
 } from '../lib/composer-seed-routing';
-import { writeDeepResearchWorkspaceUrlState } from '../lib/workspace-deep-link';
+import { stripDeepResearchWorkspaceDeepLink, writeDeepResearchWorkspaceUrlState } from '../lib/workspace-deep-link';
 import { classifyPendingInterrupt } from '../lib/interrupt-contract.ts';
 import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { getChatComposerState } from '../lib/chat-composer-state';
@@ -1239,6 +1239,13 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             setDeepResearchComposerSeed('');
             setDeepResearchComposerSeedVersion(0);
             setDeepResearchStructuredSeed(null);
+            if (!isTestRuntime) {
+                if (activeThread?.id) {
+                    writeDeepResearchWorkspaceUrlState(activeThread.id, { open: false, taskId: null });
+                } else {
+                    stripDeepResearchWorkspaceDeepLink();
+                }
+            }
         }
         if (activeThread) {
             setClarificationOptions(null);
@@ -1256,17 +1263,17 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             setHumanReviewError(null);
             setHumanReviewEditText('');
         }
-    }, [activeThread?.id, resetLiveExecutionEvents]);
+    }, [activeThread?.id, isTestRuntime, resetLiveExecutionEvents]);
 
     useEffect(() => {
-        if (!activeThread || isTestRuntime || deepResearchUrlRestoreAppliedRef.current) return;
+        if (isTestRuntime || deepResearchUrlRestoreAppliedRef.current) return;
         if (deepResearchUrlRestore === 'invalid') {
             deepResearchUrlRestoreAppliedRef.current = true;
             setDeepResearchOpen(true);
             setDeepResearchUrlRestoreError('This Deep Research link is invalid or the thread could not be loaded.');
             return;
         }
-        if (!deepResearchUrlRestore) return;
+        if (!activeThread || !deepResearchUrlRestore) return;
         deepResearchUrlRestoreAppliedRef.current = true;
         setDeepResearchOpen(true);
         if (deepResearchUrlRestore.taskId) {
@@ -3428,6 +3435,23 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     ]);
 
     if (!activeThread) {
+        if (deepResearchOpen && deepResearchUrlRestoreError && !isTestRuntime) {
+            return (
+                <Paper elevation={0} sx={{ height: '100%', p: 3 }}>
+                    <Alert severity="error" sx={{ mb: 2 }}>{deepResearchUrlRestoreError}</Alert>
+                    <Button
+                        variant="outlined"
+                        onClick={() => {
+                            setDeepResearchOpen(false);
+                            setDeepResearchUrlRestoreError(null);
+                            stripDeepResearchWorkspaceDeepLink();
+                        }}
+                    >
+                        Dismiss
+                    </Button>
+                </Paper>
+            );
+        }
         return (
             <Paper elevation={0} sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3, bgcolor: theme.palette.background.default, color: theme.palette.text.primary }}>
                 <Box sx={{ textAlign: "center" }}>

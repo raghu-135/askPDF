@@ -55,7 +55,10 @@ Legal `(type, response_operation)` pairs:
 | `plan_review` | `task.plan_review.respond` |
 | `budget_review` | `task.budget_review.respond` |
 | `incomplete_result_review` | `task.result_review.respond` |
-| LangGraph HITL types (`human_review`, `option_review`, `final_answer_review`, custom gate `interrupt_type` values) | `run.resume` |
+| LangGraph HITL types (`human_review`, `option_review`, `final_answer_review`, `hitl_gate`, `approval`, `plan_approval`) | `run.resume` |
+
+Unknown `type` values or illegal `(type, response_operation)` pairs fail closed; there is no
+fallback that assumes LangGraph `run.resume`.
 
 Missing fields, unknown operations, or illegal pairs fail closed:
 `interrupt_contract_invalid` or `interrupt_response_operation_invalid`.

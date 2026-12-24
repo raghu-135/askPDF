@@ -231,6 +231,7 @@ async def hitl_gate_node(
             "mode": mode,
             "type": interrupt_type,
             "kind": "approval" if mode == HitlMode.APPROVAL.value else "interrupt",
+            "status": "pending",
             "response_operation": "run.resume",
             "response_schema": {},
             "title": gate_policy.get("title") or ("Choose approved options" if mode == HitlMode.CHOICE.value else "Human review requested"),

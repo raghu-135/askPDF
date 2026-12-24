@@ -57,10 +57,9 @@ export const canvasDeepLinkResumeState = (canvasId: string) => ({
   canvasId,
 });
 
-export type DeepResearchWorkspaceDeepLink = {
-  threadId: string;
-  taskId: string | null;
-};
+export type DeepResearchWorkspaceDeepLink =
+  | { valid: true; threadId: string; taskId: string | null }
+  | { valid: false; reason: 'missing_thread' };
 
 export const parseDeepResearchWorkspaceDeepLink = (
   search: string,
@@ -69,9 +68,9 @@ export const parseDeepResearchWorkspaceDeepLink = (
   const view = params.get(WORKSPACE_DEEP_LINK_PARAMS.view)?.trim();
   if (view !== WORKSPACE_VIEW_DEEP_RESEARCH) return null;
   const threadId = params.get(WORKSPACE_DEEP_LINK_PARAMS.thread)?.trim();
-  if (!threadId) return null;
+  if (!threadId) return { valid: false, reason: 'missing_thread' };
   const taskId = params.get(WORKSPACE_DEEP_LINK_PARAMS.task)?.trim() || null;
-  return { threadId, taskId };
+  return { valid: true, threadId, taskId };
 };
 
 export type DeepResearchWorkspaceUrlState = {
@@ -82,7 +81,7 @@ export type DeepResearchWorkspaceUrlState = {
 export const readDeepResearchWorkspaceUrlState = (): DeepResearchWorkspaceUrlState | null => {
   if (typeof window === 'undefined') return null;
   const link = parseDeepResearchWorkspaceDeepLink(window.location.search);
-  if (!link) return null;
+  if (!link || !link.valid) return null;
   return { open: true, taskId: link.taskId };
 };
 
@@ -101,6 +100,21 @@ export const writeDeepResearchWorkspaceUrlState = (
     url.searchParams.delete(WORKSPACE_DEEP_LINK_PARAMS.view);
     url.searchParams.delete(WORKSPACE_DEEP_LINK_PARAMS.task);
   }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(window.history.state, '', next);
+};
+
+export const stripDeepResearchWorkspaceDeepLink = (): void => {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  let changed = false;
+  for (const key of [WORKSPACE_DEEP_LINK_PARAMS.view, WORKSPACE_DEEP_LINK_PARAMS.task] as const) {
+    if (url.searchParams.has(key)) {
+      url.searchParams.delete(key);
+      changed = true;
+    }
+  }
+  if (!changed) return;
   const next = `${url.pathname}${url.search}${url.hash}`;
   window.history.replaceState(window.history.state, '', next);
 };

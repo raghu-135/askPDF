@@ -28,6 +28,8 @@ test('classifyPendingInterrupt accepts legal pairs', () => {
 test('classifyPendingInterrupt fails closed on mismatch and missing fields', () => {
   assert.equal(classifyPendingInterrupt({ ...base, response_operation: 'task.plan_review.respond' }).valid, false);
   assert.equal(classifyPendingInterrupt({ ...base, resume_version: 0 }).valid, false);
+  assert.equal(classifyPendingInterrupt({ ...base, type: 'unknown_gate' }).valid, false);
+  assert.equal(classifyPendingInterrupt({ ...base, status: '' }).valid, false);
   assert.equal(classifyPendingInterrupt(null).valid, false);
 });
 

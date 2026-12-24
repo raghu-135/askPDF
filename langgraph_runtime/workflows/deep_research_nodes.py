@@ -2406,6 +2406,7 @@ Report:\n{critic_report[:60000]}{draft_block}"""
         response = interrupt({
             "type": "budget_review",
             "kind": "interrupt",
+            "status": "pending",
             "response_operation": "task.budget_review.respond",
             "resume_version": 1,
             "title": "Research budget reached",

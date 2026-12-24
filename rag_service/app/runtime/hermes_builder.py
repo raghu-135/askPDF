@@ -71,7 +71,7 @@ class HermesBuilderProvider:
         "max_output_chars", "max_duration_seconds", "max_event_count",
         "allow_subagents", "allow_persistent_memory", "cancellation_mode",
         "skills", "task_policy", "use_web_search", "use_browser_access", "browser_access_mode",
-        "hitl_browser_approval", "context_window",
+        "context_window",
     }
     _supported_request_override_keys: frozenset[str] = frozenset({
         "llm_model", "context_window", "use_web_search", "browser_access_mode", "use_browser_access",

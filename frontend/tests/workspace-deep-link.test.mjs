@@ -53,9 +53,12 @@ test('stripCanvasWorkspaceDeepLink is safe without a browser window', () => {
 });
 
 test('parseDeepResearchWorkspaceDeepLink requires thread and deep_research view', () => {
-  assert.equal(parseDeepResearchWorkspaceDeepLink(`?view=${WORKSPACE_VIEW_DEEP_RESEARCH}`), null);
+  assert.deepEqual(parseDeepResearchWorkspaceDeepLink(`?view=${WORKSPACE_VIEW_DEEP_RESEARCH}`), {
+    valid: false,
+    reason: 'missing_thread',
+  });
   assert.deepEqual(
     parseDeepResearchWorkspaceDeepLink(`?thread=t1&view=${WORKSPACE_VIEW_DEEP_RESEARCH}&task=task-9`),
-    { threadId: 't1', taskId: 'task-9' },
+    { valid: true, threadId: 't1', taskId: 'task-9' },
   );
 });

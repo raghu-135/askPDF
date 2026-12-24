@@ -384,6 +384,10 @@ export default function Home() {
     const link = parseDeepResearchWorkspaceDeepLink(window.location.search);
     if (!link) return;
     deepResearchDeepLinkHandledRef.current = true;
+    if (!link.valid) {
+      setDeepResearchUrlRestore('invalid');
+      return;
+    }
     void getThread(link.threadId)
       .then((thread) => {
         setDeepResearchUrlRestore({ taskId: link.taskId });

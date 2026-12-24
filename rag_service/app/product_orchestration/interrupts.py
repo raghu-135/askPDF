@@ -20,6 +20,7 @@ from app.time_utils import iso_utc_z, parse_datetime_utc, utc_now
 from runtime_protocol.interrupt_contract import (
     InterruptContractError,
     validate_pending_interrupt_contract,
+    validate_resume_version,
 )
 
 
@@ -74,15 +75,25 @@ def rewrite_runtime_plan_review_interrupt(
     if str(interrupt_value.get("type") or "") != "plan_review":
         return dict(interrupt_value)
     interrupt_id = str(interrupt_value.get("interrupt_id") or uuid.uuid4())
+    try:
+        resume_version = validate_resume_version(interrupt_value.get("resume_version"))
+    except InterruptContractError as exc:
+        raise AgentRunInterruptError(exc.code, exc.message) from exc
+    status = str(interrupt_value.get("status") or "").strip()
+    if status not in {item.value for item in InterruptStatus}:
+        raise AgentRunInterruptError(
+            "interrupt_contract_invalid",
+            "The pending interrupt must declare a valid status.",
+        )
     return {
         "interrupt_id": interrupt_id,
         "type": "plan_review",
         "kind": "approval",
         "response_operation": "task.plan_review.respond",
-        "status": str(interrupt_value.get("status") or INTERRUPT_STATUS_PENDING),
+        "status": status,
         "title": str(interrupt_value.get("title") or "Review research plan"),
         "allowed_actions": ["accept", "accept_edited", "revise"],
-        "resume_version": int(interrupt_value.get("resume_version") or 1),
+        "resume_version": resume_version,
         "plan_revision": int(plan_revision),
         "content_hash": str(content_hash),
         "todo_count": int(todo_count),
@@ -148,7 +159,6 @@ def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at
 
     interrupt_id = str(normalized.get("interrupt_id") or uuid.uuid4())
     normalized["interrupt_id"] = interrupt_id
-    normalized["status"] = str(normalized.get("status") or INTERRUPT_STATUS_PENDING)
     normalized["requested_at"] = str(normalized.get("requested_at") or iso_utc_z(now))
 
     try:

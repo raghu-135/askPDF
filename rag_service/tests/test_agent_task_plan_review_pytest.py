@@ -22,6 +22,8 @@ def test_rewrite_runtime_plan_review_interrupt_normalizes_contract():
     pending = rewrite_runtime_plan_review_interrupt(
         {
             "type": "plan_review",
+            "status": "pending",
+            "resume_version": 2,
             "response_operation": "run.resume",
             "title": "Review research plan",
         },

@@ -410,7 +410,7 @@ export default function DeepResearchTaskPanel({
   renderWebControl: (mode: 'off' | 'ask' | 'on', disabled: boolean) => React.ReactNode;
   renderBrowserControl?: (mode: 'off' | 'ask' | 'on', disabled: boolean) => React.ReactNode;
   webSearchMode: 'off' | 'ask' | 'on';
-  browserAccessMode?: 'off' | 'ask' | 'on';
+  browserAccessMode: 'off' | 'ask' | 'on';
   onModelChange: (model: string) => void;
   onContextWindowChange: (value: number) => void;
   onContextBudgetChange: (value: ContextBudgetRatios) => void;

@@ -24,6 +24,9 @@ import asyncpg
 
 APP_DIR = Path("/app")
 REPO_DIR = Path(os.environ.get("ASKPDF_REPO_DIR", "/workspace"))
+RUNTIME_PROTOCOL_UNIT_TEST_TARGETS = (
+    REPO_DIR / "runtime_protocol" / "tests" / "test_interrupt_contract.py",
+)
 
 UNIT_TEST_FILES = [
     "test_document_pipeline.py",
@@ -342,6 +345,10 @@ def _test_path(name: str) -> str:
     return str(APP_DIR / "tests" / name)
 
 
+def _runtime_protocol_test_targets() -> list[str]:
+    return [str(path) for path in RUNTIME_PROTOCOL_UNIT_TEST_TARGETS if path.is_file()]
+
+
 def _postgres_driver_url(url: str) -> str:
     return url.replace("postgresql+asyncpg://", "postgresql://", 1)
 
@@ -448,7 +455,7 @@ def _pytest_targets(args: argparse.Namespace) -> list[str]:
     if group == "hermes":
         return [_test_path(name) for name in HERMES_TEST_FILES]
     if group == "unit":
-        return [_test_path(name) for name in UNIT_TEST_FILES]
+        return [_test_path(name) for name in UNIT_TEST_FILES] + _runtime_protocol_test_targets()
     if group == "db":
         return [_test_path(name) for name in DB_TEST_FILES]
     if group == "api":
@@ -473,7 +480,7 @@ def _pytest_targets(args: argparse.Namespace) -> list[str]:
                 + SCHEMA_TEST_FILES
                 + MCP_TEST_FILES
             )
-        ]
+        ] + _runtime_protocol_test_targets()
 
     raise SystemExit(f"Unknown test group: {group}")
 

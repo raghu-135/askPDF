@@ -29,10 +29,13 @@ const TYPE_OPERATION_PAIRS: Record<string, ReadonlySet<RuntimeInterruptResponseO
   final_answer_review: new Set(['run.resume']),
   hitl_gate: new Set(['run.resume']),
   approval: new Set(['run.resume']),
+  plan_approval: new Set(['run.resume']),
 };
 
-function allowedOperationsForType(interruptType: string): ReadonlySet<RuntimeInterruptResponseOperation> {
-  return TYPE_OPERATION_PAIRS[interruptType] || new Set(['run.resume']);
+const INTERRUPT_STATUSES = new Set(['pending', 'resumed', 'rejected', 'expired']);
+
+function allowedOperationsForType(interruptType: string): ReadonlySet<RuntimeInterruptResponseOperation> | null {
+  return TYPE_OPERATION_PAIRS[interruptType] ?? null;
 }
 
 export function classifyPendingInterrupt(
@@ -49,6 +52,14 @@ export function classifyPendingInterrupt(
   if (!INTERRUPT_KINDS.has(kind)) {
     return { valid: false, code: 'interrupt_contract_invalid' };
   }
+  const status = String(pending.status || '').trim();
+  if (!INTERRUPT_STATUSES.has(status)) {
+    return { valid: false, code: 'interrupt_contract_invalid' };
+  }
+  const legalType = allowedOperationsForType(interruptType);
+  if (!legalType) {
+    return { valid: false, code: 'interrupt_contract_invalid' };
+  }
   const allowed = pending.allowed_actions;
   if (!Array.isArray(allowed) || !allowed.length || !allowed.every((item) => typeof item === 'string' && item)) {
     return { valid: false, code: 'interrupt_contract_invalid' };
@@ -60,8 +71,7 @@ export function classifyPendingInterrupt(
   if (typeof responseOperation !== 'string' || !RESPONSE_OPERATIONS.has(responseOperation as RuntimeInterruptResponseOperation)) {
     return { valid: false, code: 'interrupt_response_operation_invalid' };
   }
-  const legal = allowedOperationsForType(interruptType);
-  if (!legal.has(responseOperation as RuntimeInterruptResponseOperation)) {
+  if (!legalType.has(responseOperation as RuntimeInterruptResponseOperation)) {
     return { valid: false, code: 'interrupt_contract_invalid' };
   }
   return { valid: true, responseOperation: responseOperation as RuntimeInterruptResponseOperation };

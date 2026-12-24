@@ -993,6 +993,12 @@ def test_native_approval_pause_publishes_task_delta_and_resumes(monkeypatch, tmp
         neutral = result_from_dict(paused)
         assert neutral.interruption is not None
         assert delta["pending_interrupt"] == {"operation": "set", "value": neutral.interruption}
+        from app.product_orchestration.interrupts import normalize_pending_interrupt_payload
+
+        normalized = normalize_pending_interrupt_payload(dict(neutral.interruption))
+        assert normalized["type"] == "tool_approval"
+        assert normalized["response_operation"] == "run.approval.respond"
+        assert normalized["resume_version"] >= 1
         assert delta["observed_task_version"] == 4
         assert delta["observed_plan_revision"] == 2
         assert delta["budget_usage"]["active_runtime_ms"] >= 0

@@ -459,7 +459,6 @@ class AgentRunService:
             "web_search_mode": web_mode,
             "hitl_web_approval": getattr(req, "hitl_web_approval", None),
             "browser_access_mode": getattr(req, "browser_access_mode", None),
-            "hitl_browser_approval": getattr(req, "hitl_browser_approval", None),
             "use_reranker": getattr(req, "use_reranker", None),
             "replans": getattr(req, "replans", None),
             "system_role": getattr(req, "system_role_override", None),
