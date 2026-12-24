@@ -67,7 +67,11 @@ async def _recovery_payload() -> dict:
     resolved = await HermesBuilderProvider().resolve(
         definition,
         spec,
-        request_overrides={"llm_model": TEST_MODEL, "context_window": context_window},
+        request_overrides={
+            "llm_model": TEST_MODEL,
+            "context_window": context_window,
+            "browser_access_mode": "off",
+        },
     )
     return json_payload({"request": request.to_dict(), "context": {"resolved_spec": resolved}})
 

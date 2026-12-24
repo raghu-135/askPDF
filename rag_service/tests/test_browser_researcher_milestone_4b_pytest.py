@@ -287,3 +287,137 @@ async def test_http_adapter_omits_browser_tools_when_frozen_mode_off(monkeypatch
     )
     assert ctx.use_browser_access is False
     await adapter.aclose()
+
+
+def test_make_tool_error_result_preserves_browser_capture_client_code():
+    from app.agent.tool_contract import make_tool_error_result
+    from app.services.browser_capture_client import BrowserCaptureClientError
+
+    err = BrowserCaptureClientError("browser_session_busy", "locked", status_code=503)
+    result = make_tool_error_result(tool_name="browser_navigate", error=err, context=None)
+    assert result.ok is False
+    assert result.error is not None
+    assert result.error.code == "browser_session_busy"
+
+
+@pytest.mark.asyncio
+async def test_hermes_create_http_freezes_browser_mode_and_hermes_trio(
+    async_api_client,
+    test_session_maker,
+    sample_thread,
+):
+    from tests.test_agent_task_plan_review_api_pytest import _seed_hermes_workflow
+
+    await _seed_hermes_workflow(test_session_maker)
+    response = await async_api_client.post(
+        f"/api/threads/{sample_thread.id}/agent-tasks",
+        headers={"Idempotency-Key": "hermes-browser-on-create"},
+        json={
+            "definition_id": "hermes_rag_agent",
+            "objective": "Research with browser",
+            "llm_model": "openai/gpt-4.1-mini",
+            "browser_access_mode": "on",
+            "web_search_mode": "off",
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    config = body["configuration"]
+    assert config["browser_access_mode"] == "on"
+    assert set(config["enabled_profiles"]) == {
+        "document_researcher",
+        "memory_researcher",
+        "evidence_critic",
+    }
+    assert "browser_researcher" not in config["enabled_profiles"]
+
+
+@pytest.mark.asyncio
+async def test_langgraph_create_http_includes_browser_researcher_when_mode_on(
+    async_api_client,
+    test_session_maker,
+    sample_thread,
+):
+    from tests.test_agent_task_turns_pytest import _seed_workflow
+
+    await _seed_workflow(test_session_maker)
+    response = await async_api_client.post(
+        f"/api/threads/{sample_thread.id}/agent-tasks",
+        headers={"Idempotency-Key": "lg-browser-on-create"},
+        json={
+            "definition_id": "deep_research_agent",
+            "objective": "Browse the web",
+            "llm_model": "openai/gpt-4.1-mini",
+            "browser_access_mode": "on",
+            "web_search_mode": "off",
+        },
+    )
+    assert response.status_code == 201, response.text
+    profiles = response.json()["configuration"]["enabled_profiles"]
+    assert "browser_researcher" in profiles
+
+
+@pytest.mark.asyncio
+async def test_create_http_rejects_browser_researcher_on_hermes(async_api_client, test_session_maker, sample_thread):
+    from tests.test_agent_task_plan_review_api_pytest import _seed_hermes_workflow
+
+    await _seed_hermes_workflow(test_session_maker)
+    response = await async_api_client.post(
+        f"/api/threads/{sample_thread.id}/agent-tasks",
+        headers={"Idempotency-Key": "hermes-explicit-browser-profile"},
+        json={
+            "definition_id": "hermes_rag_agent",
+            "objective": "Bad profile",
+            "llm_model": "openai/gpt-4.1-mini",
+            "browser_access_mode": "on",
+            "web_search_mode": "off",
+            "enabled_profiles": ["document_researcher", "browser_researcher", "evidence_critic"],
+        },
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "agent_definition_configuration_invalid"
+
+
+@pytest.mark.asyncio
+async def test_browser_save_to_thread_queues_browser_file_with_metadata(
+    test_session_maker,
+    sample_thread,
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from app.db import FileSourceType
+    from app.services import file_processing_service
+    from app.tools.browser_workspace import EmptyBrowserRequest, browser_save_to_thread
+    from app.tools.context import ToolInvocationContext
+
+    captured: list[dict] = []
+
+    async def fake_capture():
+        return {
+            "url": "https://example.com/page",
+            "title": "Example",
+            "file_hash": "hash-browser-1",
+        }
+
+    monkeypatch.setattr("app.tools.browser_workspace.capture_current_page", fake_capture)
+    monkeypatch.setattr("app.tools.browser_workspace._ingest_capture_pdf_to_content_store", AsyncMock())
+    monkeypatch.setattr(
+        file_processing_service,
+        "queue_file_processing",
+        AsyncMock(side_effect=lambda **kwargs: captured.append(kwargs)),
+    )
+    monkeypatch.setattr(file_processing_service, "update_indexing_status", AsyncMock())
+    monkeypatch.setattr(file_processing_service, "update_parsing_status", AsyncMock())
+
+    context = ToolInvocationContext(
+        thread_id=sample_thread.id,
+        use_browser_access=True,
+        tool_name="browser_save_to_thread",
+    )
+    result = await browser_save_to_thread(EmptyBrowserRequest(), context)
+    assert result.ok is True
+    assert captured
+    assert captured[0]["source_type"] == FileSourceType.BROWSER.value
+    assert captured[0]["indexing_metadata"]["source_kind"] == "browser_capture"
+    assert captured[0]["file_hash"] == "hash-browser-1"
