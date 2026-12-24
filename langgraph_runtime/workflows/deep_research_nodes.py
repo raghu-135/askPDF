@@ -286,6 +286,12 @@ def _deep_system(role: str) -> str:
     return f"{role}\n\n{DEEP_RESEARCH_POLICY}"
 
 
+def _task_browser_access_mode(state: Mapping[str, Any]) -> str:
+    from runtime_protocol.permission_modes import resolve_browser_access_mode
+
+    return resolve_browser_access_mode(browser_access_mode=state.get("browser_access_mode"))
+
+
 def _permitted_profile_tools(state: Mapping[str, Any], profile_id: str) -> tuple[str, ...]:
     orchestration = state.get("task_orchestration") if isinstance(state.get("task_orchestration"), Mapping) else {}
     tool_policy = orchestration.get("tool_policy") if isinstance(orchestration.get("tool_policy"), Mapping) else {}
@@ -295,7 +301,7 @@ def _permitted_profile_tools(state: Mapping[str, Any], profile_id: str) -> tuple
     allowed_contract_ids = {
         str(value) for value in (state.get("allowed_tool_ids") or []) if str(value).strip()
     }
-    browser_mode = str(state.get("browser_access_mode") or "off")
+    browser_mode = _task_browser_access_mode(state)
     permitted: list[str] = []
     for tool_name in candidates:
         if tool_name in BROWSER_MCP_TOOL_NAMES and browser_mode == "off":
@@ -1293,7 +1299,7 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
     if web_todos and web_search_mode == "off":
         await services.block_todos(str(state.get("agent_task_id") or ""), [todo.id for todo in web_todos], reason="external_research_disabled_for_task")
         ready = [todo for todo in ready if todo.profile_id != "web_researcher"]
-    browser_mode = str(state.get("browser_access_mode") or "off")
+    browser_mode = _task_browser_access_mode(state)
     browser_todos = [todo for todo in ready if todo.profile_id == "browser_researcher"]
     if browser_todos and browser_mode == "off":
         await services.block_todos(

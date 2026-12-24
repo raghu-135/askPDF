@@ -211,7 +211,9 @@ class HermesBuilderProvider:
             config.get("use_web_search", False)
             or (thread_settings or {}).get("use_web_search", False)
         )
-        browser_mode = str(config.get("browser_access_mode") or "off").strip()
+        if "browser_access_mode" not in config:
+            raise ValueError("task_configuration_invalid")
+        browser_mode = str(config.get("browser_access_mode") or "").strip()
         if browser_mode not in {"off", "ask", "on"}:
             raise ValueError("task_configuration_invalid")
         config["browser_access_mode"] = browser_mode

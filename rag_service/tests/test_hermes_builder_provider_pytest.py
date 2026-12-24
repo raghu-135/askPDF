@@ -104,6 +104,7 @@ async def test_hermes_resolution_rejects_langgraph_request_overrides():
             _definition(),
             _spec(),
             request_overrides={
+                "browser_access_mode": "off",
                 "use_web_search": True,
                 "replans": 3,
                 "system_role": "LangGraph-only role",
@@ -119,6 +120,7 @@ async def test_hermes_resolution_inherits_thread_model_through_deployment_provid
         _definition(),
         _spec(),
         thread_settings={"llm_model": "askpdf-selected-model"},
+        request_overrides={"browser_access_mode": "off"},
     )
 
     assert resolved["config"]["model"] == "askpdf-selected-model"
@@ -142,7 +144,10 @@ async def test_hermes_resolution_prefers_request_selected_model(monkeypatch):
         _definition(),
         _spec(),
         thread_settings={"llm_model": "older-thread-model"},
-        request_overrides={"llm_model": "askpdf-request-model"},
+        request_overrides={
+            "llm_model": "askpdf-request-model",
+            "browser_access_mode": "off",
+        },
     )
 
     assert resolved["config"]["model"] == "askpdf-request-model"
@@ -163,11 +168,11 @@ def test_hermes_explicit_unsupported_override_is_rejected():
 @pytest.mark.asyncio
 async def test_hermes_supported_override_is_merged_and_final_spec_revalidated():
     provider = HermesBuilderProvider()
-    provider._supported_request_override_keys = frozenset({"model"})
+    provider._supported_request_override_keys = frozenset({"model", "browser_access_mode"})
     resolved = await provider.resolve(
         _definition(),
         _spec(),
-        request_overrides={"model": "hermes-proof-model"},
+        request_overrides={"model": "hermes-proof-model", "browser_access_mode": "off"},
     )
     assert resolved["config"]["model"] == "hermes-proof-model"
 
@@ -176,5 +181,5 @@ async def test_hermes_supported_override_is_merged_and_final_spec_revalidated():
         await provider.resolve(
             _definition(),
             _spec(),
-            request_overrides={"graph": {}},
+            request_overrides={"graph": {}, "browser_access_mode": "off"},
         )

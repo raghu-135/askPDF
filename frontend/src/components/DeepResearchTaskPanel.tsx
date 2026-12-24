@@ -1112,7 +1112,7 @@ export default function DeepResearchTaskPanel({
       {deepResearchDiscoveryError && <Alert severity="warning" sx={{ mb: 1 }}>{deepResearchDiscoveryError}</Alert>}
       {requestedWebUnavailable && <Alert severity="warning" sx={{ mb: 1 }}>The selected definition does not allow web search.</Alert>}
       {requestedBrowserUnavailable && <Alert severity="warning" sx={{ mb: 1 }}>The selected definition does not allow the browser agent. Browser access is forced to off for this task.</Alert>}
-      {browserAccessField?.enabled === false && !frozen && <Alert severity="info" sx={{ mb: 1 }}>The selected agent definition does not allow the browser agent.</Alert>}
+      {browserAccessField?.enabled === false && !frozen && !requestedBrowserUnavailable && <Alert severity="info" sx={{ mb: 1 }}>The selected agent definition does not allow the browser agent.</Alert>}
       {objectiveWebMismatch && <Alert severity="warning" sx={{ mb: 1 }}>
         This objective asks for web benchmarks or external sources, but web search is off for this task. Industry comparisons will be missing unless you start a new task with web search enabled.
       </Alert>}

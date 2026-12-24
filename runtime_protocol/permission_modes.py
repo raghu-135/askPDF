@@ -41,3 +41,12 @@ def resolve_browser_access_mode(
         if source not in (None, ""):
             raise ValueError("task_configuration_invalid")
     raise ValueError("task_configuration_invalid")
+
+
+def frozen_task_browser_permissions(
+    config_json: Mapping[str, Any] | None,
+) -> tuple[str, bool]:
+    """Frozen task config_json; missing or unknown mode raises task_configuration_invalid."""
+
+    mode = resolve_browser_access_mode(config=config_json or {})
+    return mode, mode != "off"

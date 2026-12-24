@@ -35,10 +35,12 @@ every `CAT_WEB` and `CAT_EXTERNAL_RESEARCH` tool, even if the tools map asked
 to gate them. That deny is not a human skip.
 
 Browser access uses `browser_access_mode` (`off` / `ask` / `on`) as the
-authoritative product field. Approval compilation requires that frozen value
-on permissions or config. Missing or unknown values fail closed with
-`task_configuration_invalid`. `use_browser_access` is compiled from the
-resolved mode (`mode != off`) for tool context. `off` is an admission deny
+authoritative product field on AgentTasks. Approval compilation requires that
+frozen value on permissions or config for task runs. Missing or unknown frozen
+task values fail closed with `task_configuration_invalid`. Chat requests that
+omit the field may default to `off` for MCP grant compilation when no task is
+present. `use_browser_access` is compiled from the resolved mode
+(`mode != off`) for tool context. `off` is an admission deny
 for `browser_navigate`, `browser_snapshot`, `browser_act`, `browser_read`,
 and `browser_save_to_thread`, even if the tools map asked to gate them.
 `ask` wraps those tools with human approval (`run` or `task` scope). `on`

@@ -68,6 +68,20 @@ from app.runtime.behavior import (
 
 logger = logging.getLogger(__name__)
 grounding_evaluator = AgentGroundingEvaluator()
+
+
+def _task_runtime_permissions(config: Mapping[str, Any]) -> dict[str, Any]:
+    from runtime_protocol.permission_modes import frozen_task_browser_permissions
+
+    browser_mode, use_browser = frozen_task_browser_permissions(dict(config))
+    return {
+        "use_web_search": bool(config.get("use_web_search")),
+        "web_search_mode": str(config.get("web_search_mode") or "off"),
+        "use_browser_access": use_browser,
+        "browser_access_mode": browser_mode,
+    }
+
+
 def _configured_seconds(name: str) -> float:
     return float(os.environ[name])
 
@@ -491,14 +505,20 @@ async def ensure_task_run(task_id: str):
     thread_settings = await get_thread_settings(task.thread_id)
     definition = definition_from_workflow(workflow)
     provider = builder_for_definition(definition)
+    frozen_config = dict(task.config_json or {})
+    from runtime_protocol.permission_modes import frozen_task_browser_permissions
+
+    frozen_browser_mode, frozen_use_browser = frozen_task_browser_permissions(frozen_config)
     resolved = await provider.resolve(
         definition,
         workflow.spec_json,
         thread_settings=thread_settings,
         request_overrides={
-            "llm_model": (task.config_json or {}).get("llm_model"),
-            "context_window": (task.config_json or {}).get("context_window"),
-            "use_web_search": bool((task.config_json or {}).get("use_web_search")),
+            "llm_model": frozen_config.get("llm_model"),
+            "context_window": frozen_config.get("context_window"),
+            "use_web_search": bool(frozen_config.get("use_web_search")),
+            "browser_access_mode": frozen_browser_mode,
+            "use_browser_access": frozen_use_browser,
         },
     )
     config = dict(resolved.get("config") or {})
@@ -515,7 +535,9 @@ async def ensure_task_run(task_id: str):
     task_policy["limits"] = dict((task.config_json or {}).get("limits") or {})
     task_policy["profiles"] = list((task.config_json or {}).get("enabled_profiles") or [])
     config["task_policy"] = task_policy
-    config["use_web_search"] = bool((task.config_json or {}).get("use_web_search"))
+    config["use_web_search"] = bool(frozen_config.get("use_web_search"))
+    config["browser_access_mode"] = frozen_browser_mode
+    config["use_browser_access"] = frozen_use_browser
     resolved["config"] = config
     frozen_spec = dict(await provider.normalize(definition, resolved))
     capability_resolution = await resolve_definition_capability_resolution(
@@ -827,12 +849,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             artifact_manifests=tuple(artifact_manifest),
             artifact_contents=dict(artifact_contents),
             limits=dict(config.get("limits") or {}),
-            permissions={
-                "use_web_search": bool(config.get("use_web_search")),
-                "web_search_mode": str(config.get("web_search_mode") or "off"),
-                "use_browser_access": bool(config.get("use_browser_access")),
-                "browser_access_mode": str(config.get("browser_access_mode") or "off"),
-            },
+            permissions=_task_runtime_permissions(config),
             metadata={
                 "llm_model": config.get("llm_model"),
                 "context_window": config.get("context_window"),
