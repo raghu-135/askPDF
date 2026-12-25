@@ -920,6 +920,32 @@ class AgentRuntimeResult:
         return value
 
 
+class RuntimeOrchestrationConsistencyError(ValueError):
+    """Raised when runtime_result and orchestration_delta disagree on status or interrupts."""
+
+
+def validate_runtime_orchestration_consistency(result: AgentRuntimeResult) -> None:
+    delta = result.orchestration_delta
+    if delta is None:
+        return
+    delta_status = str((delta.result or {}).get("status") or "")
+    if delta_status and delta_status != str(result.status):
+        raise RuntimeOrchestrationConsistencyError(
+            "The runtime result and orchestration delta disagree",
+        )
+    interrupt_change = delta.pending_interrupt
+    if isinstance(interrupt_change, Mapping) and interrupt_change.get("operation") == "set":
+        if dict(interrupt_change.get("value") or {}) != dict(result.interruption or {}):
+            raise RuntimeOrchestrationConsistencyError(
+                "The runtime interrupt and orchestration delta disagree",
+            )
+    elif isinstance(interrupt_change, Mapping) and interrupt_change.get("operation") == "clear":
+        if result.interruption is not None:
+            raise RuntimeOrchestrationConsistencyError(
+                "The runtime returned an interrupt while clearing product interrupt state",
+            )
+
+
 @dataclass(frozen=True)
 class RuntimeArtifact:
     """Bounded artifact output; persistence remains a control-plane concern."""

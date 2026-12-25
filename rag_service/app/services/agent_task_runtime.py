@@ -41,7 +41,9 @@ from runtime_protocol.contracts import (
     AgentRuntimeResult,
     RuntimeCourseCorrection,
     RuntimeOperationId,
+    RuntimeOrchestrationConsistencyError,
     RuntimeTaskContext,
+    validate_runtime_orchestration_consistency,
 )
 from app.runtime.capability_resolver import (
     require_capability,
@@ -1177,29 +1179,19 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             await runtime_event_sink.finish_boundary()
             return
         if runtime_result.orchestration_delta is not None:
-            delta_status = str((runtime_result.orchestration_delta.result or {}).get("status") or "")
-            if delta_status and delta_status != str(runtime_result.status):
+            try:
+                validate_runtime_orchestration_consistency(runtime_result)
+            except RuntimeOrchestrationConsistencyError as exc:
+                details: dict[str, Any] = {}
+                if "result and orchestration" in str(exc):
+                    delta_status = str((runtime_result.orchestration_delta.result or {}).get("status") or "")
+                    details = {"result_status": runtime_result.status, "delta_status": delta_status}
                 raise AgentRuntimeError(
                     "runtime_task_delta_conflict",
-                    "The runtime result and orchestration delta disagree",
+                    str(exc),
                     retryable=True,
-                    details={"result_status": runtime_result.status, "delta_status": delta_status},
-                )
-            interrupt_change = runtime_result.orchestration_delta.pending_interrupt
-            if isinstance(interrupt_change, Mapping) and interrupt_change.get("operation") == "set":
-                if dict(interrupt_change.get("value") or {}) != dict(runtime_result.interruption or {}):
-                    raise AgentRuntimeError(
-                        "runtime_task_delta_conflict",
-                        "The runtime interrupt and orchestration delta disagree",
-                        retryable=True,
-                    )
-            elif isinstance(interrupt_change, Mapping) and interrupt_change.get("operation") == "clear":
-                if runtime_result.interruption is not None:
-                    raise AgentRuntimeError(
-                        "runtime_task_delta_conflict",
-                        "The runtime returned an interrupt while clearing product interrupt state",
-                        retryable=True,
-                    )
+                    details=details,
+                ) from exc
             artifact_id_map = await apply_runtime_task_delta(
                 task_id=task.id,
                 agent_run_id=run.id,
