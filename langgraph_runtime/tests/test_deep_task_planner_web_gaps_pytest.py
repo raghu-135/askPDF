@@ -44,11 +44,17 @@ async def test_deep_task_planner_returns_web_evidence_gaps_without_name_error(mo
         title="Review attached PDFs",
         description="Gather document evidence from uploads.",
         completion_criteria="Relevant passages identified",
-        dependency_ids=[],
+        dependency_ids_json=[],
         priority=50,
         required=True,
         profile_id="document_researcher",
         status="pending",
+        attempt=1,
+        max_attempts=2,
+        progress=0,
+        result_summary=None,
+        artifact_ids_json=[],
+        version=1,
     )
     services = SimpleNamespace(
         pending_course_corrections=AsyncMock(return_value=[]),
