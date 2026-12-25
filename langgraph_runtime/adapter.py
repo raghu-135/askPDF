@@ -173,6 +173,21 @@ def _canonical_task_quality(result: Mapping[str, Any]) -> tuple[list[dict[str, A
     return warnings[:100], gaps[:100]
 
 
+def _canonical_pending_interrupt_payload(
+    interruption: Mapping[str, Any] | None,
+    *,
+    gaps: list[str],
+    warnings: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    if interruption is None:
+        return None
+    return {
+        **dict(_public_value(interruption)),
+        "gaps": list(gaps),
+        "warnings": [dict(value) for value in warnings if isinstance(value, Mapping)],
+    }
+
+
 def _canonical_usage(result: Mapping[str, Any], *, operation_id: str) -> dict[str, Any]:
     budget = result.get("task_budget_usage") if isinstance(result.get("task_budget_usage"), Mapping) else {}
     lifetime = budget.get("lifetime_usage") if isinstance(budget.get("lifetime_usage"), Mapping) else {}
@@ -217,13 +232,20 @@ def _result_from_graph(
         if checkpoint_thread_id and status in {"awaiting_human", "paused"}
         else None
     )
+    warnings, gaps = _canonical_task_quality(result)
+    public_interruption = _canonical_pending_interrupt_payload(
+        interruption,
+        gaps=gaps,
+        warnings=warnings,
+    )
     public_result = _public_result(
         result,
         status=status,
         duration_ms=float(result.get("duration_ms") or 0),
         agent_run_context={},
     )
-    public_interruption = _public_value(interruption) if interruption is not None else None
+    if public_interruption is not None:
+        public_result["pending_interrupt"] = public_interruption
     task_id = str(result.get("agent_task_id") or "")
     orchestration_delta = None
     if task_id:
@@ -231,7 +253,6 @@ def _result_from_graph(
         operation_id = operation_id or f"{run_id}:direct"
         attempt_id = attempt_id or f"{run_id}:attempt:1"
         boundary_event_id = boundary_event_id or f"{attempt_id}:operation:{operation_id}:result"
-    warnings, gaps = _canonical_task_quality(result)
     final_text = result.get("final_answer") or result.get("answer")
     task_result = None
     if status == "completed" and (final_text or result.get("runtime_artifacts")):
@@ -302,11 +323,7 @@ def _result_from_graph(
             "budget_usage": _public_value(dict(result.get("task_budget_usage") or {})),
             "artifacts": [_public_value(dict(value)) for value in result.get("runtime_artifacts") or [] if isinstance(value, Mapping)],
             "pending_interrupt": (
-                {"operation": "set", "value": {
-                    **dict(public_interruption),
-                    "gaps": list(gaps),
-                    "warnings": [dict(value) for value in warnings if isinstance(value, Mapping)],
-                }}
+                {"operation": "set", "value": dict(public_interruption)}
                 if isinstance(public_interruption, Mapping)
                 else {"operation": "clear"}
             ),
