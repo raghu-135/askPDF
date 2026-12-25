@@ -12,7 +12,10 @@ export function useRootPanelHeight(
   useEffect(() => {
     const element = rootRef.current;
     if (!element) return undefined;
-    const sync = () => setRootHeight(element.getBoundingClientRect().height);
+    const sync = () => {
+      const height = element.getBoundingClientRect().height;
+      setRootHeight((current) => (Math.abs(current - height) > 0.5 ? height : current));
+    };
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(element);

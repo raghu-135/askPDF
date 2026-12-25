@@ -984,3 +984,77 @@ async def test_langgraph_plan_review_pending_enables_response_and_run_resume():
         run=run,
         task=SimpleNamespace(status=AgentTaskStatus.AWAITING_APPROVAL.value),
     )
+
+
+@pytest.mark.asyncio
+async def test_langgraph_plan_review_resolved_keeps_run_resume_for_queued_continuation():
+    from app.models.deep_research import AgentTaskStatus
+    from app.runtime.http_adapter import HttpLangGraphRuntimeAdapter
+    from tests.support.fake_runtime import FakeRuntimeServer
+
+    adapter = HttpLangGraphRuntimeAdapter(
+        base_url="http://fake-langgraph-runtime",
+        client=FakeRuntimeServer().client(),
+    )
+    definition = AgentDefinition("deep_research_agent", "langgraph", "langgraph_graph", category="deep")
+    run = SimpleNamespace(
+        id="run-plan-review-resolved",
+        status="running",
+        pending_interrupt_json={
+            "type": "plan_review",
+            "status": "resolved",
+            "response_operation": "task.plan_review.respond",
+            "decision": {"action": "accept", "idempotency_key": "idem-1"},
+        },
+        runtime_binding_json={"checkpoint_id": "cp-1"},
+        runtime_binding_status="active",
+        run_metadata_json={"runtime_started": True},
+    )
+    task = SimpleNamespace(status=AgentTaskStatus.QUEUED.value)
+    capabilities = await resolve_capabilities(
+        definition,
+        registry=RuntimeRegistry(adapters=[adapter]),
+        run=run,
+        task=task,
+        include_resolved_response=True,
+    )
+    run_resume = capabilities.operations[RuntimeOperationId.RUN_RESUME]
+    assert run_resume.enabled is True
+    await require_capability(
+        definition,
+        RuntimeOperationId.RUN_RESUME,
+        registry=RuntimeRegistry(adapters=[adapter]),
+        run=run,
+        task=task,
+        include_resolved_response=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_resolved_run_resume_blocked_without_task_or_decision():
+    from app.runtime.http_adapter import HttpLangGraphRuntimeAdapter
+    from tests.support.fake_runtime import FakeRuntimeServer
+
+    adapter = HttpLangGraphRuntimeAdapter(
+        base_url="http://fake-langgraph-runtime",
+        client=FakeRuntimeServer().client(),
+    )
+    definition = AgentDefinition("deep_research_agent", "langgraph", "langgraph_graph", category="deep")
+    run = SimpleNamespace(
+        status="running",
+        pending_interrupt_json={
+            "type": "plan_review",
+            "status": "resolved",
+            "response_operation": "task.plan_review.respond",
+        },
+        runtime_binding_json={"checkpoint_id": "cp-1"},
+        runtime_binding_status="active",
+        run_metadata_json={},
+    )
+    capabilities = await resolve_capabilities(
+        definition,
+        registry=RuntimeRegistry(adapters=[adapter]),
+        run=run,
+        include_resolved_response=True,
+    )
+    assert capabilities.operations[RuntimeOperationId.RUN_RESUME.value].enabled is False

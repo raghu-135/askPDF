@@ -59,7 +59,8 @@ export default function CollapsibleWorkspaceChrome({
     if (!node) return undefined;
 
     const measureOverflow = () => {
-      setCollapsedOverflows(node.scrollWidth > node.clientWidth + 1);
+      const overflows = node.scrollWidth > node.clientWidth + 1;
+      setCollapsedOverflows((current) => (current === overflows ? current : overflows));
     };
 
     measureOverflow();

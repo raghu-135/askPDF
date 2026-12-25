@@ -9,6 +9,7 @@ import {
   type WorkbenchLayoutState,
 } from '../../lib/workbench-layout';
 import useStoredLayoutState from './useStoredLayoutState';
+import { applyResizeDimensionsIfChanged } from '../../lib/resize-observer-guards';
 
 export const useWorkbenchLayout = (
   storageKey: string,
@@ -92,7 +93,10 @@ export default function WorkbenchShell({
     if (!element || typeof ResizeObserver === 'undefined') return;
     const update = () => {
       const rect = element.getBoundingClientRect();
-      setContainerSize({ width: rect.width, height: rect.height });
+      setContainerSize((current) => applyResizeDimensionsIfChanged(current, {
+        width: rect.width,
+        height: rect.height,
+      }));
     };
     update();
     const observer = new ResizeObserver(update);

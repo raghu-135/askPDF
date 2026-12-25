@@ -31,4 +31,7 @@ test('renderMermaidSvg renders TRIP diagram after sanitization', async () => {
   const out = await renderMermaidSvg(chart);
   assert.equal(out.ok, true, out.error || 'expected svg');
   assert.match(out.svg, /<svg/i);
+  assert.match(out.svg, /<tspan[^>]*>[\s\S]*Idea:/);
+  const viewBox = /viewBox="([^"]+)"/i.exec(out.svg)?.[1]?.split(/\s+/).map(Number) ?? [];
+  assert.ok(viewBox[2] > 32 && viewBox[3] > 32);
 });

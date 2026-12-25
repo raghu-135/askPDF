@@ -1048,7 +1048,6 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     ]);
 
     const messageListRef = useRef<HTMLDivElement | null>(null);
-    const messageRefs = useRef<{ [key: number]: HTMLLIElement | null }>({});
     const sentenceCacheRef = useRef<ConversationSentenceCache>(new Map());
     const chatSentencesRef = useRef(chatSentences);
     chatSentencesRef.current = chatSentences;
@@ -3723,10 +3722,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                             <Box
                                 key={virtualItem.key}
                                 data-index={virtualItem.index}
-                                ref={(node: HTMLDivElement | null) => {
-                                    messageVirtualizer.measureElement(node);
-                                    messageRefs.current[virtualItem.index] = node?.firstElementChild as HTMLLIElement | null;
-                                }}
+                                ref={messageVirtualizer.measureElement}
                                 sx={{
                                     position: 'absolute',
                                     top: 0,

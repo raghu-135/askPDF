@@ -153,6 +153,7 @@ async def _invoke_task_runtime(
     runtime_event_sink: Any,
     repository: AgentWorkflowRepository,
     registry: RuntimeRegistry,
+    task: Any | None = None,
 ) -> AgentRuntimeResult | None:
     """Dispatch one task attempt using its explicit lifecycle contract."""
 
@@ -171,10 +172,13 @@ async def _invoke_task_runtime(
         return result_from_dict(persisted_wire_result)
 
     pending = dict(run.pending_interrupt_json or {})
+    active_task = task
+    if active_task is None and run.task_id:
+        active_task = await tasks.get_task(str(run.task_id or ""))
     if getattr(run, "_fresh_runtime_run", False):
-        task = await tasks.get_task(str(run.task_id or "")) if run.task_id else None
-        if task is not None:
-            pre_start_cancel = await honor_product_cancellation_before_runtime_start(task, run)
+        task_for_start = active_task
+        if task_for_start is not None:
+            pre_start_cancel = await honor_product_cancellation_before_runtime_start(task_for_start, run)
             if pre_start_cancel is not None:
                 return pre_start_cancel
         await require_capability(
@@ -182,17 +186,18 @@ async def _invoke_task_runtime(
             RuntimeOperationId.RUN_START,
             registry=registry,
             run=run,
+            task=task_for_start,
         )
         # Submission may commit upstream before the streaming response is
         # established. Persist ownership first so cancellation and recovery
         # never mistake an active external execution for an unsubmitted run.
         await repository.mark_runtime_started(run.id)
-        if task is not None and await tasks.task_cancel_requested(task.id):
+        if task_for_start is not None and await tasks.task_cancel_requested(task_for_start.id):
             try:
-                await request_task_cancellation(task, run, registry=registry)
+                await request_task_cancellation(task_for_start, run, registry=registry)
             except AgentRuntimeError:
                 pass
-            await finalize_product_local_cancellation(task, run)
+            await finalize_product_local_cancellation(task_for_start, run)
             return AgentRuntimeResult(
                 status="cancelled",
                 error={
@@ -216,6 +221,7 @@ async def _invoke_task_runtime(
                 RuntimeOperationId.RUN_RESUME,
                 registry=registry,
                 run=run,
+                task=active_task,
                 include_resolved_response=True,
             )
             return await adapter.resume(
@@ -230,6 +236,7 @@ async def _invoke_task_runtime(
                 RuntimeOperationId.RUN_APPROVAL_RESPOND,
                 registry=registry,
                 run=run,
+                task=active_task,
                 include_resolved_response=True,
             )
             return await adapter.continue_run(
@@ -246,6 +253,7 @@ async def _invoke_task_runtime(
                 RuntimeOperationId.RUN_RESUME,
                 registry=registry,
                 run=run,
+                task=active_task,
                 include_resolved_response=True,
             )
             return await adapter.resume(
@@ -956,6 +964,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             runtime_event_sink=runtime_event_sink,
             repository=repository,
             registry=get_runtime_registry(),
+            task=task,
         )
         if runtime_result is None:
             # A continuation is optional at the runtime boundary. A missing
