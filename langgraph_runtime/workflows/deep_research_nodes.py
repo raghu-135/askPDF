@@ -292,6 +292,16 @@ def _task_browser_access_mode(state: Mapping[str, Any]) -> str:
     return resolve_browser_access_mode(browser_access_mode=state.get("browser_access_mode"))
 
 
+def _task_web_search_mode(state: Mapping[str, Any]) -> str:
+    from runtime_protocol.permission_modes import derive_web_search_mode
+
+    return derive_web_search_mode(
+        web_search_mode=state.get("web_search_mode"),
+        hitl_web_approval=state.get("hitl_web_approval"),
+        use_web_search=state.get("use_web_search"),
+    )
+
+
 def _permitted_profile_tools(state: Mapping[str, Any], profile_id: str) -> tuple[str, ...]:
     orchestration = state.get("task_orchestration") if isinstance(state.get("task_orchestration"), Mapping) else {}
     tool_policy = orchestration.get("tool_policy") if isinstance(orchestration.get("tool_policy"), Mapping) else {}
@@ -1050,6 +1060,7 @@ async def deep_task_planner(state: Dict[str, Any], config: RunnableConfig) -> Di
     ]
     limits = state.get("task_limits") if isinstance(state.get("task_limits"), dict) else {}
     prior_todos = list(state.get("task_todos") or [])
+    web_search_mode = _task_web_search_mode(state)
     course_corrections = await services.pending_course_corrections()
     correction_ids = [str(value.get("id") or value.get("correction_id")) for value in course_corrections if value.get("id") or value.get("correction_id")]
     effective_memory = await services.resolve_memory(thread_id=str(state.get("thread_id") or ""), limit=100)
@@ -1086,7 +1097,7 @@ async def deep_task_planner(state: Dict[str, Any], config: RunnableConfig) -> Di
     prompt = f"""Create or revise a bounded research plan as strict JSON.
 Objective: {state.get('question')}
 Enabled profiles: {json.dumps(enabled_profiles)}
-Web search mode: {str(state.get("web_search_mode") or "off")}. When web_search_mode is ask or on and web_researcher is enabled, include at least one required todo with profile_id web_researcher when the objective asks for web sources, benchmarks, or industry comparisons. Do not omit that todo to keep the plan smaller.
+Web search mode: {web_search_mode}. When web_search_mode is ask or on and web_researcher is enabled, include at least one required todo with profile_id web_researcher when the objective asks for web sources, benchmarks, or industry comparisons. Do not omit that todo to keep the plan smaller.
 Browser access mode: {_task_browser_access_mode(state)}. When browser_access_mode is ask or on and browser_researcher is enabled, include at least one required todo with profile_id browser_researcher when the objective needs interactive browsing, authenticated/workbench pages, or a durable page capture saved to the thread. When browser_access_mode is off, never emit browser_researcher todos.
 Maximum todos: {int(limits.get('max_todos', 50))}
 Prior todos (completed todos must remain unchanged): {json.dumps(prior_todos, ensure_ascii=True)[:16000]}
@@ -1295,7 +1306,7 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
         limit=min(int(limits.get("max_concurrency", 4)), int(limits.get("max_fanout", 4))),
     )
     web_todos = [todo for todo in ready if todo.profile_id == "web_researcher"]
-    web_search_mode = str(state.get("web_search_mode") or "off")
+    web_search_mode = _task_web_search_mode(state)
     if web_todos and web_search_mode == "off":
         await services.block_todos(str(state.get("agent_task_id") or ""), [todo.id for todo in web_todos], reason="external_research_disabled_for_task")
         ready = [todo for todo in ready if todo.profile_id != "web_researcher"]
@@ -1939,7 +1950,7 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     result_gaps.extend(
         _web_evidence_plan_gaps(
             str(state.get("question") or ""),
-            str(state.get("web_search_mode") or "off"),
+            _task_web_search_mode(state),
             *_guidance_texts_from_state(state),
         )
     )
