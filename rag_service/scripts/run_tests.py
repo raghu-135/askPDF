@@ -94,6 +94,7 @@ UNIT_TEST_FILES = [
     "test_tool_registry_contracts.py",
     "test_tool_inventory_guard_pytest.py",
     "test_control_plane_import_boundary_pytest.py",
+    "test_python_undefined_names_pytest.py",
     "test_corrective_search_knowledge_evidence_pytest.py",
     "test_research_gaps_protocol_pytest.py",
     "test_document_visual_inspection_protocol_pytest.py",
@@ -406,6 +407,11 @@ def _run_standalone(pdf_path: str | None = None) -> None:
             raise FileNotFoundError(f"PDF file not found: {candidate}")
         _run(["python", str(APP_DIR / "tests" / "test_parsing_service.py"), "--pdf", str(candidate)], env=env)
         return
+
+    checker = REPO_DIR / "scripts" / "check_python_undefined_names.py"
+    if not checker.exists():
+        raise FileNotFoundError(f"Undefined-name checker not found: {checker}")
+    _run([sys.executable, str(checker)], env=env)
 
     script = REPO_DIR / "test_proactive_collections.py"
     if not script.exists():

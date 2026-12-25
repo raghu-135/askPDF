@@ -16,6 +16,7 @@ from app.product_orchestration.clarification import (
 )
 from app.product_orchestration.debug_trace import AgentTraceRecorder, merge_debug_payloads
 from app.product_orchestration.enums import AgentRunResumeAction, InterruptStatus
+from app.product_orchestration.interrupts import AgentRunInterruptError
 from app.product_orchestration.delegated_parent import release_delegated_parent_if_stalled
 from app.product_orchestration.execution_stream import AgentExecutionEventSink, close_agent_execution_sink
 from app.product_orchestration.metrics import build_run_metrics
