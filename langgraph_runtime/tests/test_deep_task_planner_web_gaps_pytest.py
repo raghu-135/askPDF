@@ -72,6 +72,7 @@ async def test_deep_task_planner_returns_web_evidence_gaps_without_name_error(mo
         "thread_id": "thread-1",
         "question": "Compare industry benchmarks using live web search",
         "web_search_mode": "off",
+        "browser_access_mode": "off",
         "task_enabled_profiles": ["document_researcher", "web_researcher"],
         "task_limits": {"max_todos": 10},
         "task_todos": [],
