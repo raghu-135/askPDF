@@ -4,6 +4,7 @@ import {
   AccordionDetails,
   AccordionSummary,
   Box,
+  Button,
   IconButton,
   Stack,
   TextField,
@@ -67,23 +68,21 @@ const ThreadAdvancedSettingsSection: React.FC<ThreadAdvancedSettingsSectionProps
   return (
     <Accordion disableGutters elevation={0} sx={{ border: 1, borderColor: 'divider', '&:before': { display: 'none' } }}>
       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ width: '100%', pr: 1 }}>
-          <Typography variant="subtitle2">Advanced</Typography>
-          <Tooltip title="Reset entire Advanced section to defaults">
-            <IconButton
-              size="small"
-              onClick={(event) => {
-                event.stopPropagation();
-                onResetSection();
-              }}
-            >
-              <ReplayIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Stack>
+        <Typography variant="subtitle2">Advanced</Typography>
       </AccordionSummary>
       <AccordionDetails>
         <Stack spacing={2}>
+          <Stack direction="row" alignItems="center" justifyContent="flex-end">
+            <Tooltip title="Reset entire Advanced section to defaults">
+              <Button
+                size="small"
+                startIcon={<ReplayIcon fontSize="small" />}
+                onClick={onResetSection}
+              >
+                Reset section
+              </Button>
+            </Tooltip>
+          </Stack>
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
             <TextField
               fullWidth

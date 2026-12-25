@@ -456,6 +456,7 @@ export default function DeepResearchTaskPanel({
   chatSentencesRef.current = chatSentences;
   const itemRefs = useRef(new Map<string, HTMLLIElement>());
   const panelRef = useRef<HTMLDivElement>(null);
+  const chatPlaybackSourceKeyRef = useRef('');
   const selectedRun = runs[runIndex] || null;
   const selectedCapabilitiesState = useAgentRunCapabilities(selectedRun?.id, threadId, `${selectedRun?.status}:${selectedRun?.runtime_binding_status}:${selectedRun?.pending_interrupt?.interrupt_id}:${selectedRun?.pending_interrupt?.status}:${selectedRun?.pending_interrupt?.resume_version}:${task?.version}`);
   const activeCapabilitiesState = useAgentRunCapabilities(
@@ -470,7 +471,11 @@ export default function DeepResearchTaskPanel({
   const runtimeControlError = selectedCapabilitiesState.error || activeCapabilitiesState.error || '';
 
   useEffect(() => {
-    setChatPlaybackSourceKey(`deep-research:${selectedTaskId || 'new'}:${selectedRun?.id || 'none'}`);
+    const nextPlaybackKey = `deep-research:${selectedTaskId || 'new'}:${selectedRun?.id || 'none'}`;
+    if (chatPlaybackSourceKeyRef.current !== nextPlaybackKey) {
+      chatPlaybackSourceKeyRef.current = nextPlaybackKey;
+      setChatPlaybackSourceKey(nextPlaybackKey);
+    }
     const nextSentences = deriveConversationSentences(
       items.map((item) => ({ id: item.id, content: item.primary_content })),
       sentenceCacheRef.current,

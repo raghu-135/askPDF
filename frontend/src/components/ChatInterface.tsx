@@ -34,7 +34,11 @@ import {
   routeCanvasComposerSeed,
   shouldSeedChatComposer,
 } from '../lib/composer-seed-routing';
-import { stripDeepResearchWorkspaceDeepLink, writeDeepResearchWorkspaceUrlState } from '../lib/workspace-deep-link';
+import {
+  readDeepResearchWorkspaceUrlState,
+  stripDeepResearchWorkspaceDeepLink,
+  writeDeepResearchWorkspaceUrlState,
+} from '../lib/workspace-deep-link';
 import { classifyPendingInterrupt } from '../lib/interrupt-contract.ts';
 import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { getChatComposerState } from '../lib/chat-composer-state';
@@ -780,6 +784,16 @@ export interface BuilderTestConversationRuntime extends ConversationRuntime {
     onSessionChange: React.Dispatch<React.SetStateAction<BuilderTestSession>>;
 }
 
+function threadAdvancedSettingsEqual(
+    left: ThreadAdvancedSettingsValue | null,
+    right: ThreadAdvancedSettingsValue,
+): boolean {
+    if (!left) return false;
+    return left.contextWindow === right.contextWindow
+        && JSON.stringify(left.contextBudget) === JSON.stringify(right.contextBudget)
+        && JSON.stringify(left.coverageIterations) === JSON.stringify(right.coverageIterations);
+}
+
 function buildAdvancedSettingsPatch(
     value: ThreadAdvancedSettingsValue,
     defaults: ThreadAdvancedSettingsValue,
@@ -1155,7 +1169,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                 ?? settings?.context_window
                 ?? defaults.contextWindow;
             setContextWindow(resolvedContextWindow);
-            setAdvancedSettings({
+            const nextAdvancedSettings: ThreadAdvancedSettingsValue = {
                 contextWindow: resolvedContextWindow,
                 contextBudget: {
                     ...defaults.contextBudget,
@@ -1165,7 +1179,12 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                     ...defaults.coverageIterations,
                     ...(settings?.coverage_iterations ?? {}),
                 },
-            });
+            };
+            setAdvancedSettings((current) => (
+                threadAdvancedSettingsEqual(current, nextAdvancedSettings)
+                    ? current
+                    : nextAdvancedSettings
+            ));
         }
     }, [
         defaultCustomInstructions,
@@ -1294,7 +1313,10 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
     useEffect(() => {
         if (!activeThread || isTestRuntime || !deepResearchOpen) return;
-        writeDeepResearchWorkspaceUrlState(activeThread.id, { open: true, taskId: deepResearchTaskId });
+        const desired = { open: true as const, taskId: deepResearchTaskId };
+        const current = readDeepResearchWorkspaceUrlState();
+        if (current?.open === desired.open && current.taskId === desired.taskId) return;
+        writeDeepResearchWorkspaceUrlState(activeThread.id, desired);
     }, [activeThread?.id, deepResearchOpen, deepResearchTaskId, isTestRuntime]);
 
     useEffect(() => {
@@ -1385,7 +1407,7 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             }
         };
         loadTools();
-    }, [activeThread]);
+    }, [activeThread?.id]);
 
     const loadThreadSettings = async (preserveContextWindow = false) => {
         const threadId = activeThread?.id;

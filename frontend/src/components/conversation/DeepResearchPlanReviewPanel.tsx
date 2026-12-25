@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -71,12 +71,23 @@ export default function DeepResearchPlanReviewPanel({
 
   const [editedPlan, setEditedPlan] = useState<DeepResearchPlanProposal | null>(null);
   const [guidance, setGuidance] = useState('');
+  const syncedPlanKeyRef = useRef('');
 
   useEffect(() => {
     if (!sourcePlan) {
+      syncedPlanKeyRef.current = '';
       setEditedPlan(null);
       return;
     }
+    const planKey = JSON.stringify({
+      objective: sourcePlan.objective,
+      success_criteria: sourcePlan.success_criteria,
+      assumptions: sourcePlan.assumptions || [],
+      constraints: sourcePlan.constraints || [],
+      todos: sourcePlan.todos || [],
+    });
+    if (syncedPlanKeyRef.current === planKey) return;
+    syncedPlanKeyRef.current = planKey;
     setEditedPlan({
       objective: sourcePlan.objective,
       success_criteria: sourcePlan.success_criteria,

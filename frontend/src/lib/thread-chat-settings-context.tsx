@@ -19,7 +19,7 @@ export function ThreadChatSettingsProvider({ children }: { children: React.React
   const [settings, setSettings] = useState<ThreadChatSettingsValue | null>(null);
 
   const registerSettings = useCallback((value: ThreadChatSettingsValue | null) => {
-    setSettings(value);
+    setSettings((current) => (current === value ? current : value));
   }, []);
 
   const registryValue = useMemo(
