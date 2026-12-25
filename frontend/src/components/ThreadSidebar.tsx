@@ -1236,7 +1236,7 @@ const ThreadSidebar: React.FC<ThreadSidebarProps> = ({
                   <Box
                     key={virtualItem.key}
                     data-index={virtualItem.index}
-                    ref={(node: HTMLDivElement | null) => threadVirtualizer.measureElement(node)}
+                    ref={threadVirtualizer.measureElement}
                     sx={{
                       position: 'absolute',
                       top: 0,

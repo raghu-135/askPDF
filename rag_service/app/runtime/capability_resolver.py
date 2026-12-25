@@ -428,6 +428,57 @@ async def resolve_deployment_capability_resolution(
     )
 
 
+def run_resume_interrupt_partner(
+    *,
+    run: Any,
+    task: Any | None,
+    definition: AgentDefinition,
+    include_resolved_response: bool,
+) -> bool:
+    """Keep run.resume available for product review interrupts that resume via checkpoint."""
+
+    payload = getattr(run, "pending_interrupt_json", None)
+    if not isinstance(payload, Mapping):
+        return False
+    pending_type = str(payload.get("type") or "")
+    pending_status = str(payload.get("status") or "")
+    response_operation = str(payload.get("response_operation") or "")
+    task_status = str(getattr(task, "status", "") or "") if task is not None else ""
+    framework = str(getattr(definition, "framework", "") or "")
+
+    if (
+        pending_type == "plan_review"
+        and pending_status == "pending"
+        and task_status == AgentTaskStatus.AWAITING_APPROVAL.value
+        and framework == "langgraph"
+    ):
+        return True
+
+    if not include_resolved_response:
+        return False
+    if pending_status not in {"resolved", "resumed"}:
+        return False
+    if not isinstance(payload.get("decision"), Mapping):
+        return False
+    if task is None:
+        return False
+    if task_status not in {AgentTaskStatus.QUEUED.value, AgentTaskStatus.RUNNING.value}:
+        return False
+
+    continuation_response_ops = {
+        "task.plan_review.respond",
+        "task.budget_review.respond",
+        "run.resume",
+    }
+    if response_operation not in continuation_response_ops:
+        return False
+    if pending_type == "plan_review":
+        return framework == "langgraph"
+    if pending_type in {"budget_review", "result_review"}:
+        return True
+    return response_operation == "run.resume"
+
+
 def pending_interrupt_response_operation(
     run: Any,
     *,
@@ -520,10 +571,11 @@ async def resolve_run_capability_resolution(
         str(pending_payload.get("type") or "") if isinstance(pending_payload, Mapping) else ""
     )
     task_status = str(getattr(task, "status", "") or status)
-    plan_review_resume_partner = (
-        pending_interrupt_type == "plan_review"
-        and task_status == AgentTaskStatus.AWAITING_APPROVAL.value
-        and str(getattr(definition, "framework", "") or "") == "langgraph"
+    run_resume_partner = run_resume_interrupt_partner(
+        run=run,
+        task=task,
+        definition=definition,
+        include_resolved_response=include_resolved_response,
     )
     binding = getattr(run, "runtime_binding_json", None)
     binding_available = bool(binding) and str(getattr(run, "runtime_binding_status", "active")) == "active"
@@ -539,10 +591,7 @@ async def resolve_run_capability_resolution(
     else:
         for operation in RESPONSE_OPERATIONS:
             if operation in operations and operation != pending_operation:
-                if (
-                    operation == RuntimeOperationId.RUN_RESUME
-                    and plan_review_resume_partner
-                ):
+                if operation == RuntimeOperationId.RUN_RESUME and run_resume_partner:
                     continue
                 operations[operation] = _disabled(
                     operations[operation], RuntimeCapabilityDisabledReason.NO_PENDING_INTERRUPT
