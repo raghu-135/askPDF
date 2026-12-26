@@ -13,7 +13,9 @@ from langgraph_runtime.workflows.deep_research_execution import (
     TodoRecord,
     runtime_execution_services_factory,
 )
-from langgraph_runtime.workflows.state import merge_task_result_packets
+from langgraph.graph import END, START, StateGraph
+
+from langgraph_runtime.workflows.state import RouterRagState, merge_task_result_packets
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from langgraph_runtime.workflows.deep_research_nodes import BROWSER_MCP_TOOL_NAMES, _permitted_profile_tools
 
@@ -264,11 +266,8 @@ async def test_scheduler_holds_second_browser_while_first_still_running():
     assert by_id["b2"]["status"] == "pending"
 
 
-@pytest.mark.asyncio
-async def test_scheduler_no_progress_guard_fails_stranded_running_todo():
-    from langgraph_runtime.workflows import deep_research_nodes
-
-    state = {
+def _stranded_scheduler_initial_state() -> dict:
+    return {
         "agent_task_id": "task-1",
         "agent_run_id": "run-1",
         "browser_access_mode": "on",
@@ -283,15 +282,26 @@ async def test_scheduler_no_progress_guard_fails_stranded_running_todo():
                 priority=100,
             ),
         ],
+        "task_scheduler_idle_passes": 0,
     }
+
+
+@pytest.mark.asyncio
+async def test_scheduler_no_progress_guard_fails_stranded_running_todo_compiled_graph():
+    from langgraph_runtime.workflows import deep_research_nodes
+
+    graph = StateGraph(RouterRagState)
+    graph.add_node("scheduler", deep_research_nodes.deep_task_scheduler)
+    graph.add_edge(START, "scheduler")
+    graph.add_conditional_edges(
+        "scheduler",
+        lambda state: "scheduler" if not state.get("task_work_items") else END,
+        {"scheduler": "scheduler", END: END},
+    )
+    app = graph.compile()
     config = _runtime_scheduler_config()
     with pytest.raises(AgentRuntimeError) as error:
-        state["task_scheduler_idle_passes"] = 0
-        update = await deep_research_nodes.deep_task_scheduler(state, config)
-        state.update(update)
-        update = await deep_research_nodes.deep_task_scheduler(state, config)
-        state.update(update)
-        await deep_research_nodes.deep_task_scheduler(state, config)
+        await app.ainvoke(_stranded_scheduler_initial_state(), config=config)
     assert error.value.code == "deep_research_scheduler_no_progress"
 
 
@@ -311,12 +321,26 @@ def _packet_from_work_item(item):
     }
 
 
-@pytest.mark.asyncio
-async def test_deep_research_plan_with_doc_web_browser_reaches_synthesis_without_recursion():
-    from langgraph_runtime.workflows import deep_research_nodes
+async def _compiled_graph_worker_node(state, config):
+    items = [item for item in state.get("task_work_items") or [] if isinstance(item, dict)]
+    if not items:
+        return {}
+    return {
+        "task_work_item": items[0],
+        "task_result_packets": merge_task_result_packets(
+            list(state.get("task_result_packets") or []),
+            [_packet_from_work_item(items[0])],
+        ),
+    }
 
-    config = _runtime_scheduler_config()
-    state = {
+
+async def _compiled_graph_stub_synthesizer(_state, config):
+    del config
+    return {"final_answer": "synthesis complete"}
+
+
+def _doc_web_browser_initial_state() -> dict:
+    return {
         "agent_task_id": "task-1",
         "agent_run_id": "run-1",
         "question": "research question",
@@ -336,26 +360,41 @@ async def test_deep_research_plan_with_doc_web_browser_reaches_synthesis_without
         "task_scheduler_idle_passes": 0,
         "task_budget_usage": _default_task_budget_usage(),
     }
-    steps = 0
-    for _ in range(12):
-        steps += 1
-        sched_update = await deep_research_nodes.deep_task_scheduler(state, config)
-        state.update(sched_update)
-        packets = []
-        for item in sched_update.get("task_work_items") or []:
-            packets.append(_packet_from_work_item(item))
-        if packets:
-            state["task_result_packets"] = merge_task_result_packets(
-                list(state.get("task_result_packets") or []),
-                packets,
-            )
-        coord_update = await deep_research_nodes.deep_coordinator(state, config)
-        state.update(coord_update)
-        route = coord_update["task_controller_route"]
-        if route == "synthesize":
-            break
-        assert route == "dispatch_more"
-    else:
-        raise AssertionError("deep research loop did not reach synthesis")
-    assert steps <= 8
-    assert {row["status"] for row in state["task_todos"]} == {"completed"}
+
+
+def _build_doc_web_browser_compiled_graph(deep_research_nodes):
+    graph = StateGraph(RouterRagState)
+    graph.add_node("scheduler", deep_research_nodes.deep_task_scheduler)
+    graph.add_node("worker", _compiled_graph_worker_node)
+    graph.add_node("coordinator", deep_research_nodes.deep_coordinator)
+    graph.add_node("synthesizer", _compiled_graph_stub_synthesizer)
+    graph.add_edge(START, "scheduler")
+    graph.add_conditional_edges(
+        "scheduler",
+        lambda state: "worker" if state.get("task_work_items") else "coordinator",
+        {"worker": "worker", "coordinator": "coordinator"},
+    )
+    graph.add_edge("worker", "coordinator")
+    graph.add_conditional_edges(
+        "coordinator",
+        deep_research_nodes.deep_task_route,
+        {
+            "dispatch_more": "scheduler",
+            "synthesize": "synthesizer",
+            "replan": END,
+            "pause": END,
+            "fail": END,
+        },
+    )
+    graph.add_edge("synthesizer", END)
+    return graph.compile()
+
+
+@pytest.mark.asyncio
+async def test_deep_research_plan_with_doc_web_browser_reaches_synthesis_compiled_graph():
+    from langgraph_runtime.workflows import deep_research_nodes
+
+    app = _build_doc_web_browser_compiled_graph(deep_research_nodes)
+    result = await app.ainvoke(_doc_web_browser_initial_state(), config=_runtime_scheduler_config())
+    assert result["final_answer"] == "synthesis complete"
+    assert {row["status"] for row in result["task_todos"]} == {"completed"}
