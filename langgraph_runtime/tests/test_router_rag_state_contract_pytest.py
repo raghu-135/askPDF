@@ -14,12 +14,23 @@ from langgraph_runtime.time_utils import iso_utc_z, utc_now
 from langgraph_runtime.workflows import deep_research_nodes
 from langgraph_runtime.workflows.enums import WorkflowNodeType
 from langgraph_runtime.workflows.node_catalog import NODE_CATALOG
-from langgraph_runtime.workflows.router_rag_state_contract import UndeclaredRouterRagStateWriteError
+from langgraph_runtime.workflows.clarification_terminal import clarification_terminal_state_update
+from langgraph_runtime.workflows.router_rag_state_contract import (
+    UndeclaredRouterRagStateWriteError,
+    enforce_router_rag_state_update,
+)
 from langgraph_runtime.workflows.state import RouterRagState, merge_task_subagent_history
 from langgraph_runtime.workflows.deep_research_nodes import project_task_subagent_history_entry
 from runtime_protocol.subagent_projection_reference import DB_PROJECTION_REFERENCE_PACKET
 
 _STATE_ANNOTATIONS = set(RouterRagState.__annotations__)
+
+
+def test_clarification_terminal_update_uses_declared_state_only():
+    enforce_router_rag_state_update(
+        clarification_terminal_state_update(["A?", "B?"]),
+        node_id="clarification_terminal",
+    )
 
 
 def test_node_catalog_channels_are_declared_on_router_rag_state():
