@@ -946,7 +946,13 @@ _NODE_CATALOG_METADATA: Dict[str, Dict[str, Any]] = {
         "max_instances": 1,
     },
     NODE_WORKFLOW_DELEGATE: {
-        "state_reads": ["delegate_workflow_id", "delegate_plan_summary", "question", "pre_fetch_bundle"],
+        "state_reads": [
+            "delegate_workflow_id",
+            "delegate_plan_summary",
+            "delegate_invocation_count",
+            "question",
+            "pre_fetch_bundle",
+        ],
         "state_writes": [
             "clarification_options",
             "final_answer",

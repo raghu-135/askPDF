@@ -201,7 +201,6 @@ def web_prefetch_allowed(state: Mapping[str, Any]) -> bool:
 
     mode = derive_web_search_mode(
         web_search_mode=state.get("web_search_mode"),
-        hitl_web_approval=state.get("hitl_web_approval"),
         use_web_search=state.get("use_web_search"),
     )
     policy = state.get("hitl_policy")

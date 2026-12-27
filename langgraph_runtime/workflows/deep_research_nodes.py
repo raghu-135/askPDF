@@ -301,7 +301,6 @@ def _task_web_search_mode(state: Mapping[str, Any]) -> str:
 
     return derive_web_search_mode(
         web_search_mode=state.get("web_search_mode"),
-        hitl_web_approval=state.get("hitl_web_approval"),
         use_web_search=state.get("use_web_search"),
     )
 

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
 from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -17,13 +20,83 @@ from langgraph_runtime.workflows.node_catalog import NODE_CATALOG
 from langgraph_runtime.workflows.clarification_terminal import clarification_terminal_state_update
 from langgraph_runtime.workflows.router_rag_state_contract import (
     UndeclaredRouterRagStateWriteError,
+    enforce_node_return,
     enforce_router_rag_state_update,
 )
+from langgraph_runtime.router_runtime import build_router_rag_graph_input
+from langgraph_runtime.workflows.evidence import final_context_from_state
 from langgraph_runtime.workflows.state import RouterRagState, merge_task_subagent_history
 from langgraph_runtime.workflows.deep_research_nodes import project_task_subagent_history_entry
 from runtime_protocol.subagent_projection_reference import DB_PROJECTION_REFERENCE_PACKET
 
 _STATE_ANNOTATIONS = set(RouterRagState.__annotations__)
+_BUILTIN_SPEC_DIR = Path(__file__).resolve().parents[2] / "rag_service/app/workflow_catalog/builtins"
+
+
+def _router_rag_spec() -> dict:
+    payload = json.loads((_BUILTIN_SPEC_DIR / "router_rag_agent.json").read_text(encoding="utf-8"))
+    return payload["spec_json"]
+
+
+def _production_chat_request(**overrides: object) -> SimpleNamespace:
+    base = {
+        "question": "What does the evidence say?",
+        "llm_model": "test-model",
+        "options": {},
+        "bypass_clarification": False,
+        "use_reranker": True,
+    }
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def test_production_graph_input_is_declared_router_rag_state():
+    spec = _router_rag_spec()
+    state, _launch = build_router_rag_graph_input(
+        "thread-contract",
+        _production_chat_request(),
+        "test-embedding",
+        resolved_spec=spec,
+        agent_run_context={"agent_run_id": "run-contract", "agent_workflow_id": "router_rag_agent"},
+    )
+    enforce_node_return(state, node_id="graph_input", node_type="initial")
+    assert state["context_policy"].get("final_prompt_assembly") == "evidence_packets"
+    assert "hitl_web_approval" not in state
+
+
+@pytest.mark.asyncio
+async def test_compiled_graph_preserves_context_policy_for_evidence_packet_context():
+    spec = _router_rag_spec()
+    initial, _launch = build_router_rag_graph_input(
+        "thread-evidence-policy",
+        _production_chat_request(question="Packet context test"),
+        "test-embedding",
+        resolved_spec=spec,
+        agent_run_context={"agent_run_id": "run-evidence", "agent_workflow_id": "router_rag_agent"},
+    )
+    packet_body = "Unique evidence packet body for contract test XYZ-991"
+
+    async def attach_packet(_state):
+        return {
+            "evidence_packets": [
+                {
+                    "id": "pkt-contract",
+                    "kind": "document",
+                    "content": packet_body,
+                    "producer_node_id": "retrieval_worker",
+                }
+            ],
+        }
+
+    graph = StateGraph(RouterRagState)
+    graph.add_node("attach_packet", attach_packet)
+    graph.add_edge(START, "attach_packet")
+    graph.add_edge("attach_packet", END)
+    result = await graph.compile().ainvoke(initial)
+    assert result["context_policy"].get("final_prompt_assembly") == "evidence_packets"
+    context, source = final_context_from_state(result)
+    assert source == "evidence_packets"
+    assert packet_body in context
 
 
 def test_clarification_terminal_update_uses_declared_state_only():

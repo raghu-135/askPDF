@@ -245,6 +245,7 @@ class RouterRagState(TypedDict, total=False):
     transient_history_text: str
     pre_fetch_bundle: Dict[str, Any]
     prefetch_policy: Dict[str, Any]
+    context_policy: Dict[str, Any]
     route: RouterRoute | str
     route_reason: str
     clarification_options: Optional[List[str]]
