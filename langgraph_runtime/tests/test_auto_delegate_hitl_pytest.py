@@ -66,6 +66,7 @@ async def test_workflow_delegate_increments_invocation_count_on_child_clarificat
         "thread_id": "thread-1",
         "question": "Which scope?",
         "pre_fetch_bundle": {},
+        "browser_access_mode": "off",
         "delegate_invocation_count": 0,
         "auto_policy": {"max_delegates_per_turn": 2},
         "node_events": [],
