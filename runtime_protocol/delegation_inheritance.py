@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 DELEGATE_INHERITED_TOOL_SETTINGS_KEYS = (
     "web_search_mode",
+    "hitl_web_approval",
     "use_web_search",
     "browser_access_mode",
     "use_browser_access",
