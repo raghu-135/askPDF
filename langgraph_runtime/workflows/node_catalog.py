@@ -657,7 +657,15 @@ _NODE_CATALOG_METADATA: Dict[str, Dict[str, Any]] = {
     },
     NODE_PLANNER: {
         "state_reads": ["question", "pre_fetch_bundle", "use_web_search", "client_timezone", "client_locale", "client_now_iso"],
-        "state_writes": ["route", "route_reason", "execution_plan", "clarification_options", "normalization_notes"],
+        "state_writes": [
+            "route",
+            "route_reason",
+            "execution_plan",
+            "clarification_options",
+            "normalization_notes",
+            "work_item_proposals",
+            "node_events",
+        ],
         "prompt_slots": [NODE_PLANNER],
         "context_policy": {"mode": POLICY_PLAN, "input_budget": BUDGET_BOUNDED_PREFETCH, "output_budget": BUDGET_DECISION},
         "observability": {
@@ -753,8 +761,16 @@ _NODE_CATALOG_METADATA: Dict[str, Dict[str, Any]] = {
     },
     NODE_REPLANNER: {
         "state_reads": ["question", "evidence", "evaluator_report", "replan_count", "replans"],
-        "state_writes": ["execution_plan", "replan_count", "replan_reason", "replan_history"],
-        "prompt_slots": [NODE_REPLANNER],
+        "state_writes": [
+            "execution_plan",
+            "replan_count",
+            "replan_reason",
+            "replan_history",
+            "work_item_proposals",
+            "corrective_wave",
+            "corrective_history",
+            "node_events",
+        ],
         "context_policy": {"mode": POLICY_PLAN, "input_budget": BUDGET_BOUNDED_EVIDENCE, "output_budget": BUDGET_DECISION},
         "observability": {
             "span_kind": SPAN_CONTROL,
@@ -910,7 +926,14 @@ _NODE_CATALOG_METADATA: Dict[str, Dict[str, Any]] = {
     },
     NODE_AUTO_ORCHESTRATOR: {
         "state_reads": ["question", "pre_fetch_bundle", "available_delegate_workflows", "auto_limit_notice"],
-        "state_writes": ["auto_orchestrator_route", "delegate_workflow_id", "delegate_plan_summary", "delegate_requires_approval", "document_scope_declined"],
+        "state_writes": [
+            "auto_orchestrator_route",
+            "delegate_workflow_id",
+            "delegate_plan_summary",
+            "delegate_requires_approval",
+            "document_scope_declined",
+            "hitl_plan_preview",
+        ],
         "prompt_slots": [NODE_AUTO_ORCHESTRATOR],
         "context_policy": {"mode": POLICY_ROUTE, "input_budget": BUDGET_BOUNDED_PREFETCH, "output_budget": BUDGET_DECISION},
         "observability": {
@@ -923,7 +946,23 @@ _NODE_CATALOG_METADATA: Dict[str, Dict[str, Any]] = {
     },
     NODE_WORKFLOW_DELEGATE: {
         "state_reads": ["delegate_workflow_id", "delegate_plan_summary", "question", "pre_fetch_bundle"],
-        "state_writes": ["final_answer", "document_sources", "web_sources", "delegate_child_run_id", "evidence"],
+        "state_writes": [
+            "clarification_options",
+            "final_answer",
+            "document_sources",
+            "web_sources",
+            "used_chat_ids",
+            "child_run_id",
+            "child_workflow_id",
+            "delegate_child_run_id",
+            "delegate_child_workflow_id",
+            "delegated_child_runs",
+            "child_final_answer",
+            "delegate_child_output",
+            "delegate_invocation_count",
+            "agent_task_id",
+            "node_events",
+        ],
         "prompt_slots": [],
         "context_policy": {"mode": POLICY_PLAN, "input_budget": BUDGET_BOUNDED_SUMMARY, "output_budget": BUDGET_BOUNDED_EVIDENCE},
         "observability": {

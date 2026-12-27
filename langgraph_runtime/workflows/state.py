@@ -404,6 +404,7 @@ class RouterRagState(TypedDict, total=False):
     child_final_answer: str
     delegate_child_output: Dict[str, Any]
     delegated_child_runs: List[Dict[str, Any]]
+    delegate_invocation_count: int
     document_scope_declined: bool
     document_visual_inspection: Dict[str, Any]
     debug_trace: Dict[str, Any]

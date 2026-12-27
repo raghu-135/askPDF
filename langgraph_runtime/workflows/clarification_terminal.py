@@ -51,8 +51,6 @@ def clarification_terminal_state_update(
     update: Dict[str, Any] = {
         "clarification_options": normalized,
         "final_answer": "",
-        "answer": "",
-        "status": CLARIFICATION_REQUIRED_STATUS,
     }
     if route_reason:
         update["route_reason"] = route_reason

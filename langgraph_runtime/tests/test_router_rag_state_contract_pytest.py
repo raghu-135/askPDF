@@ -17,11 +17,7 @@ from langgraph_runtime.workflows.node_catalog import NODE_CATALOG
 from langgraph_runtime.workflows.router_rag_state_contract import UndeclaredRouterRagStateWriteError
 from langgraph_runtime.workflows.state import RouterRagState, merge_task_subagent_history
 from langgraph_runtime.workflows.deep_research_nodes import project_task_subagent_history_entry
-from runtime_protocol.subagent_projection_reference import (
-    DB_PROJECTION_REFERENCE_PACKET,
-    assert_subagent_change_matches_reference,
-    normalize_subagent_change,
-)
+from runtime_protocol.subagent_projection_reference import DB_PROJECTION_REFERENCE_PACKET
 
 _STATE_ANNOTATIONS = set(RouterRagState.__annotations__)
 
@@ -245,8 +241,7 @@ async def test_compiled_coordinator_and_adapter_match_db_projection_reference(mo
     result = await graph.compile().ainvoke(_coordinator_invoke_state())
 
     assert len(result.get("task_subagent_history") or []) == 1
-    history_entry = normalize_subagent_change(result["task_subagent_history"][0])
-    assert_subagent_change_matches_reference(history_entry, DB_PROJECTION_REFERENCE_PACKET)
+    assert result["task_subagent_history"][0] == DB_PROJECTION_REFERENCE_PACKET
 
     runtime_result = _result_from_graph({
         "status": "completed",
@@ -256,8 +251,7 @@ async def test_compiled_coordinator_and_adapter_match_db_projection_reference(mo
         "task_todos": [{"id": "todo-1", "status": "completed"}],
     })
     assert runtime_result.orchestration_delta is not None
-    adapter_change = normalize_subagent_change(runtime_result.orchestration_delta.subagent_changes[0])
-    assert_subagent_change_matches_reference(adapter_change, DB_PROJECTION_REFERENCE_PACKET)
+    assert runtime_result.orchestration_delta.subagent_changes[0] == DB_PROJECTION_REFERENCE_PACKET
 
 
 def test_skipped_subagent_packets_project_to_cancelled_history():

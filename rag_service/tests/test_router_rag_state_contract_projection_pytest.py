@@ -6,7 +6,14 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import select
 
-from app.db.models_sqlmodel import AgentRun, AgentTaskEvent, AgentTaskSubagentRun, AgentTaskTodo, AgentWorkflow
+from app.db.models_sqlmodel import (
+    AgentRun,
+    AgentTaskArtifact,
+    AgentTaskEvent,
+    AgentTaskSubagentRun,
+    AgentTaskTodo,
+    AgentWorkflow,
+)
 from app.services import agent_task_repository as repository
 from app.services.agent_task_runtime_projection import apply_runtime_task_delta
 from runtime_protocol.subagent_projection_reference import (
@@ -70,6 +77,20 @@ async def test_task_subagent_history_delta_persists_subagent_run(test_session_ma
                 max_attempts=3,
                 required=True,
             ))
+            session.add(AgentTaskArtifact(
+                id="art-1",
+                task_id=task.id,
+                agent_run_id=run.id,
+                thread_id=task.thread_id,
+                ownership_key=f"task:{task.id}:artifact:art-1",
+                kind="research_note",
+                object_key=f"threads/{task.thread_id}/artifacts/art-1",
+                media_type="application/json",
+                byte_size=12,
+                sha256="d" * 64,
+                validity="valid",
+                summary_json={"title": "Evidence note"},
+            ))
 
     packet = dict(DB_PROJECTION_REFERENCE_PACKET)
     delta = replace(
@@ -96,5 +117,6 @@ async def test_task_subagent_history_delta_persists_subagent_run(test_session_ma
     assert subagent.status == "completed"
     assert subagent.todo_id == "todo-1"
     assert subagent.tool_policy_hash == packet["tool_policy_hash"]
+    assert subagent.output_artifact_ids_json == packet["artifact_ids"]
     assert events
     assert events[0].todo_id == "todo-1"
