@@ -237,6 +237,10 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
     except (TypeError, ValueError):
         delegate_cap = 1
     invocation_count = int(state.get("delegate_invocation_count") or 0)
+
+    def _with_delegate_invocation(update: Dict[str, Any]) -> Dict[str, Any]:
+        return {**update, "delegate_invocation_count": invocation_count + 1}
+
     if invocation_count >= delegate_cap:
         raise AutoLimitExceeded(
             AUTO_LIMIT_MAX_DELEGATES_PER_TURN,
@@ -330,7 +334,7 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
             "llm_result_summary": {"clarification_option_count": len(child_options)},
         }
         log_node_end(state, "workflow_delegate", started, data)
-        return {
+        return _with_delegate_invocation({
             **clarification_terminal_state_update(child_options),
             **merge_auto_handoff_sources(state, child_payload=response),
             "child_run_id": child_run_id,
@@ -340,7 +344,7 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
             "delegated_child_runs": delegated_child_runs,
             "delegate_child_output": response,
             "node_events": append_event(state, "workflow_delegate", data, started=started, config=config),
-        }
+        })
 
     child_final_answer = str(response.get("final_answer") or response.get("message") or child_result.get("answer") or "")
     if is_clarification_terminal_status(child_status) and child_final_answer:
@@ -358,7 +362,7 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
         "output_preview": {"answer": compact_preview(child_final_answer)},
     }
     log_node_end(state, "workflow_delegate", started, data)
-    update: Dict[str, Any] = {
+    update: Dict[str, Any] = _with_delegate_invocation({
         **merge_auto_handoff_sources(state, child_payload=response),
         "child_run_id": child_run_id,
         "child_workflow_id": child_workflow_id,
@@ -367,9 +371,8 @@ async def workflow_delegate_node(state: RouterRagState, config: RunnableConfig) 
         "delegated_child_runs": delegated_child_runs,
         "child_final_answer": child_final_answer,
         "delegate_child_output": response,
-        "delegate_invocation_count": invocation_count + 1,
         "node_events": append_event(state, "workflow_delegate", data, started=started, config=config),
-    }
+    })
     if agent_task_id:
         update["agent_task_id"] = agent_task_id
     return update

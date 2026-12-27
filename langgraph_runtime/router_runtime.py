@@ -109,6 +109,10 @@ def _corrective_metrics_state(result: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _invoke_graph_with_partial_state(app: Any, graph_input: Any, config: Dict[str, Any]) -> Dict[str, Any]:
+    from langgraph_runtime.workflows.router_rag_state_contract import enforce_node_return
+
+    if graph_input is not None:
+        enforce_node_return(graph_input, node_id="graph_input", node_type="initial")
     latest_state = dict(graph_input) if isinstance(graph_input, dict) else {}
     try:
         async for chunk in app.astream(graph_input, config=config, stream_mode="values"):
@@ -341,7 +345,14 @@ def _resume_command(
             "dispatch_id": dispatch_id,
             "deadline_epoch_ms": new_deadline,
         }
-    return Command(resume={str(interrupt["interrupt_id"]): interrupt.get("decision") or {}}, update=update or None)
+    from langgraph_runtime.workflows.router_rag_state_contract import enforce_node_return
+
+    command = Command(
+        resume={str(interrupt["interrupt_id"]): interrupt.get("decision") or {}},
+        update=update or None,
+    )
+    enforce_node_return(command, node_id="_resume_command", node_type="resume")
+    return command
 
 def _without_runtime_keys(result: Dict[str, Any]) -> Dict[str, Any]:
     cleaned = dict(result)
@@ -554,35 +565,20 @@ async def handle_evaluator_replanner_rag_chat(
     )
 
 
-async def _handle_compiled_rag_chat(
+def build_router_rag_graph_input(
     thread_id: str,
     req: Any,
     embedding_model: str,
     *,
-    resolved_spec: Dict[str, Any],
-    agent_run_context: Dict[str, Any],
-    trace_recorder: Any,
-    checkpointer: Any,
-    runtime_label: str,
-    failure_code: str,
-    failure_reason_prefix: str,
-    success_context: str,
-    failure_context: str,
-    execution_event_sink: Any = None,
-    cancellation_checker: Any = None,
-    pause_checker: Any = None,
-    pause_token_reader: Any = None,
-    pause_consumer: Any = None,
-    claimed_pause_token: str | None = None,
-    course_correction_reader: Any = None,
-    course_correction_acknowledger: Any = None,
-    mcp_execution_context_token: str | None = None,
-) -> Dict[str, Any]:
-    """Execute a compiled RAG graph and return runtime-owned output."""
+    resolved_spec: Mapping[str, Any],
+    agent_run_context: Mapping[str, Any],
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Build production LangGraph input and derived launch settings from a chat request."""
 
     agent_run_id = agent_run_context.get("agent_run_id")
     question = req.question
     llm_model = req.llm_model
+
     def _request_bool(name: str, default: bool = False) -> bool:
         value = getattr(req, name, None)
         if value is not None:
@@ -655,35 +651,6 @@ async def _handle_compiled_rag_chat(
     except (TypeError, ValueError):
         replans = 1
     checkpoint_thread_id = str(agent_run_context.get("checkpoint_thread_id") or agent_run_id or thread_id)
-
-    started = time.perf_counter()
-    app = WorkflowCompiler().compile(
-        resolved_spec,
-        checkpointer=checkpointer,
-    )
-    telemetry_sink: Dict[str, Any] = {"node_events": [], "tool_events": []}
-    config = _runtime_config(
-        app_thread_id=thread_id,
-        checkpoint_thread_id=checkpoint_thread_id,
-        embedding_model=embedding_model,
-        context_window=context_window,
-        use_web_search=use_web_search,
-        use_browser_access=use_browser_access,
-        use_reranker=use_reranker,
-        telemetry_sink=telemetry_sink,
-        trace_recorder=trace_recorder,
-        execution_event_sink=execution_event_sink,
-        cancellation_checker=cancellation_checker,
-        pause_checker=pause_checker,
-        pause_token_reader=pause_token_reader,
-        pause_consumer=pause_consumer,
-        claimed_pause_token=claimed_pause_token,
-        course_correction_reader=course_correction_reader,
-        course_correction_acknowledger=course_correction_acknowledger,
-        max_concurrency=parallel_policy["max_concurrency"] if parallel_enabled else None,
-        deep_research_services_factory=_deep_research_services_factory(),
-        mcp_execution_context_token=mcp_execution_context_token,
-    )
     state = {
         "agent_run_id": agent_run_id,
         "workflow_id": resolved_spec.get("workflow_id"),
@@ -755,7 +722,6 @@ async def _handle_compiled_rag_chat(
         # them, which keeps the established chat execution contract unchanged.
         "agent_task_id": getattr(req, "agent_task_id", None),
         "web_search_mode": web_search_mode,
-        "hitl_web_approval": bool(web_search_mode == "ask"),
         "browser_access_mode": browser_mode,
         "task_version": getattr(req, "agent_task_version", None),
         "task_observed_plan_revision": int(getattr(req, "task_plan_revision", 0) or 0),
@@ -803,6 +769,89 @@ async def _handle_compiled_rag_chat(
         state["document_sources"] = list(seeded_bundle.get("document_sources") or [])
         state["web_sources"] = list(seeded_bundle.get("web_sources") or [])
         state["used_chat_ids"] = list(seeded_bundle.get("used_chat_ids") or [])
+    launch = {
+        "checkpoint_thread_id": checkpoint_thread_id,
+        "use_web_search": use_web_search,
+        "use_browser_access": use_browser_access,
+        "use_reranker": use_reranker,
+        "context_window": context_window,
+        "parallel_policy": parallel_policy,
+        "parallel_enabled": parallel_enabled,
+    }
+    return state, launch
+
+
+async def _handle_compiled_rag_chat(
+    thread_id: str,
+    req: Any,
+    embedding_model: str,
+    *,
+    resolved_spec: Dict[str, Any],
+    agent_run_context: Dict[str, Any],
+    trace_recorder: Any,
+    checkpointer: Any,
+    runtime_label: str,
+    failure_code: str,
+    failure_reason_prefix: str,
+    success_context: str,
+    failure_context: str,
+    execution_event_sink: Any = None,
+    cancellation_checker: Any = None,
+    pause_checker: Any = None,
+    pause_token_reader: Any = None,
+    pause_consumer: Any = None,
+    claimed_pause_token: str | None = None,
+    course_correction_reader: Any = None,
+    course_correction_acknowledger: Any = None,
+    mcp_execution_context_token: str | None = None,
+) -> Dict[str, Any]:
+    """Execute a compiled RAG graph and return runtime-owned output."""
+
+    agent_run_id = agent_run_context.get("agent_run_id")
+    question = req.question
+    state, launch = build_router_rag_graph_input(
+        thread_id,
+        req,
+        embedding_model,
+        resolved_spec=resolved_spec,
+        agent_run_context=agent_run_context,
+    )
+    checkpoint_thread_id = launch["checkpoint_thread_id"]
+    use_web_search = launch["use_web_search"]
+    use_browser_access = launch["use_browser_access"]
+    use_reranker = launch["use_reranker"]
+    context_window = launch["context_window"]
+    parallel_policy = launch["parallel_policy"]
+    parallel_enabled = launch["parallel_enabled"]
+
+    started = time.perf_counter()
+    app = WorkflowCompiler().compile(
+        resolved_spec,
+        checkpointer=checkpointer,
+    )
+    telemetry_sink: Dict[str, Any] = {"node_events": [], "tool_events": []}
+    config = _runtime_config(
+        app_thread_id=thread_id,
+        checkpoint_thread_id=checkpoint_thread_id,
+        embedding_model=embedding_model,
+        context_window=context_window,
+        use_web_search=use_web_search,
+        use_browser_access=use_browser_access,
+        use_reranker=use_reranker,
+        telemetry_sink=telemetry_sink,
+        trace_recorder=trace_recorder,
+        execution_event_sink=execution_event_sink,
+        cancellation_checker=cancellation_checker,
+        pause_checker=pause_checker,
+        pause_token_reader=pause_token_reader,
+        pause_consumer=pause_consumer,
+        claimed_pause_token=claimed_pause_token,
+        course_correction_reader=course_correction_reader,
+        course_correction_acknowledger=course_correction_acknowledger,
+        max_concurrency=parallel_policy["max_concurrency"] if parallel_enabled else None,
+        deep_research_services_factory=_deep_research_services_factory(),
+        mcp_execution_context_token=mcp_execution_context_token,
+    )
     _install_budget_meter(config, state)
 
     try:
