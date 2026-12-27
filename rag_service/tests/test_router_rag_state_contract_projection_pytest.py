@@ -83,7 +83,7 @@ async def test_task_subagent_history_delta_persists_subagent_run(test_session_ma
                 agent_run_id=run.id,
                 thread_id=task.thread_id,
                 ownership_key=f"task:{task.id}:artifact:art-1",
-                kind="research_note",
+                kind="tool_output",
                 object_key=f"threads/{task.thread_id}/artifacts/art-1",
                 media_type="application/json",
                 byte_size=12,

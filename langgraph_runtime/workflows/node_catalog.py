@@ -771,6 +771,7 @@ _NODE_CATALOG_METADATA: Dict[str, Dict[str, Any]] = {
             "corrective_history",
             "node_events",
         ],
+        "prompt_slots": [NODE_REPLANNER],
         "context_policy": {"mode": POLICY_PLAN, "input_budget": BUDGET_BOUNDED_EVIDENCE, "output_budget": BUDGET_DECISION},
         "observability": {
             "span_kind": SPAN_CONTROL,
