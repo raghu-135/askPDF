@@ -64,7 +64,14 @@ def test_product_manifest_reload_preserves_source_refs_for_grounding():
 @pytest.mark.asyncio
 async def test_project_chat_result_existing_turn_empty_answer_becomes_failed():
     projection = AgentRuntimeProjection()
-    existing = SimpleNamespace(id="turn-existing", payload={"answer": "old"})
+    existing = SimpleNamespace(
+        id="turn-existing",
+        payload={"answer": "old"},
+        agent_run_turn_kind="assistant_final",
+        agent_run_sequence=0,
+        completed_at=None,
+        created_at=None,
+    )
     with (
         patch("app.services.agent_runtime_projection.create_chat_turn", new=AsyncMock()),
         patch(

@@ -31,7 +31,11 @@ def citation_aliases_for_source(source: Mapping[str, Any]) -> set[str]:
         aliases.add(primary.lower())
     for key in ("source_id", "canonical_source_id", "id"):
         raw = str(source.get(key) or "").strip().lower()
-        if raw and SOURCE_IDENTIFIER_PATTERN.fullmatch(raw):
+        if not raw:
+            continue
+        if raw.startswith(("doc:", "web:", "src_", "memory:", "conversation:")):
+            aliases.add(raw)
+        elif SOURCE_IDENTIFIER_PATTERN.fullmatch(raw):
             aliases.add(raw)
     file_hash = str(source.get("file_hash") or source.get("document_id") or "").strip().lower()
     chunk_id = source.get("chunk_id")
