@@ -1730,6 +1730,28 @@ Select only a permitted tool and finish as soon as enough evidence is available.
             try:
                 decision = _parse_subagent_action(safe_json_object(selection_text), permitted)
             except Exception as exc:
+                raw = safe_json_object(selection_text)
+                tool_name = str(raw.get("tool") or raw.get("action") or "")
+                if tool_name == "read_context" or tool_name in permitted:
+                    arguments = dict(raw.get("arguments") or {})
+                    merged_args = {**arguments, **{k: raw[k] for k in ("token_budget", "document_id") if k in raw}}
+                    budget = merged_args.get("token_budget")
+                    if budget is not None:
+                        try:
+                            budget_int = int(budget)
+                        except (TypeError, ValueError):
+                            budget_int = None
+                        if budget_int is None or not READ_CONTEXT_TOKEN_BUDGET_MIN <= budget_int <= READ_CONTEXT_TOKEN_BUDGET_MAX:
+                            outputs.append({
+                                "ok": False,
+                                "content": (
+                                    f"read_context token_budget must be between {READ_CONTEXT_TOKEN_BUDGET_MIN} "
+                                    f"and {READ_CONTEXT_TOKEN_BUDGET_MAX}"
+                                ),
+                                "error": {"code": "invalid_tool_arguments", "message": str(exc)[:500], "evidence_gap": False},
+                                "trace": {"tool_name": tool_name if tool_name in permitted else "read_context"},
+                            })
+                            continue
                 raise AgentRuntimeError(
                     "subagent_action_invalid",
                     "The subagent did not return a valid action decision.",

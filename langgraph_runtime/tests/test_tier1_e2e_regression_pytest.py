@@ -21,8 +21,11 @@ def test_should_persist_tool_output_small_pdf_payload():
 
 
 def test_token_budget_out_of_range_returns_observation_not_exception():
-    decision = DeepResearchSubagentActionDecision.model_validate(
-        {"action": "tool", "tool": "read_context", "token_budget": 20000, "document_id": "doc-1"},
+    decision = DeepResearchSubagentActionDecision.model_construct(
+        action="tool",
+        tool="read_context",
+        token_budget=20000,
+        document_id="doc-1",
     )
     tool_input, obs = _subagent_tool_input_or_observation(decision, "read_context", "q")
     assert tool_input is None
