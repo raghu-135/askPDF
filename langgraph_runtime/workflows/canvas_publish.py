@@ -95,9 +95,6 @@ class CanvasDraftNormalizeError(ValueError):
         self.message = message
 
 
-CanvasSpecNormalizeError = CanvasDraftNormalizeError  # tests import legacy name
-
-
 def _json_ready_claim(claim: Any) -> dict[str, Any]:
     if hasattr(claim, "model_dump"):
         return claim.model_dump(mode="json", exclude_none=True)
@@ -147,12 +144,6 @@ def prepare_research_canvas_create_input(
             raise CanvasDraftNormalizeError("rewrite requires canvas_id")
         payload["canvas_id"] = canvas_id
     return payload
-
-
-def prepare_publish_canvas_tool_input(args: Mapping[str, Any]) -> dict[str, Any]:
-    """Backward-compatible name for tests; synthesis passes thread state separately."""
-
-    return prepare_research_canvas_create_input(args)
 
 
 def strip_prose_publish_canvas(text: str) -> str:
@@ -262,12 +253,14 @@ async def synthesize_with_canvas_publish(
     started: float,
     failure_data: Dict[str, Any] | None = None,
     consume_usage: Callable[..., Awaitable[Any] | Any] | None = None,
+    bind_publish_tools: bool | None = None,
 ) -> Dict[str, Any]:
     """Invoke the answer LLM, optionally binding publish_canvas for one persist."""
 
     conversation = list(messages)
     retry_attempts, retry_observer = llm_retry_observer()
-    emit_enabled = canvas_publish_synthesis_enabled(state) and hasattr(llm, "bind_tools")
+    tools_requested = canvas_publish_synthesis_enabled(state) if bind_publish_tools is None else bind_publish_tools
+    emit_enabled = tools_requested and hasattr(llm, "bind_tools")
     published = False
     failed_attempts = 0
     publish_calls = 0
@@ -415,6 +408,7 @@ async def synthesize_with_canvas_publish(
         from runtime_protocol.research_gaps import finalize_canvas_answer_prose
 
         answer = finalize_canvas_answer_prose(answer, canvas_published=True)
+    metadata = llm_result_metadata(last_response, model_name=state.get("llm_model"), retry_attempts=retry_attempts)
     return {
         "answer": answer,
         "response": last_response,
@@ -426,6 +420,9 @@ async def synthesize_with_canvas_publish(
         "model_calls": model_calls,
         "model_tokens": model_tokens,
         "publish_tool_calls": publish_calls,
+        "response_chars": len(str(answer or "")),
+        "content_empty": not str(answer or "").strip(),
+        "finish_reason": metadata.get("finish_reason"),
     }
 
 

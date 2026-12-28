@@ -8,6 +8,7 @@ from runtime_protocol.canvas_citation_catalog import (
     cite_id_for_retrieval_source,
     citation_catalog_from_citation_menu,
 )
+from runtime_protocol.evidence_manifest import manifest_entries_for_grounding
 from runtime_protocol.canvas_revision_context import format_quoted_canvas_revisions_for_prompt
 
 from langgraph_runtime.workflows.canvas_document_visuals import document_visual_section_from_state
@@ -53,6 +54,28 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
             return
         seen.add(source_id)
         menu.append(entry)
+
+    for entry in manifest_entries_for_grounding(state.get("task_evidence_manifest") or []):
+        if not isinstance(entry, Mapping):
+            continue
+        source_id = str(entry.get("source_id") or entry.get("id") or "").strip()
+        if not source_id:
+            continue
+        label = str(
+            entry.get("file_name")
+            or entry.get("title")
+            or entry.get("summary", {}).get("title")
+            if isinstance(entry.get("summary"), Mapping)
+            else "Evidence"
+        )[:160]
+        add({
+            "source_id": source_id,
+            "label": label,
+            "page": entry.get("page_start") or entry.get("page"),
+            "sentence_ids": _locator_sentence_ids(entry),
+        })
+        if len(menu) >= limit:
+            return menu
 
     for packet in state.get("evidence_packets") or []:
         if not isinstance(packet, Mapping):

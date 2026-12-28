@@ -185,17 +185,24 @@ class AgentRuntimeProjection:
                     None,
                 )
         if existing is None:
-            answer = str(
-                projected.get("final_answer")
-                or projected.get("answer")
-                or "I'm sorry, I encountered a technical error while processing your request."
-            )
+            answer = str(projected.get("final_answer") or projected.get("answer") or "").strip()
+            turn_status = ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed"
+            if turn_status == ChatTurnStatus.COMPLETED.value and not answer:
+                turn_status = "failed"
+                projected["agent_error"] = {
+                    "code": "answer_empty",
+                    "safe_message": "The assistant did not produce an answer for this turn.",
+                    "message": "The assistant did not produce an answer for this turn.",
+                }
+                answer = str((projected.get("agent_error") or {}).get("safe_message") or "The assistant did not produce an answer for this turn.")
+            elif not answer:
+                answer = "I'm sorry, I encountered a technical error while processing your request."
             turn = await create_chat_turn(
                 thread_id=thread_id,
                 question=question,
                 answer=answer,
                 rewritten_question=None,
-                status=ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed",
+                status=turn_status,
                 reasoning=projected.get("reasoning") or "",
                 reasoning_available=bool(projected.get("reasoning_available")),
                 reasoning_format=projected.get("reasoning_format") or ReasoningFormat.NONE.value,

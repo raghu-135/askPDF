@@ -436,47 +436,12 @@ def resolve_run_evidence_manifest(
             seen.add(entry_id)
             manifest.append(entry)
 
-    final_report = None
-    if artifacts:
-        final_report = next(
-            (
-                artifact
-                for artifact in artifacts
-                if str(getattr(artifact, "agent_run_id", "")) == run_id
-                and str(getattr(artifact, "kind", "")) == "final_report"
-                and str(getattr(artifact, "validity", "")) == "valid"
-            ),
-            None,
-        )
-    if final_report is not None:
-        provenance = dict(getattr(final_report, "provenance_json", None) or {})
-        for entry in _manifest_entries(provenance.get("evidence_manifest")):
-            entry_id = str(entry.get("id") or entry.get("artifact_id") or "")
-            dedupe_key = entry_id or str(hashlib.sha256(repr(sorted(entry.items())).encode()).hexdigest())
-            if dedupe_key in seen:
-                continue
-            seen.add(dedupe_key)
-            manifest.append(entry)
-
-    if not manifest:
-        for entry in (
-            *_manifest_from_retrieval_sources(runtime_result),
-            *_manifest_from_tool_events(runtime_result.get("tool_events"), run_events=run_events),
-        ):
-            entry_id = str(entry.get("id") or entry.get("artifact_id") or entry.get("source_id") or "")
-            dedupe_key = entry_id or str(hashlib.sha256(repr(sorted(entry.items())).encode()).hexdigest())
-            if dedupe_key in seen:
-                continue
-            seen.add(dedupe_key)
-            manifest.append(entry)
-
     gaps = list(dict.fromkeys(
         _gap_lines(metadata.get("evidence_gaps"))
         + _gap_lines(metadata.get("task_evidence_gaps"))
         + _gap_lines(runtime_result.get("task_evidence_gaps"))
         + _gap_lines(runtime_result.get("task_incomplete_reasons"))
         + _gap_lines(task_result.get("gaps"))
-        + _gap_lines((dict(getattr(final_report, "provenance_json", None) or {})).get("evidence_gaps"))
     ))
     return manifest, gaps
 

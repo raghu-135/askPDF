@@ -15,9 +15,9 @@ _CANVAS_SYNTHESIS_STATE = {
 from langgraph_runtime.workflows.canvas_publish import (
     resolve_supersedes_id_from_state,
     apply_canvas_publish_identity,
-    CanvasSpecNormalizeError,
+    CanvasDraftNormalizeError,
     canvas_idempotency_key,
-    prepare_publish_canvas_tool_input,
+    prepare_research_canvas_create_input,
     sanitize_supersedes_id_for_publish,
     strip_false_canvas_absence_prose,
     strip_prose_publish_canvas,
@@ -48,12 +48,12 @@ def test_canvas_idempotency_key_distinguishes_create_and_revision():
 
 
 def test_prepare_research_canvas_input_requires_source():
-    with pytest.raises(CanvasSpecNormalizeError):
-        prepare_publish_canvas_tool_input({"title": "X"})
+    with pytest.raises(CanvasDraftNormalizeError):
+        prepare_research_canvas_create_input({"title": "X"})
 
 
 def test_prepare_research_canvas_input_accepts_create():
-    payload = prepare_publish_canvas_tool_input({
+    payload = prepare_research_canvas_create_input({
         "operation": "create",
         "title": "Events",
         "source": "# Events\n\nTimeline content with enough length for validation. <Cite id=\"src_a\"/>",

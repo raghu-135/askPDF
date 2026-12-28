@@ -181,12 +181,17 @@ def test_web_evidence_plan_gaps_respects_guidance_waiver():
 
 
 def test_canvas_draft_grounded_in_manifest_requires_manifest_source_id():
-    manifest = [{"source_id": "doc:" + "a" * 32 + ":c-page-1"}]
+    source_id = "doc:" + "a" * 32 + ":c-page-1"
+    manifest = [{"source_id": source_id}]
     grounded = {
-        "claims": [{"text": "Fact", "source_ids": ["doc:" + "a" * 32 + ":c-page-1"]}],
+        "operation": "create",
+        "title": "Fact",
+        "source": f'Supported <Cite id="{source_id}"/>',
     }
     ungrounded = {
-        "claims": [{"text": "Invented", "source_ids": ["doc:" + "b" * 32 + ":c-0"]}],
+        "operation": "create",
+        "title": "Invented",
+        "source": '<Cite id="src_invented"/>',
     }
     assert canvas_draft_grounded_in_manifest(grounded, manifest) is True
     assert canvas_draft_grounded_in_manifest(ungrounded, manifest) is False

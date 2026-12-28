@@ -667,10 +667,14 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 "validity": value.get("validity", provenance.get("validity", "valid")),
                 "provenance": provenance,
             })
+        tool_rows = [value for value in evidence_manifest if value.get("kind") == "tool_output"]
+        from runtime_protocol.evidence_manifest import flatten_task_evidence_manifest
+
+        citeable_manifest = flatten_task_evidence_manifest(tool_rows)
         return {
             "runtime_artifacts": artifacts,
             "task_artifact_manifest": evidence_manifest,
-            "task_evidence_manifest": [value for value in evidence_manifest if value.get("kind") == "tool_output"],
+            "task_evidence_manifest": citeable_manifest,
             "task_evidence_gaps": [f"{value}:missing" for value in sorted(completed_ids) if value not in by_id],
             "task_context_summary": {
                 "source_hash": _stable_hash([(value.get("id"), value.get("sha256")) for value in evidence_manifest]),

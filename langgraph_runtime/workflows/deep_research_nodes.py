@@ -713,7 +713,7 @@ def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, 
             hints.append({
                 "tool": tool_name,
                 "required_arguments": ["source_id OR (document_id and pages)"],
-                "optional_arguments": ["expansion", "token_budget", "cursor"],
+                "optional_arguments": ["expansion", "token_budget (1..8000)", "cursor"],
             })
         elif tool_name == "search_knowledge":
             hints.append({
@@ -734,6 +734,12 @@ def _objective_requests_live_web(objective: str) -> bool:
     return bool(_OBJECTIVE_WEB_EVIDENCE_PATTERN.search(str(objective or "")))
 
 
+from runtime_protocol.evidence_manifest import (
+    MAX_PERSISTED_TOOL_OUTPUT_BYTES,
+    READ_CONTEXT_TOKEN_BUDGET_MAX,
+    READ_CONTEXT_TOKEN_BUDGET_MIN,
+    truncate_subagent_summary,
+)
 from runtime_protocol.read_context_pages import extract_page_ranges, page_coverage_gap_lines
 
 READ_CONTEXT_TOOL_NAME = "read_context"
@@ -804,11 +810,70 @@ def _build_subagent_tool_input(
             start = payload.pop("page_start")
             end = payload.pop("page_end", start)
             payload["pages"] = f"{start}-{end}"
-        if payload.get("char_budget") and "token_budget" not in payload:
-            payload["token_budget"] = payload.pop("char_budget")
+        payload.pop("char_budget", None)
     if tool_name not in {"inspect_document", "read_context"} and "query" not in payload:
         payload["query"] = str(payload.get("query") or default_query)
     return coerce_tool_arguments(tool_name, payload)
+
+
+def _subagent_tool_input_or_observation(
+    decision: DeepResearchSubagentActionDecision,
+    tool_name: str,
+    default_query: str,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    try:
+        if tool_name == READ_CONTEXT_TOOL_NAME:
+            args_preview = dict(decision.tool_arguments())
+            budget = args_preview.get("token_budget")
+            if budget is not None:
+                try:
+                    budget_int = int(budget)
+                except (TypeError, ValueError) as exc:
+                    return None, {
+                        "ok": False,
+                        "content": f"Invalid read_context token_budget: {budget}",
+                        "error": {"code": "invalid_tool_arguments", "message": str(exc), "evidence_gap": False},
+                        "trace": {"tool_name": tool_name},
+                    }
+                if not READ_CONTEXT_TOKEN_BUDGET_MIN <= budget_int <= READ_CONTEXT_TOKEN_BUDGET_MAX:
+                    return None, {
+                        "ok": False,
+                        "content": (
+                            f"read_context token_budget must be between {READ_CONTEXT_TOKEN_BUDGET_MIN} "
+                            f"and {READ_CONTEXT_TOKEN_BUDGET_MAX}; got {budget_int}"
+                        ),
+                        "error": {"code": "invalid_tool_arguments", "message": "token_budget out of range", "evidence_gap": False},
+                        "trace": {"tool_name": tool_name},
+                    }
+        return _build_subagent_tool_input(decision, tool_name, default_query), None
+    except Exception as exc:
+        return None, {
+            "ok": False,
+            "content": f"Tool arguments were invalid: {exc}",
+            "error": {"code": "invalid_tool_arguments", "message": str(exc)[:500], "evidence_gap": False},
+            "trace": {"tool_name": tool_name},
+        }
+
+
+def _should_persist_tool_output(value: Mapping[str, Any]) -> bool:
+    if value.get("ok") is False:
+        return False
+    content = str(value.get("content") or "").strip()
+    sources = value.get("sources") if isinstance(value.get("sources"), list) else []
+    return bool(content or sources)
+
+
+def _browser_thread_capture_succeeded(outputs: Iterable[Mapping[str, Any]]) -> bool:
+    for value in outputs:
+        trace = value.get("trace") if isinstance(value.get("trace"), Mapping) else {}
+        if str(trace.get("tool_name") or "") != "browser_save_to_thread":
+            continue
+        if value.get("ok") is False:
+            continue
+        sources = value.get("sources") if isinstance(value.get("sources"), list) else []
+        if sources:
+            return True
+    return False
 
 
 def _required_work_signature(todos: Iterable[Mapping[str, Any]]) -> str:
@@ -1479,7 +1544,7 @@ def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
         "allowed_tool_ids", "tool_instructions", "hitl_policy", "task_limits",
         "task_plan", "task_plan_revision", "task_orchestration", "pre_fetch_bundle",
         "task_artifact_manifest", "task_memory_snapshot",
-        "runtime_artifact_manifest", "runtime_artifact_contents",
+        "runtime_artifact_manifest", "runtime_artifact_contents", "runtime_artifacts",
         "browser_access_mode", "task_run_thread_documents",
     )
     shared = {key: state.get(key) for key in shared_keys}
@@ -1685,14 +1750,11 @@ Select only a permitted tool and finish as soon as enough evidence is available.
                 "The subagent selected a tool outside its definition-derived permissions.",
                 retryable=True,
             )
-        try:
-            tool_input = _build_subagent_tool_input(decision, tool_name, query)
-        except Exception as exc:
-            raise AgentRuntimeError(
-                "subagent_action_invalid",
-                f"The subagent tool arguments were invalid: {exc}",
-                retryable=True,
-            ) from exc
+        tool_input, invalid_observation = _subagent_tool_input_or_observation(decision, tool_name, query)
+        if invalid_observation is not None:
+            outputs.append(invalid_observation)
+            used_tools.append(tool_name)
+            continue
         started = time.perf_counter()
         await services.consume_budget(str(state.get("agent_task_id") or ""), tool_calls=1)
         tool_runtime = tool_config_for_node(state, config, caller_node=DEEP_NODE_SUBAGENT, tool_name=tool_name, started=started)
@@ -1792,6 +1854,7 @@ async def deep_research_subagent(state: Dict[str, Any], config: RunnableConfig) 
     if sink is not None:
         await sink.emit("worker.started", worker_payload)
     captured_docs: list[dict[str, str]] = []
+    result_artifact_ids: list[str] = []
     try:
         await _emit_subagent_progress(
             config,
@@ -1819,16 +1882,18 @@ async def deep_research_subagent(state: Dict[str, Any], config: RunnableConfig) 
             status="model_synthesis",
             details={"tool_count": len(outputs)},
         )
-        offloaded_tool_artifact_ids: list[str] = []
         for value in outputs:
-            raw_content = str(value.get("content") or "")
-            if len(raw_content.encode("utf-8")) <= 32_768:
+            if not _should_persist_tool_output(value):
                 continue
+            raw_content = str(value.get("content") or "")
+            encoded = raw_content.encode("utf-8")
+            if len(encoded) > MAX_PERSISTED_TOOL_OUTPUT_BYTES:
+                raw_content = encoded[:MAX_PERSISTED_TOOL_OUTPUT_BYTES].decode("utf-8", errors="ignore")
             tool_artifact = await services.persist_artifact(
                 task_id=str(item.get("task_id") or ""), agent_run_id=str(item.get("agent_run_id") or state.get("agent_run_id") or ""), kind="tool_output", content=raw_content, media_type="text/plain", todo_id=str(todo.get("id") or ""), subagent_run_id=subagent.id,
                 provenance={"tool_name": value.get("trace", {}).get("tool_name"), "profile_id": profile_id, "plan_revision": item.get("plan_revision")}, source_refs={"sources": value.get("sources", [])},
             )
-            offloaded_tool_artifact_ids.append(str(tool_artifact["artifact_id"]))
+            result_artifact_ids.append(str(tool_artifact["artifact_id"]))
         inherited_text = "\n\n".join(
             f"[inherited:{value.get('kind')}:{value.get('packet_id')}]\n{value.get('content', '')}"
             for value in inherited
@@ -1895,13 +1960,32 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
             )
         result_warnings.extend(dict(value) for value in neutral_result.warnings)
         structured_value = neutral_result.structured_output or {}
-        result_summary = neutral_result.text or (
-            json.dumps(structured_value, ensure_ascii=False, sort_keys=True)[:12_000]
-            if structured_value else ""
+        result_summary = truncate_subagent_summary(
+            neutral_result.text or (
+                json.dumps(structured_value, ensure_ascii=False, sort_keys=True)
+                if structured_value else ""
+            )
         )
         result = _subagent_result_from_neutral(
             neutral_result, summary=result_summary, structured_value=structured_value
         )
+        if profile_id == BROWSER_RESEARCHER_PROFILE_ID and not _browser_thread_capture_succeeded(outputs):
+            explicit_browser_gap = any(
+                tool_result_evidence(value).explicit_gap
+                for value in outputs
+                if str((value.get("trace") if isinstance(value.get("trace"), dict) else {}).get("tool_name") or "").startswith("browser_")
+            )
+            if not explicit_browser_gap:
+                result = DeepResearchSubagentResult(
+                    status="failed",
+                    summary=result.summary,
+                    claims=result.claims,
+                    source_refs=result.source_refs,
+                    uncovered_gaps=[*result.uncovered_gaps, "browser_thread_capture_missing"],
+                    retryable=True,
+                    usage=result.usage,
+                    error={"code": "browser_capture_required", "message": "Browser capture did not succeed.", "retryable": True},
+                )
         page_gaps: list[str] = []
         for value in outputs:
             artifacts = value.get("artifacts") if isinstance(value.get("artifacts"), Mapping) else {}
@@ -1920,7 +2004,6 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
             } for value in inherited],
             "tools": [{"name": value.get("trace", {}).get("tool_name"), "sources": value.get("sources", []), "artifacts": value.get("artifacts", {})} for value in outputs],
         }
-        result_artifact_ids: list[str] = list(offloaded_tool_artifact_ids)
         usage = dict(result.usage)
         usage.setdefault("model_calls", 1)
         usage.setdefault("tool_calls", len(outputs))
@@ -1928,7 +2011,7 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
         usage.setdefault("total_tokens", int(token_counts.get("total") or 0))
         packet = {
             "task_id": item.get("task_id"), "todo_id": todo.get("id"), "subagent_run_id": subagent.id,
-            "status": result.status, "summary": result.summary, "artifact_ids": [*offloaded_tool_artifact_ids, *result_artifact_ids],
+            "status": result.status, "summary": result.summary, "artifact_ids": list(dict.fromkeys(result_artifact_ids)),
             "claims": result.claims, "source_refs": result.source_refs, "gaps": result.uncovered_gaps,
             "usage": usage, "retryable": result.retryable, "error": result.error,
             "warnings": result_warnings,
@@ -1937,17 +2020,17 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
     except GraphBubbleUp:
         raise
     except asyncio.TimeoutError:
-        packet = {"task_id": item.get("task_id"), "todo_id": todo.get("id"), "subagent_run_id": subagent.id, "status": "timed_out", "summary": "", "artifact_ids": [], "usage": {}, "retryable": True, "error": {"code": "subagent_timeout", "retryable": True}}
+        packet = {"task_id": item.get("task_id"), "todo_id": todo.get("id"), "subagent_run_id": subagent.id, "status": "timed_out", "summary": "", "artifact_ids": list(dict.fromkeys(result_artifact_ids)), "usage": {}, "retryable": True, "error": {"code": "subagent_timeout", "retryable": True}}
     except (asyncio.CancelledError, ChatRunCancellationRequested):
         raise
     except AgentRuntimeError as exc:
         packet = {
             "task_id": item.get("task_id"), "todo_id": todo.get("id"), "subagent_run_id": subagent.id,
-            "status": "failed", "summary": "", "artifact_ids": [], "usage": {},
+            "status": "failed", "summary": "", "artifact_ids": list(dict.fromkeys(result_artifact_ids)), "usage": {},
             "retryable": exc.retryable, "error": exc.to_dict(),
         }
     except Exception as exc:
-        packet = {"task_id": item.get("task_id"), "todo_id": todo.get("id"), "subagent_run_id": subagent.id, "status": "failed", "summary": "", "artifact_ids": [], "usage": {}, "retryable": parallel_retryable_error(exc), "error": {"code": "subagent_failed", "type": type(exc).__name__, "message": str(exc)[:700]}}
+        packet = {"task_id": item.get("task_id"), "todo_id": todo.get("id"), "subagent_run_id": subagent.id, "status": "failed", "summary": "", "artifact_ids": list(dict.fromkeys(result_artifact_ids)), "usage": {}, "retryable": parallel_retryable_error(exc), "error": {"code": "subagent_failed", "type": type(exc).__name__, "message": str(exc)[:700]}}
     packet["attempt"] = int(todo.get("attempt") or 1)
     packet["dispatch_id"] = item.get("dispatch_id")
     packet["execution_key"] = item.get("execution_key")

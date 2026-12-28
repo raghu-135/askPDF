@@ -758,10 +758,18 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
             "provenance": dict(artifact.provenance_json or {}),
         }
         artifact_manifest.append(manifest)
-        if artifact.kind in {"intermediate_report", "context_summary", "tool_output"} and artifact.byte_size <= 20_000:
+        if artifact.kind in {"intermediate_report", "context_summary", "tool_output"}:
             try:
                 artifact_contents[artifact.id] = (await content_store.read(artifact.object_key)).decode("utf-8", errors="replace")
             except (FileNotFoundError, OSError):
+                if artifact.kind == "tool_output":
+                    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
+                    raise AgentRuntimeError(
+                        "evidence_content_missing",
+                        f"Required tool_output artifact {artifact.id} content is unavailable.",
+                        retryable=False,
+                    )
                 continue
     todos = await tasks.list_todos(task.id)
     latest_plan = await tasks.get_latest_plan(task.id)

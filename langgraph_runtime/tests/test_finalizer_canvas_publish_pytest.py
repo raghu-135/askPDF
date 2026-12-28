@@ -9,7 +9,11 @@ from langgraph_runtime.workflows.answer_nodes import finalizer_node
 async def test_finalizer_surfaces_required_canvas_publish_failure():
     file_hash = "a" * 32
     source_id = f"doc:{file_hash}:c-1"
-    draft = {"layout": "matrix", "title": "Summary", "claims": [{"text": "x", "source_ids": [source_id]}]}
+    draft = {
+        "operation": "create",
+        "title": "Summary",
+        "source": f"Body with citation <Cite id=\"{source_id}\"/>",
+    }
     state = {
         "agent_task_id": "task-1",
         "final_answer": "Research summary in chat.",
@@ -44,9 +48,9 @@ async def test_finalizer_surfaces_required_canvas_publish_failure():
 async def test_finalizer_blocks_ungrounded_canvas_when_publish_required():
     file_hash = "a" * 32
     draft = {
-        "layout": "matrix",
+        "operation": "create",
         "title": "Summary",
-        "claims": [{"text": "Fabricated", "source_ids": [f"doc:{file_hash}:c-invented"]}],
+        "source": '<Cite id="src_invented"/> fabricated claim',
     }
     state = {
         "agent_task_id": "task-1",

@@ -692,6 +692,7 @@ def build_router_rag_graph_input(
         "verified_claims": [],
         "contradiction_report": [],
         "answer_revision_count": 0,
+        "answer_revision_empty": False,
         "parallel_aggregator_id": parallel_aggregator_id,
         "dispatch_aggregator_id": parallel_aggregator_id,
         "worker_result_packets": [],
