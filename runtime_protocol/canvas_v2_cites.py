@@ -6,7 +6,7 @@ import re
 
 CITE_ID_PATTERN = re.compile(r"(?:src_[a-z0-9_]+|doc:[a-z0-9:._-]+|web:[a-z0-9:./_-]+)", re.IGNORECASE)
 
-_CITE_VALUE = r"(?:src_[^"']+|doc:[^"']+|web:[^"']+)"
+_CITE_VALUE = r"""(?:src_[^"']+|doc:[^"']+|web:[^"']+)"""
 
 _CITE_EXTRACTORS = (
     re.compile(rf"""data-cite-id\s*=\s*["']({_CITE_VALUE})["']""", re.IGNORECASE),
