@@ -10,9 +10,15 @@ from app.services.agent_task_presentation import resolve_run_evidence_manifest
 @pytest.mark.asyncio
 async def test_project_chat_result_empty_completed_answer_becomes_failed():
     projection = AgentRuntimeProjection()
-    with patch(
-        "app.services.agent_runtime_projection.create_chat_turn",
-        new=AsyncMock(return_value=SimpleNamespace(id="turn-1")),
+    with (
+        patch(
+            "app.services.agent_runtime_projection.create_chat_turn",
+            new=AsyncMock(return_value=SimpleNamespace(id="turn-1")),
+        ),
+        patch(
+            "app.services.agent_runtime_projection._resolve_chat_memory_embedding_model",
+            new=AsyncMock(return_value=None),
+        ),
     ):
         result = await projection.project_chat_result(
             thread_id="thread-1",

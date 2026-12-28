@@ -763,8 +763,6 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 artifact_contents[artifact.id] = (await content_store.read(artifact.object_key)).decode("utf-8", errors="replace")
             except (FileNotFoundError, OSError):
                 if artifact.kind == "tool_output":
-                    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
-
                     raise AgentRuntimeError(
                         "evidence_content_missing",
                         f"Required tool_output artifact {artifact.id} content is unavailable.",

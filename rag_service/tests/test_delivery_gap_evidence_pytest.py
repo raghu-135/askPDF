@@ -11,7 +11,21 @@ async def test_merge_delivery_evidence_uses_mcp_tool_audit_for_document_manifest
     task = SimpleNamespace(id="task-1", thread_id="thread-1", workflow_id="deep_research_agent", config_json={})
     run = SimpleNamespace(
         id="run-1",
-        run_metadata_json={"projection": {"runtime_result": {"tool_events": []}}},
+        run_metadata_json={
+            "projection": {
+                "runtime_result": {
+                    "task_evidence_manifest": [
+                        {
+                            "id": "call-1",
+                            "kind": "tool_output",
+                            "tool_name": "search_knowledge",
+                            "source_id": "doc:" + "a" * 32 + ":c-1",
+                        },
+                    ],
+                    "tool_events": [],
+                },
+            },
+        },
     )
     run_event = SimpleNamespace(
         kind="tool.completed",
