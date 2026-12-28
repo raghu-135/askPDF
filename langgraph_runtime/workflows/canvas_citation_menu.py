@@ -61,12 +61,12 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
         source_id = str(entry.get("source_id") or entry.get("id") or "").strip()
         if not source_id:
             continue
+        summary = entry.get("summary")
         label = str(
             entry.get("file_name")
             or entry.get("title")
-            or entry.get("summary", {}).get("title")
-            if isinstance(entry.get("summary"), Mapping)
-            else "Evidence"
+            or (summary.get("title") if isinstance(summary, Mapping) else None)
+            or "Evidence"
         )[:160]
         add({
             "source_id": source_id,

@@ -446,62 +446,19 @@ def finalize_canvas_answer_prose(
     return original
 
 
-def _manifest_source_aliases(entry: Mapping[str, Any]) -> set[str]:
-    aliases: set[str] = set()
-    for key in ("source_id", "id", "canonical_source_id"):
-        raw = str(entry.get(key) or "").strip()
-        if raw:
-            aliases.add(raw)
-    file_hash = str(entry.get("file_hash") or entry.get("document_id") or "").strip()
-    chunk_id = str(entry.get("chunk_id") or entry.get("source_id") or "").strip()
-    if file_hash and chunk_id.startswith("src_"):
-        aliases.add(chunk_id)
-        aliases.add(f"doc:{file_hash}:c-{chunk_id.removeprefix('src_')}")
-    return aliases
-
-
 def manifest_source_id_set(manifest: Any) -> set[str]:
-    ids: set[str] = set()
-    if not isinstance(manifest, list):
-        return ids
-    for entry in manifest:
-        if isinstance(entry, Mapping):
-            ids |= _manifest_source_aliases(entry)
-    return ids
+    from runtime_protocol.evidence_manifest import manifest_citation_id_set
 
-
-def _manifest_matches_cite_id(cite_id: str, manifest_ids: set[str]) -> bool:
-    normalized = str(cite_id or "").strip().lower()
-    if not normalized:
-        return False
-    if normalized in manifest_ids:
-        return True
-    if normalized.startswith("doc:"):
-        for manifest_id in manifest_ids:
-            if not manifest_id.startswith("doc:"):
-                continue
-            if normalized == manifest_id:
-                return True
-            if normalized.split(":", 2)[1:2] == manifest_id.split(":", 2)[1:2]:
-                if normalized.endswith(manifest_id.split(":", 2)[-1]):
-                    return True
-    if normalized.startswith("src_"):
-        for manifest_id in manifest_ids:
-            if manifest_id == normalized:
-                return True
-            if manifest_id.startswith("doc:") and manifest_id.endswith(normalized.removeprefix("src_")):
-                return True
-    return False
+    return manifest_citation_id_set(manifest)
 
 
 def canvas_draft_grounded_in_manifest(draft: Mapping[str, Any], manifest: Any) -> bool:
     """True when the v2 canvas source cites at least one manifest-backed id."""
 
     from runtime_protocol.canvas_v2_cites import extract_citation_ids
-    from runtime_protocol.evidence_manifest import manifest_entries_for_grounding
+    from runtime_protocol.evidence_manifest import manifest_citation_id_set
 
-    grounded_manifest = manifest_entries_for_grounding(manifest)
-    manifest_ids = {value.lower() for value in manifest_source_id_set(grounded_manifest)}
+    manifest_ids = manifest_citation_id_set(manifest)
     if not manifest_ids:
         return False
     source_text = str(draft.get("source") or "")
@@ -510,7 +467,7 @@ def canvas_draft_grounded_in_manifest(draft: Mapping[str, Any], manifest: Any) -
     cite_ids = [value.lower() for value in extract_citation_ids(source_text)]
     if not cite_ids:
         return False
-    return any(_manifest_matches_cite_id(cite_id, manifest_ids) for cite_id in cite_ids)
+    return any(cite_id in manifest_ids for cite_id in cite_ids)
 
 
 def dedupe_critic_issues(issues: list[str], gaps: list[str]) -> list[str]:

@@ -227,11 +227,20 @@ class AgentRuntimeProjection:
                 or (getattr(existing, "payload", None) or {}).get("answer")
                 or ""
             )
+            turn_status = ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed"
+            if turn_status == ChatTurnStatus.COMPLETED.value and not answer.strip():
+                turn_status = "failed"
+                projected["agent_error"] = {
+                    "code": "answer_empty",
+                    "safe_message": "The assistant did not produce an answer for this turn.",
+                    "message": "The assistant did not produce an answer for this turn.",
+                }
+                answer = str((projected.get("agent_error") or {}).get("safe_message") or answer)
             if str(getattr(existing, "id", "") or ""):
                 updated = await update_chat_turn_result(
                     str(existing.id),
                     answer=answer,
-                    status=ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed",
+                    status=turn_status,
                     reasoning=projected.get("reasoning") or "",
                     reasoning_available=bool(projected.get("reasoning_available")),
                     reasoning_format=projected.get("reasoning_format") or ReasoningFormat.NONE.value,

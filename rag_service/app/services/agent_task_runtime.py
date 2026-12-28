@@ -751,12 +751,15 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
     from app.services.content_store import get_content_store
     content_store = get_content_store()
     for artifact in existing_artifacts[: int(config.get("max_context_artifacts", 200))]:
+        source_refs = dict(artifact.source_refs_json or {})
         manifest = {
             "id": artifact.id, "kind": artifact.kind, "sha256": artifact.sha256,
             "byte_size": artifact.byte_size, "summary": artifact.summary_json,
             "todo_id": artifact.todo_id, "subagent_run_id": artifact.subagent_run_id,
             "provenance": dict(artifact.provenance_json or {}),
         }
+        if source_refs:
+            manifest["source_refs"] = source_refs
         artifact_manifest.append(manifest)
         if artifact.kind in {"intermediate_report", "context_summary", "tool_output"}:
             try:

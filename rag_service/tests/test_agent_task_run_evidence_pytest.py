@@ -31,7 +31,7 @@ def test_resolve_run_evidence_manifest_prefers_runtime_projection():
     assert gaps == ["missing_section"]
 
 
-def test_resolve_run_evidence_manifest_falls_back_to_persisted_artifacts():
+def test_resolve_run_evidence_manifest_does_not_rebuild_from_persisted_artifacts():
     run = SimpleNamespace(id="run-1", run_metadata_json={})
     artifacts = [
         SimpleNamespace(
@@ -44,26 +44,13 @@ def test_resolve_run_evidence_manifest_falls_back_to_persisted_artifacts():
             todo_id="todo-1",
             media_type="text/plain",
             provenance_json={"plan_revision": 1},
-            source_refs_json={"tools": []},
-        ),
-        SimpleNamespace(
-            id="artifact-2",
-            agent_run_id="other-run",
-            kind="tool_output",
-            validity="valid",
-            sha256="def",
-            byte_size=8,
-            todo_id=None,
-            media_type="text/plain",
-            provenance_json={},
-            source_refs_json={},
+            source_refs_json={"sources": [{"source_id": "src_only"}]},
         ),
     ]
 
     manifest, gaps = resolve_run_evidence_manifest(run, artifacts)
 
-    assert len(manifest) == 1
-    assert manifest[0]["id"] == "artifact-1"
+    assert manifest == []
     assert gaps == []
 
 

@@ -863,6 +863,38 @@ def _should_persist_tool_output(value: Mapping[str, Any]) -> bool:
     return bool(content or sources)
 
 
+def _browser_tool_output(value: Mapping[str, Any]) -> bool:
+    trace = value.get("trace") if isinstance(value.get("trace"), Mapping) else {}
+    return str(trace.get("tool_name") or "").startswith("browser_")
+
+
+def _todo_requires_thread_capture(todo: Mapping[str, Any]) -> bool:
+    text = " ".join(
+        str(todo.get(key) or "") for key in ("completion_criteria", "description", "title")
+    ).lower()
+    markers = (
+        "save to thread",
+        "save_to_thread",
+        "browser_save",
+        "durable capture",
+        "page capture",
+        "thread capture",
+    )
+    return any(marker in text for marker in markers)
+
+
+def _browser_todo_has_usable_evidence(outputs: Iterable[Mapping[str, Any]]) -> bool:
+    from runtime_protocol.evidence import tool_result_evidence
+
+    for value in outputs:
+        if not _browser_tool_output(value):
+            continue
+        packet = tool_result_evidence(value)
+        if packet.available or packet.explicit_gap:
+            return True
+    return False
+
+
 def _browser_thread_capture_succeeded(outputs: Iterable[Mapping[str, Any]]) -> bool:
     for value in outputs:
         trace = value.get("trace") if isinstance(value.get("trace"), Mapping) else {}
@@ -1991,22 +2023,38 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
         result = _subagent_result_from_neutral(
             neutral_result, summary=result_summary, structured_value=structured_value
         )
-        if profile_id == BROWSER_RESEARCHER_PROFILE_ID and not _browser_thread_capture_succeeded(outputs):
+        if profile_id == BROWSER_RESEARCHER_PROFILE_ID:
+            todo_row = item.get("todo") if isinstance(item.get("todo"), Mapping) else todo
+            requires_capture = _todo_requires_thread_capture(todo_row) if isinstance(todo_row, Mapping) else False
+            capture_ok = _browser_thread_capture_succeeded(outputs)
+            has_evidence = _browser_todo_has_usable_evidence(outputs)
             explicit_browser_gap = any(
                 tool_result_evidence(value).explicit_gap
                 for value in outputs
-                if str((value.get("trace") if isinstance(value.get("trace"), dict) else {}).get("tool_name") or "").startswith("browser_")
+                if _browser_tool_output(value)
             )
-            if not explicit_browser_gap:
+            should_fail = False
+            gap_code = ""
+            if requires_capture and not capture_ok and not explicit_browser_gap:
+                should_fail = True
+                gap_code = "browser_thread_capture_missing"
+            elif not requires_capture and not has_evidence and not explicit_browser_gap:
+                should_fail = True
+                gap_code = "browser_evidence_missing"
+            if should_fail:
                 result = DeepResearchSubagentResult(
                     status="failed",
                     summary=result.summary,
                     claims=result.claims,
                     source_refs=result.source_refs,
-                    uncovered_gaps=[*result.uncovered_gaps, "browser_thread_capture_missing"],
+                    uncovered_gaps=[*result.uncovered_gaps, gap_code],
                     retryable=True,
                     usage=result.usage,
-                    error={"code": "browser_capture_required", "message": "Browser capture did not succeed.", "retryable": True},
+                    error={
+                        "code": "browser_capture_required" if requires_capture else "browser_evidence_missing",
+                        "message": "Browser work did not produce required evidence.",
+                        "retryable": True,
+                    },
                 )
         page_gaps: list[str] = []
         for value in outputs:
@@ -2518,26 +2566,9 @@ Do not end the report with promises to continue extraction later; describe only 
 
 
 def _manifest_citation_ids(manifest: Any) -> set[str]:
-    ids: set[str] = set()
-    if not isinstance(manifest, list):
-        return ids
-    for entry in manifest:
-        if not isinstance(entry, Mapping):
-            continue
-        for key in ("source_id", "id", "canonical_source_id"):
-            raw = str(entry.get(key) or "").strip()
-            if not raw:
-                continue
-            ids.add(raw)
-            normalized = normalized_canonical_source_id(raw)
-            if normalized:
-                ids.add(normalized)
-            if raw.startswith("src_"):
-                file_hash = entry.get("file_hash") or entry.get("document_id")
-                locator = entry.get("chunk_id") or entry.get("page_number") or entry.get("page") or "document"
-                if file_hash:
-                    ids.add(f"doc:{file_hash}:{locator}")
-    return ids
+    from runtime_protocol.evidence_manifest import manifest_citation_id_set
+
+    return manifest_citation_id_set(manifest)
 
 
 def _strip_runtime_report_sections_for_critic(answer: str) -> str:

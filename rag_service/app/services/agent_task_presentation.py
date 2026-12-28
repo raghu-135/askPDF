@@ -427,15 +427,6 @@ def resolve_run_evidence_manifest(
             seen.add(dedupe_key)
             manifest.append(entry)
 
-    run_id = str(getattr(run, "id", "") or "")
-    if not manifest and artifacts:
-        for entry in _manifest_from_run_artifacts(artifacts, run_id):
-            entry_id = str(entry.get("id") or entry.get("artifact_id") or "")
-            if entry_id in seen:
-                continue
-            seen.add(entry_id)
-            manifest.append(entry)
-
     gaps = list(dict.fromkeys(
         _gap_lines(metadata.get("evidence_gaps"))
         + _gap_lines(metadata.get("task_evidence_gaps"))

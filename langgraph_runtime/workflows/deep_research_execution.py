@@ -668,13 +668,10 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 "provenance": provenance,
             })
         tool_rows = [value for value in evidence_manifest if value.get("kind") == "tool_output"]
-        from runtime_protocol.evidence_manifest import flatten_task_evidence_manifest
-
-        citeable_manifest = flatten_task_evidence_manifest(tool_rows)
         return {
             "runtime_artifacts": artifacts,
             "task_artifact_manifest": evidence_manifest,
-            "task_evidence_manifest": citeable_manifest,
+            "task_evidence_manifest": tool_rows,
             "task_evidence_gaps": [f"{value}:missing" for value in sorted(completed_ids) if value not in by_id],
             "task_context_summary": {
                 "source_hash": _stable_hash([(value.get("id"), value.get("sha256")) for value in evidence_manifest]),
@@ -698,8 +695,10 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 continue
             todo_id = str(todo.get("id") or "todo")
             reports.append(f"[todo:{todo_id}]\n{summary[:20_000]}")
-        for manifest in context.get("task_evidence_manifest") or []:
-            artifact_id = str(manifest.get("id") or "").strip()
+        from runtime_protocol.evidence_manifest import content_bearing_manifest_entries
+
+        for manifest in content_bearing_manifest_entries(context.get("task_evidence_manifest")):
+            artifact_id = str(manifest.get("id") or manifest.get("artifact_id") or "").strip()
             content = contents.get(artifact_id)
             if not artifact_id or not isinstance(content, str):
                 raise AgentRuntimeError("evidence_content_missing", "Required evidence content is unavailable to the runtime", details={"artifact_id": artifact_id or None})

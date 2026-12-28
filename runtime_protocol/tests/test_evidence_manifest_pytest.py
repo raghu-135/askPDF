@@ -53,3 +53,41 @@ def test_canvas_draft_grounded_v2_source_cites():
 def test_truncate_subagent_summary_keeps_bound():
     text = "x" * (SUBAGENT_RESULT_SUMMARY_MAX_CHARS + 500)
     assert len(truncate_subagent_summary(text)) == SUBAGENT_RESULT_SUMMARY_MAX_CHARS
+
+
+def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
+    from runtime_protocol.evidence_manifest import citation_aliases_for_source, manifest_citation_id_set
+
+    file_hash = "d" * 32
+    source = {"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-12"}
+    aliases = citation_aliases_for_source(source)
+    assert f"src_{file_hash}" in aliases
+    assert f"doc:{file_hash}:c-12" in aliases
+    manifest = [
+        {
+            "id": "art-1",
+            "kind": "tool_output",
+            "source_refs": {"sources": [source]},
+        },
+    ]
+    cite_ids = manifest_citation_id_set(manifest)
+    assert f"doc:{file_hash}:c-12" in cite_ids
+
+
+def test_fabricated_short_src_suffix_does_not_ground():
+    file_hash = "e" * 32
+    manifest = [
+        {
+            "id": "art-1",
+            "kind": "tool_output",
+            "source_refs": {
+                "sources": [{"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-99"}],
+            },
+        },
+    ]
+    draft = {
+        "operation": "create",
+        "title": "Bad",
+        "source": '<Cite id="src_2"/>',
+    }
+    assert canvas_draft_grounded_in_manifest(draft, manifest) is False
