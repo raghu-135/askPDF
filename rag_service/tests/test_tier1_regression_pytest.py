@@ -75,7 +75,7 @@ async def test_project_chat_result_existing_turn_empty_answer_becomes_failed():
             "app.services.agent_runtime_projection._resolve_chat_memory_embedding_model",
             new=AsyncMock(return_value=None),
         ),
-        patch("app.services.agent_runtime_projection.AgentWorkflowRepository") as repo_cls,
+        patch("app.product_orchestration.repository.AgentWorkflowRepository") as repo_cls,
     ):
         repo = repo_cls.return_value
         repo.get_run = AsyncMock(return_value=SimpleNamespace(run_metadata_json={}, task_id=None, parent_run_id=None))

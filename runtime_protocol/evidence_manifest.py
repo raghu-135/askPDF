@@ -76,6 +76,11 @@ def manifest_citation_id_set(manifest: Any) -> set[str]:
     """Lowercase cite ids for grounding, critic prompts, and canvas publish checks."""
 
     ids: set[str] = set()
+    if not isinstance(manifest, list):
+        return ids
+    for entry in manifest:
+        if isinstance(entry, Mapping):
+            ids |= citation_aliases_for_manifest_entry(entry)
     for entry in manifest_entries_for_grounding(manifest):
         if isinstance(entry, Mapping):
             ids |= citation_aliases_for_manifest_entry(entry)
