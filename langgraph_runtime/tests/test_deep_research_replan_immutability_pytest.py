@@ -24,9 +24,15 @@ def _completed_browser_capture_todo() -> dict:
     }
 
 
-def _plan_payload(*, requires_thread_capture: bool) -> str:
+def _plan_todo_from_completed(*, requires_thread_capture: bool) -> dict:
     completed = _completed_browser_capture_todo()
-    completed = {**completed, "requires_thread_capture": requires_thread_capture}
+    return {
+        **{key: value for key, value in completed.items() if key != "status"},
+        "requires_thread_capture": requires_thread_capture,
+    }
+
+
+def _plan_payload(*, requires_thread_capture: bool) -> str:
     payload = {
         "objective": "Research objective",
         "success_criteria": ["Done"],
@@ -34,7 +40,7 @@ def _plan_payload(*, requires_thread_capture: bool) -> str:
         "constraints": [],
         "incorporated_correction_ids": [],
         "todos": [
-            completed,
+            _plan_todo_from_completed(requires_thread_capture=requires_thread_capture),
             {
                 "id": "todo-2",
                 "title": "Synthesize",
