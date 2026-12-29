@@ -1212,7 +1212,17 @@ async def apply_runtime_task_delta(
                     if changed:
                         await tasks._append_event(session, task, f"subagent.{status}", agent_run_id=agent_run_id, todo_id=todo_id, subagent_run_id=subagent.id, payload={"attempt": attempt})
 
-            allowed_statuses = {"pending", "ready", "running", "blocked", "completed", "failed", "skipped", "cancelled"}
+            allowed_statuses = {
+                "pending",
+                "ready",
+                "queued",
+                "running",
+                "blocked",
+                "completed",
+                "failed",
+                "skipped",
+                "cancelled",
+            }
             for change in delta.todo_changes:
                 todo_id = str(change.get("id") or "")
                 todo = todos.get(todo_id)
@@ -1387,6 +1397,12 @@ async def apply_runtime_task_delta(
                 replace_jsonb_field(run, "run_metadata_json", metadata)
 
                 result_status = str(delta.result.get("status") or "")
+                if result_status in {"completed", "completed_with_warnings"}:
+                    blocking_todos = _projection_non_terminal_todo_blocker(all_todos)
+                    if blocking_todos:
+                        raise RuntimeTaskProjectionConflict(
+                            f"runtime completion blocked while todos are non-terminal: {sorted(blocking_todos)}"
+                        )
                 if result_status in {"completed", "completed_with_warnings"} and task_result:
                     warnings = [dict(value) for value in task_result.get("warnings") or [] if isinstance(value, Mapping)]
                     provisional_text = str(task_result.get("text") or "")
@@ -1418,11 +1434,6 @@ async def apply_runtime_task_delta(
                     warnings = _scrub_review_warnings(warnings, gaps)
                     policy, max_rounds, review_round = _incomplete_disposition(run, task_result)
                     needs_review = bool(warnings or gaps or task_result.get("status") == "completed_with_warnings")
-                    blocking_todos = _projection_non_terminal_todo_blocker(all_todos)
-                    if blocking_todos:
-                        raise RuntimeTaskProjectionConflict(
-                            f"runtime completion blocked while todos are non-terminal: {sorted(blocking_todos)}"
-                        )
                     if needs_review and policy == "review" and review_round <= max_rounds and _product_cancellation_overrides_result(task, run):
                         now = utc_now()
                         await _project_cancelled_runtime_completion(

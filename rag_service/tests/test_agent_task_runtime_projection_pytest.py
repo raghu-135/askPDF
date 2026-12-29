@@ -34,6 +34,7 @@ from app.services.agent_task_runtime_projection import (
 )
 from app.services.agent_task_runtime import _task_runtime_operation_id, _task_result_with_usage
 from runtime_protocol.contracts import RuntimeCourseCorrectionOutcome, RuntimePlanChange, TaskOrchestrationDelta
+from runtime_protocol.deep_research_todo import NON_TERMINAL_TODO_STATUSES
 from runtime_protocol.events import create_runtime_event
 
 
@@ -237,7 +238,20 @@ def _delta(
         ),
         budget_usage=budget,
         pending_interrupt=interrupt,
-        result={"status": "awaiting_human" if interrupt.get("operation") == "set" else "completed"},
+        result={
+            "status": (
+                "awaiting_human"
+                if interrupt.get("operation") == "set"
+                else (
+                    "running"
+                    if any(
+                        str(value.get("status") or "") in NON_TERMINAL_TODO_STATUSES
+                        for value in todos
+                    )
+                    else "completed"
+                )
+            ),
+        },
     )
 
 

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from langgraph_runtime.workflows.deep_research_execution import runtime_execution_services_factory
 from langgraph_runtime.workflows.deep_research_nodes import deep_task_scheduler
+from langgraph_runtime.workflows.state import merge_task_todos
 
 
 @pytest.mark.asyncio
@@ -47,7 +48,8 @@ async def test_scheduler_stops_new_dispatch_when_runtime_correction_is_pending()
 
     assert result["task_work_items"] == []
     assert result["task_course_corrections"][0]["id"] == "correction-1"
-    assert result["task_todos"][0]["status"] == "pending"
+    merged_todos = merge_task_todos(state.get("task_todos"), result.get("task_todos"))
+    assert merged_todos[0]["status"] == "pending"
 
 
 @pytest.mark.asyncio

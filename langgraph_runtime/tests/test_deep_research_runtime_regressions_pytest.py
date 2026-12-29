@@ -107,17 +107,18 @@ def test_non_terminal_todo_ids_helper():
 async def test_invoke_tool_for_node_raises_browser_invalid_url(monkeypatch):
     from langgraph_runtime.workflows import runtime_invocation
 
-    async def failing_executor(tool_input, config=None):
-        raise AgentRuntimeError(
-            "browser_invalid_url",
-            "URL must include a host.",
-            retryable=False,
-        )
+    class _FailingExecutor:
+        async def ainvoke(self, tool_input, config=None):
+            raise AgentRuntimeError(
+                "browser_invalid_url",
+                "URL must include a host.",
+                retryable=False,
+            )
 
     monkeypatch.setattr(
         runtime_invocation,
         "resolve_tool_executor",
-        lambda tool_name, *, caller_node, config: failing_executor,
+        lambda tool_name, *, caller_node, config: _FailingExecutor(),
     )
     with pytest.raises(AgentRuntimeError) as error:
         await runtime_invocation.invoke_tool_for_node(
@@ -156,8 +157,10 @@ async def test_subagent_browser_invalid_url_fails_without_second_model_turn(monk
     monkeypatch.setattr(deep_research_nodes, "tool_config_for_node", lambda *args, **kwargs: config)
     monkeypatch.setattr(deep_research_nodes, "append_tool_event_for_node", lambda *args, **kwargs: None)
 
+    from langgraph_runtime.workflows.deep_research_execution import CallbackCancellationToken
+
     class _FakeServices:
-        cancellation = None
+        cancellation = CallbackCancellationToken(lambda: False)
 
         async def consume_budget(self, *args, **kwargs):
             return {}

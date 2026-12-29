@@ -68,6 +68,7 @@ def normalize_product_event_kind(kind: str, *, source_metadata: Mapping[str, Any
         "todo.skipped": "operation.skipped",
         "todo.cancelled": "operation.skipped",
         "todo.pending": "runtime.event",
+        "todo.queued": "runtime.event",
         "todo.ready": "runtime.event",
         "todo.blocked": "runtime.event",
         "task.claimed": "run.started",
