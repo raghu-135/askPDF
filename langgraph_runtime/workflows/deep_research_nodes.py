@@ -1536,7 +1536,7 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
             "profile_id": todo.get("profile_id"),
             "status": "running",
             "timeout_ms": item.get("timeout_ms"),
-        }, state=state, work_item=item))
+        }, state=state, work_items=work_items))
     return {
         "task_todos": [_todo_payload(todo) for todo in todos],
         "task_work_items": work_items,
