@@ -34,6 +34,11 @@ import {
   routeCanvasComposerSeed,
   shouldSeedChatComposer,
 } from '../lib/composer-seed-routing';
+import {
+  DEEP_RESEARCH_TASK_NOT_ON_THREAD_MESSAGE,
+  DEEP_RESEARCH_TASKS_LOAD_FAILED_MESSAGE,
+  resolveDeepResearchUrlRestorePhase,
+} from '../lib/deep-research-url-restore.ts';
 import { classifyPendingInterrupt } from '../lib/interrupt-contract.ts';
 import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { getChatComposerState } from '../lib/chat-composer-state';
@@ -1279,28 +1284,33 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
     useEffect(() => {
         if (isTestRuntime || deepResearchUrlRestoreAppliedRef.current) return;
-        if (deepResearchUrlRestore === 'invalid') {
+        const phase = resolveDeepResearchUrlRestorePhase(deepResearchUrlRestore, {
+            applied: false,
+            activeThreadId: activeThread?.id ?? null,
+        });
+        if (phase.kind === 'idle' || phase.kind === 'wait_for_thread') return;
+        if (phase.kind === 'invalid') {
             deepResearchUrlRestoreAppliedRef.current = true;
             setDeepResearchOpen(true);
-            setDeepResearchUrlRestoreError('This Deep Research link is invalid or the thread could not be loaded.');
+            setDeepResearchUrlRestoreError(phase.message);
             onDeepResearchUrlRestoreConsumed?.();
             return;
         }
-        if (!activeThread || !deepResearchUrlRestore) return;
+        if (!activeThread) return;
         deepResearchUrlRestoreAppliedRef.current = true;
         setDeepResearchOpen(true);
-        if (deepResearchUrlRestore.taskId) {
+        if (phase.taskId) {
             void listAgentTasks(activeThread.id)
                 .then((tasks) => {
-                    const match = tasks.find((task) => task.id === deepResearchUrlRestore.taskId);
+                    const match = tasks.find((task) => task.id === phase.taskId);
                     if (match) {
                         setDeepResearchTaskId(match.id);
                     } else {
-                        setDeepResearchUrlRestoreError('The requested Deep Research task is not on this thread.');
+                        setDeepResearchUrlRestoreError(DEEP_RESEARCH_TASK_NOT_ON_THREAD_MESSAGE);
                     }
                 })
                 .catch(() => {
-                    setDeepResearchUrlRestoreError('Deep Research tasks could not be loaded for this link.');
+                    setDeepResearchUrlRestoreError(DEEP_RESEARCH_TASKS_LOAD_FAILED_MESSAGE);
                 })
                 .finally(() => {
                     onDeepResearchUrlRestoreConsumed?.();

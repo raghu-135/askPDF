@@ -16,7 +16,8 @@ test('ChatInterface resets deep research when the active thread changes', () => 
   assert.match(chatInterfaceSource, /setDeepResearchTaskId\(reset\.deepResearchTaskId\)/);
   assert.match(chatInterfaceSource, /onDeepResearchUrlSliceChange\?\./);
   assert.match(chatInterfaceSource, /deepResearchUrlRestore == null/);
-  assert.match(chatInterfaceSource, /deepResearchUrlRestore === 'invalid'/);
+  assert.match(chatInterfaceSource, /resolveDeepResearchUrlRestorePhase/);
+  assert.match(chatInterfaceSource, /phase\.kind === 'invalid'/);
   assert.match(chatInterfaceSource, /deepResearchOpen && deepResearchUrlRestoreError/);
 });
 
