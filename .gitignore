@@ -1,3 +1,6 @@
+# Vendored upstream clones for reproducible Docker builds
+.vendor/
+
 # Python
 __pycache__/
 *.py[cod]

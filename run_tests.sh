@@ -166,6 +166,7 @@ ensure_hermes_compose_images() {
         echo "Hermes integration images already present; skipping compose build"
         return 0
     fi
+    bash "$(dirname "$0")/scripts/ensure_hermes_upstream_clone.sh"
     runtime_compose build hermes-upstream "$RT_HERMES" "$RT_HERMES_RUNTIME"
 }
 

@@ -11,6 +11,8 @@ from types import SimpleNamespace
 from typing import Any, Dict, Mapping, Optional
 
 from langgraph_runtime.runtime_adapter import AgentRuntimeAdapter, RuntimeExecutionContext
+from runtime_protocol.deep_research_todo import non_terminal_todo_ids, task_todos_include_non_terminal
+
 from runtime_protocol.contracts import (
     AgentDefinition,
     AgentRuntimeEvent,
@@ -255,6 +257,19 @@ def _result_from_graph(
         boundary_event_id = boundary_event_id or f"{attempt_id}:operation:{operation_id}:result"
     final_text = result.get("final_answer") or result.get("answer")
     task_result = None
+    if status == "completed" and task_todos_include_non_terminal(result.get("task_todos")):
+        status = "failed"
+        non_terminal = non_terminal_todo_ids(result.get("task_todos"))
+        result = {
+            **dict(result),
+            "agent_error": {
+                "code": "deep_research_incomplete_todos",
+                "message": "The runtime finished before all research todos reached a terminal state.",
+                "safe_message": "The runtime finished before all research todos reached a terminal state.",
+                "retryable": True,
+                "details": {"non_terminal_todo_ids": non_terminal},
+            },
+        }
     if status == "completed" and (final_text or result.get("runtime_artifacts")):
         usage = _canonical_usage(
             result,

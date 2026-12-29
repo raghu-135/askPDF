@@ -90,8 +90,7 @@ def test_main_compose_keeps_pinned_real_hermes_opt_in():
     assert hermes["build"]["dockerfile"] == "hermes_runtime/Dockerfile.gateway"
     assert hermes["build"]["additional_contexts"]["hermes-upstream"] == "service:hermes-upstream"
     upstream = services["hermes-upstream"]
-    assert upstream["build"]["context"].startswith("https://github.com/NousResearch/hermes-agent.git#")
-    assert "${HERMES_UPSTREAM_REVISION:?" in upstream["build"]["context"]
+    assert upstream["build"]["context"] == ".vendor/hermes-agent"
     assert upstream["entrypoint"] == ["/bin/true"]
     assert hermes["depends_on"]["hermes-upstream"]["condition"] == "service_completed_successfully"
     assert hermes["healthcheck"]["test"][-1].endswith("/health")

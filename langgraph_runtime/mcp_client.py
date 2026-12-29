@@ -127,8 +127,6 @@ class _BrowserNavigateArguments(BaseModel):
     def model_validate(cls, value: Any, **kwargs: Any):
         if isinstance(value, str):
             value = {"url": value}
-        elif isinstance(value, Mapping) and "query" in value and "url" not in value:
-            value = {**dict(value), "url": value["query"]}
         return super().model_validate(value, **kwargs)
 
 

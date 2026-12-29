@@ -600,8 +600,8 @@ TOOL_FRIENDLY_CONFIG = {
     TOOL_NAME_BROWSER_NAVIGATE: {
         "id": TOOL_BROWSER_NAVIGATE,
         "display_name": "Browser Navigate",
-        "description": "Open a URL in the shared workbench browser.",
-        "default_prompt": "Use to open or follow a specific http(s) page in the workbench browser. Do not use for REST search when search_web is enough.",
+        "description": "Open a full http:// or https:// URL in the shared workbench browser (never a search query).",
+        "default_prompt": "Use with argument url set to a complete http or https URL. Do not pass search queries, page titles, or keywords; use search_web for search.",
         "mcp_server": "first_party_browser",
         "mcp_tool": "browser_navigate",
         "mcp_enabled": True,

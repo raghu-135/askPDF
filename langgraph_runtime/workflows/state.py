@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Dict, List, Literal, Optional, TypedDict
+from typing import Annotated, Any, Dict, List, Literal, Mapping, Optional, TypedDict
 
 from langchain_core.runnables import RunnableConfig
 
@@ -143,6 +143,56 @@ def merge_task_subagent_history(left: List[Any], right: List[Any]) -> List[Any]:
             continue
         merged[task_subagent_history_identity(item)] = dict(item)
     return list(merged.values())
+
+
+_TODO_STATUS_PRECEDENCE = {
+    "running": 80,
+    "ready": 70,
+    "pending": 60,
+    "completed": 100,
+    "skipped": 100,
+    "failed": 100,
+    "blocked": 100,
+    "cancelled": 100,
+    "timed_out": 100,
+}
+
+
+def _merge_task_todo_row(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
+    merged = dict(left)
+    for key, value in right.items():
+        if key == "status":
+            left_status = str(left.get("status") or "pending")
+            right_status = str(value or "pending")
+            merged["status"] = (
+                left_status
+                if _TODO_STATUS_PRECEDENCE.get(left_status, 0) >= _TODO_STATUS_PRECEDENCE.get(right_status, 0)
+                else right_status
+            )
+        elif key == "progress":
+            merged["progress"] = max(int(left.get("progress") or 0), int(value or 0))
+        elif key == "attempt":
+            merged["attempt"] = max(int(left.get("attempt") or 0), int(value or 0))
+        else:
+            merged[key] = value
+    return merged
+
+
+def merge_task_todos(left: List[Any], right: List[Any]) -> List[Any]:
+    """Merge parallel deep-research todo rows by id, preserving in-flight status."""
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for source in (left or [], right or []):
+        for item in source:
+            if not isinstance(item, Mapping) or not item.get("id"):
+                continue
+            todo_id = str(item["id"])
+            row = dict(item)
+            if todo_id in by_id:
+                by_id[todo_id] = _merge_task_todo_row(by_id[todo_id], row)
+            else:
+                by_id[todo_id] = row
+    return list(by_id.values())
 
 
 def merge_task_result_packets(left: List[Any], right: Any) -> List[Any]:
@@ -349,7 +399,7 @@ class RouterRagState(TypedDict, total=False):
     task_plan_changes: List[Dict[str, Any]]
     task_plan_revise_guidance: str
     task_identical_replan_skipped: bool
-    task_todos: List[Dict[str, Any]]
+    task_todos: Annotated[List[Dict[str, Any]], merge_task_todos]
     task_work_item: Dict[str, Any]
     task_work_items: List[Dict[str, Any]]
     task_result_packets: Annotated[List[Dict[str, Any]], merge_task_result_packets]

@@ -6,6 +6,29 @@ from typing import Any, Mapping
 
 BROWSER_RESEARCHER_PROFILE_ID = "browser_researcher"
 
+NON_TERMINAL_TODO_STATUSES = frozenset({"pending", "ready", "running"})
+
+
+def task_todos_include_non_terminal(todos: Any) -> bool:
+    if not isinstance(todos, list):
+        return False
+    return any(
+        isinstance(row, Mapping) and str(row.get("status") or "") in NON_TERMINAL_TODO_STATUSES
+        for row in todos
+    )
+
+
+def non_terminal_todo_ids(todos: Any) -> list[str]:
+    if not isinstance(todos, list):
+        return []
+    return [
+        str(row.get("id") or "")
+        for row in todos
+        if isinstance(row, Mapping)
+        and str(row.get("id") or "")
+        and str(row.get("status") or "") in NON_TERMINAL_TODO_STATUSES
+    ]
+
 # Planner must set requires_thread_capture explicitly; browser todos default to False.
 DEFAULT_BROWSER_REQUIRES_THREAD_CAPTURE = False
 

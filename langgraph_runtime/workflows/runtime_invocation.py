@@ -316,22 +316,30 @@ async def invoke_tool_for_node(
     except (ChatRunCancellationRequested, GraphBubbleUp):
         raise
     except Exception as exc:
+        failure = error_summary(exc, code=f"{tool_name}_failed")
+        normalized_failure = normalize_tool_result(
+            {
+                "ok": False,
+                "content": str(failure.get("message") or "")[:4000],
+                "sources": [],
+                "artifacts": {},
+                "warnings": [],
+                "error": {**failure, "evidence_gap": False},
+                "metrics": {"elapsed_ms": round((time.perf_counter() - started) * 1000, 2), "result_chars": 0, "source_count": 0, "warning_count": 0},
+                "trace": {"tool_name": tool_name},
+            },
+            tool_name=tool_name,
+            config=config,
+        )
+        normalized_failure["trace"]["tool_call_id"] = tool_call_id
         await _emit_progress_event(config, "tool.failed", {
             **progress,
             "status": "failed",
             "ok": False,
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-            "error": error_summary(exc, code=f"{tool_name}_failed"),
+            "error": failure,
         })
-        append_failed_node_event(
-            state,
-            config,
-            node,
-            started,
-            exc,
-            data={"input_preview": {"tool_input": tool_input}},
-        )
-        raise
+        return normalized_failure
 
 
 def resolve_tool_executor(
