@@ -37,7 +37,6 @@ import {
 import { canvasDeepLinkResumeState } from '../lib/workspace-deep-link.ts';
 import { deepResearchBootstrapForSearch } from '../lib/deep-research-url-restore.ts';
 import { workspaceUrlBootstrapFromSearch } from '../lib/workspace-url-sync.ts';
-import { bootstrapThreadWorkspaceUrl } from '../lib/workspace-url-thread-bootstrap.ts';
 import { useSyncWorkspaceUrl } from '../hooks/useSyncWorkspaceUrl';
 import { closeInstanceTab } from '../lib/instance-tabs.ts';
 import { RESEARCH_CANVAS_TAB_ID } from "../lib/canvas-spec";
@@ -587,22 +586,19 @@ export default function Home() {
     const resumeOverride = bootstrap.canvasId
       ? canvasDeepLinkResumeState(bootstrap.canvasId)
       : undefined;
-    void (async () => {
-      const outcome = await bootstrapThreadWorkspaceUrl({
-        threadId: bootstrap.threadId,
-        deepResearchFromUrl: deepResearchFromUrl ?? null,
-        getThread,
-        handleThreadSelect: (thread) => handleThreadSelect(thread, { resumeOverride }),
-      });
-      if (outcome.status === 'failed') {
-        console.error('Failed to open thread from URL');
-        if (outcome.restore === 'invalid') {
+    void getThread(bootstrap.threadId)
+      .then((thread) => handleThreadSelect(thread, { resumeOverride }))
+      .catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn('Failed to open thread from URL:', message);
+        if (deepResearchFromUrl?.open) {
           setDeepResearchUrlRestore('invalid');
         }
         workspaceUrlBootstrapHandledRef.current = false;
-      }
-      setWorkspaceUrlBootstrapReady(true);
-    })();
+      })
+      .finally(() => {
+        setWorkspaceUrlBootstrapReady(true);
+      });
   }, [handleProjectSelect, handleThreadSelect]);
 
   const handleDeepResearchUrlSliceChange = useCallback((slice: { open: boolean; taskId: string | null }) => {
@@ -613,6 +609,11 @@ export default function Home() {
 
   const handleDeepResearchUrlRestoreConsumed = useCallback(() => {
     setDeepResearchUrlRestore(null);
+  }, []);
+
+  const handleDismissInvalidDeepResearchLink = useCallback(() => {
+    setDeepResearchUrlRestore(null);
+    setDeepResearchUrlSlice({ open: false, taskId: null });
   }, []);
 
   useSyncWorkspaceUrl({
@@ -1503,6 +1504,8 @@ export default function Home() {
               activeProject={activeProject}
               threadProject={threadProject}
               activeProjectId={activeProject?.id ?? null}
+              invalidDeepResearchLink={!activeThread && deepResearchUrlRestore === 'invalid'}
+              onDismissInvalidDeepResearchLink={handleDismissInvalidDeepResearchLink}
               sidebarKey={sidebarVersion}
               onThreadSelect={handleThreadSelectFromList}
               onProjectSelect={handleProjectSelect}

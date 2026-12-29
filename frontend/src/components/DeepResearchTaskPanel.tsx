@@ -118,10 +118,6 @@ import type { CitationDisplaySource } from '../lib/research-citation-display';
 import { ConversationMarkdownWithCitations } from './conversation/ConversationMarkdownWithCitations';
 import { DeepResearchBudgetChips } from './conversation/DeepResearchBudgetChips';
 import { formatAgentTaskStatus, formatTimelineItemStatus } from '../lib/deep-research-task-status';
-import {
-  shouldRenderDeepResearchComposerInputs,
-  shouldRenderDeepResearchLifecycleChrome,
-} from '../lib/deep-research-task-chrome.ts';
 import { WorkbenchSelect } from './workbench/WorkbenchToolbar';
 
 const TERMINAL_AGENT_TASK_STATUSES = new Set<AgentTaskStatus>([
@@ -917,19 +913,6 @@ export default function DeepResearchTaskPanel({
     && !showSteerForm
     && !(composerSurface === 'read_only_seed' && composerSeed.trim()),
   );
-  const cancelControl = taskControls.find((control) => control.action === 'cancel');
-  const cancelTaskButton = cancelControl?.availability.visible ? (
-    <Button
-      size="small"
-      color="error"
-      variant="text"
-      disabled={busy || Boolean(decisionSubmitting) || !cancelControl.availability.enabled}
-      title={cancelControl.availability.disabledReason}
-      onClick={() => void command('cancel')}
-    >
-      Cancel task
-    </Button>
-  ) : null;
   const taskLifecycleBar = task ? (
     <Box sx={{ borderTop: 1, borderColor: 'divider', py: 0.75, px: 1, mb: 1 }}>
       <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap">
@@ -1248,7 +1231,6 @@ export default function DeepResearchTaskPanel({
           <Button size="small" variant="contained" disabled={Boolean(decisionSubmitting) || !pendingInterrupt.provisional_answer || !budgetReviewAvailability.enabled} onClick={() => void respondToBudgetReview('accept_partial')}>Finish with partial answer</Button>
           <Button size="small" variant="outlined" disabled={Boolean(decisionSubmitting) || !budgetReviewAvailability.enabled} title="Uses another research tranche" onClick={() => void respondToBudgetReview('continue')}>Continue research (more budget)</Button>
           <Button size="small" variant="outlined" disabled={Boolean(decisionSubmitting) || !reviewGuidance.trim() || !budgetReviewAvailability.enabled} title="Uses another research tranche" onClick={() => void respondToBudgetReview('steer')}>Apply guidance and continue</Button>
-          {cancelTaskButton}
         </Box>
         {decisionError ? <Alert severity="error">{decisionError}</Alert> : null}
       </DeepResearchDecisionStickyFooter>}
@@ -1274,14 +1256,7 @@ export default function DeepResearchTaskPanel({
           todos={todos}
         />
       )}
-      footer={(
-        <DeepResearchDecisionStickyFooter>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, justifyContent: 'flex-end' }}>
-            {cancelTaskButton}
-          </Box>
-          {decisionError ? <Alert severity="error">{decisionError}</Alert> : null}
-        </DeepResearchDecisionStickyFooter>
-      )}
+      footer={decisionError ? <Alert severity="error" sx={{ m: 2 }}>{decisionError}</Alert> : null}
     /> : pendingInterrupt && isResultReview ? <ResizableDecisionPanel
       title={pendingInterrupt.title || 'Review incomplete result'}
       variant="approval"
@@ -1339,7 +1314,6 @@ export default function DeepResearchTaskPanel({
           >
             {resultReviewContinueLabel(reviewIssueCounts.limitationCount)}
           </Button>
-          {cancelTaskButton}
         </Box>
         {decisionError ? <Alert severity="error">{decisionError}</Alert> : null}
       </DeepResearchDecisionStickyFooter>}
@@ -1354,8 +1328,8 @@ export default function DeepResearchTaskPanel({
       onAction={(action, options) => void decide(action, options)}
     /> : undefined}
     composer={taskContractInvalid ? null : <Box sx={{ pb: 1 }}>
-      {shouldRenderDeepResearchLifecycleChrome(taskContractInvalid, Boolean(task)) ? taskLifecycleBar : null}
-      {shouldRenderDeepResearchComposerInputs(reviewPanelOpen) ? (!task ? (
+      {task ? taskLifecycleBar : null}
+      {!reviewPanelOpen ? (!task ? (
         <ConversationComposer placeholder="Describe a new Deep Research objective…" busy={busy} disabled={!model || requestedWebUnavailable} onSubmit={(value) => void launch(value)} />
       ) : <>
       {task.turns?.length ? <Stack spacing={0.75} sx={{ mb: 1, px: 1 }}>

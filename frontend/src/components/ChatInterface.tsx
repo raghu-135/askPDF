@@ -3466,22 +3466,6 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     ]);
 
     if (!activeThread) {
-        if (deepResearchOpen && deepResearchUrlRestoreError && !isTestRuntime) {
-            return (
-                <Paper elevation={0} sx={{ height: '100%', p: 3 }}>
-                    <Alert severity="error" sx={{ mb: 2 }}>{deepResearchUrlRestoreError}</Alert>
-                    <Button
-                        variant="outlined"
-                        onClick={() => {
-                            setDeepResearchOpen(false);
-                            setDeepResearchUrlRestoreError(null);
-                        }}
-                    >
-                        Dismiss
-                    </Button>
-                </Paper>
-            );
-        }
         return (
             <Paper elevation={0} sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3, bgcolor: theme.palette.background.default, color: theme.palette.text.primary }}>
                 <Box sx={{ textAlign: "center" }}>

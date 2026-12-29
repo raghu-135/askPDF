@@ -49,18 +49,3 @@ export const deepResearchBootstrapForSearch = (
     restore: 'invalid',
   };
 };
-
-export type ChatSurfaceWithoutThread =
-  | { kind: 'deep_research_error'; message: string }
-  | { kind: 'no_thread_selected' };
-
-/** Matches ChatInterface empty-home vs invalid deep-research link surfaces. */
-export const chatSurfaceWithoutActiveThread = (
-  deepResearchOpen: boolean,
-  deepResearchUrlRestoreError: string | null,
-): ChatSurfaceWithoutThread => {
-  if (deepResearchOpen && deepResearchUrlRestoreError) {
-    return { kind: 'deep_research_error', message: deepResearchUrlRestoreError };
-  }
-  return { kind: 'no_thread_selected' };
-};
