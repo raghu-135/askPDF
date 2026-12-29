@@ -93,6 +93,7 @@ import ThreadForkDialog, { MemoryCopyMode } from './ThreadForkDialog';
 import ProjectSettingsForm from './workbench/ProjectSettingsForm';
 import ThreadStatsList, { threadDocumentsFromMeta } from './workbench/ThreadStatsList';
 import { flexTruncateSx, singleLineTruncateSx } from '../lib/truncation';
+import { threadSidebarHeaderStateSignature } from '../lib/thread-sidebar-header-state.ts';
 import { selectFieldVariant } from '../theme';
 
 
@@ -911,15 +912,19 @@ const ThreadSidebar: React.FC<ThreadSidebarProps> = ({
     selectionOnly,
   ]);
 
-  useEffect(() => {
-    onHeaderStateChange?.(headerState);
-  }, [headerState, onHeaderStateChange]);
+  const onHeaderStateChangeRef = useRef(onHeaderStateChange);
+  onHeaderStateChangeRef.current = onHeaderStateChange;
+  const headerStateRef = useRef(headerState);
+  headerStateRef.current = headerState;
+  const headerStateSignature = threadSidebarHeaderStateSignature(headerState);
 
   useEffect(() => {
-    return () => {
-      onHeaderStateChange?.(null);
-    };
-  }, [onHeaderStateChange]);
+    onHeaderStateChangeRef.current?.(headerStateRef.current);
+  }, [headerStateSignature]);
+
+  useEffect(() => () => {
+    onHeaderStateChangeRef.current?.(null);
+  }, []);
 
   useEffect(() => {
     const list = threadListRef.current;

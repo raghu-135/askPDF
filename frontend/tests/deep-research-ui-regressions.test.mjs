@@ -29,12 +29,9 @@ test('Advanced settings accordion summary does not nest interactive buttons', ()
   assert.doesNotMatch(summaryBlock, /<Button/);
 });
 
-test('Deep Research URL sync skips redundant history.replaceState writes', () => {
-  assert.match(chatInterfaceSource, /readDeepResearchWorkspaceUrlState\(\)/);
-  assert.match(
-    chatInterfaceSource,
-    /current\?\.open === desired\.open && current\.taskId === desired\.taskId/,
-  );
+test('Deep Research URL slice is reported to the workspace URL sync layer', () => {
+  assert.match(chatInterfaceSource, /onDeepResearchUrlSliceChange\?\./);
+  assert.match(chatInterfaceSource, /taskId: deepResearchOpen \? deepResearchTaskId : null/);
 });
 
 test('Deep Research playback publishing guards unchanged playback keys', () => {

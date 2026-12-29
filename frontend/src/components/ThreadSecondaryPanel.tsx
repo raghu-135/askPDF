@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Box,
   Checkbox,
@@ -16,6 +16,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import FolderCopyIcon from '@mui/icons-material/FolderCopy';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ThreadSidebar, { type ThreadSidebarHeaderState } from './ThreadSidebar';
+import { threadSidebarHeaderStateSignature } from '../lib/thread-sidebar-header-state.ts';
 import type { Project, Thread } from '../lib/api';
 import { flexTruncateSx, singleLineTruncateSx } from '../lib/truncation';
 
@@ -71,10 +72,14 @@ export default function ThreadSecondaryPanel({
   selectedActions?: React.ReactNode;
 }) {
   const [headerState, setHeaderState] = useState<ThreadSidebarHeaderState | null>(null);
-  const handleHeaderStateChange = (state: ThreadSidebarHeaderState | null) => {
-    setHeaderState(state);
+  const handleHeaderStateChange = useCallback((state: ThreadSidebarHeaderState | null) => {
+    setHeaderState((current) => (
+      threadSidebarHeaderStateSignature(current) === threadSidebarHeaderStateSignature(state)
+        ? current
+        : state
+    ));
     onHeaderStateChange?.(state);
-  };
+  }, [onHeaderStateChange]);
   const parentLabel = threadProject?.name || (activeThread?.project_id ? 'Project' : 'Threads');
 
   const renderListActions = () => {

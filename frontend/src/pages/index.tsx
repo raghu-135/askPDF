@@ -34,12 +34,9 @@ import {
   writeWorkspaceResume,
   type WorkspaceResumeState,
 } from '../lib/workspace-resume-state';
-import {
-  canvasDeepLinkResumeState,
-  parseCanvasWorkspaceDeepLink,
-  parseDeepResearchWorkspaceDeepLink,
-  stripCanvasWorkspaceDeepLink,
-} from '../lib/workspace-deep-link.ts';
+import { canvasDeepLinkResumeState } from '../lib/workspace-deep-link.ts';
+import { workspaceUrlBootstrapFromSearch } from '../lib/workspace-url-sync.ts';
+import { useSyncWorkspaceUrl } from '../hooks/useSyncWorkspaceUrl';
 import { closeInstanceTab } from '../lib/instance-tabs.ts';
 import { RESEARCH_CANVAS_TAB_ID } from "../lib/canvas-spec";
 import type { CanvasRef, DocumentCanvasCitationTarget } from "../lib/canvas-spec";
@@ -181,6 +178,16 @@ export default function Home() {
     updateCanvasTab,
   } = useCanvasTabs();
   const [canvasRefreshVersion, setCanvasRefreshVersion] = useState(0);
+  const [deepResearchUrlSlice, setDeepResearchUrlSlice] = useState<{
+    open: boolean;
+    taskId: string | null;
+  }>({ open: false, taskId: null });
+  const [workspaceUrlBootstrapReady, setWorkspaceUrlBootstrapReady] = useState(
+    () => typeof window === 'undefined' || !workspaceUrlBootstrapFromSearch(window.location.search),
+  );
+  const [deepResearchUrlRestore, setDeepResearchUrlRestore] = useState<
+    { taskId: string | null } | 'invalid' | null
+  >(null);
   const pendingDocumentCitationRef = useRef<DocumentCanvasCitationTarget | null>(null);
   const [chunkInspectorTab, setChunkInspectorTab] = useState<DocumentWorkspaceTab | null>(null);
 
@@ -345,6 +352,8 @@ export default function Home() {
       }
     } else {
       setActiveThread(null);
+      setDeepResearchUrlSlice({ open: false, taskId: null });
+      setDeepResearchUrlRestore(null);
       const homeTabs = buildHomeWorkspaceTabs();
       const resolved = resolveWorkspaceResume({
         contextKey: 'home',
@@ -355,50 +364,6 @@ export default function Home() {
       setIsBrowserActive(false);
     }
   }, [clearCanvasTabs, clearTraces, confirmDiscardMemoryCurator, hydrateResumedDocumentTab, memoryManagerIntent, openCanvas, persistWorkspaceResume, setActiveCanvasId, setActiveTraceId, setCanvasRefreshVersion]);
-
-  const canvasDeepLinkHandledRef = useRef(false);
-  const [deepResearchUrlRestore, setDeepResearchUrlRestore] = useState<
-    { taskId: string | null } | 'invalid' | null
-  >(null);
-  useEffect(() => {
-    if (canvasDeepLinkHandledRef.current || typeof window === 'undefined') return;
-    const link = parseCanvasWorkspaceDeepLink(window.location.search);
-    if (!link) return;
-    canvasDeepLinkHandledRef.current = true;
-    void getThread(link.threadId)
-      .then((thread) => handleThreadSelect(thread, {
-        resumeOverride: canvasDeepLinkResumeState(link.canvasId),
-      }))
-      .then(() => {
-        stripCanvasWorkspaceDeepLink();
-      })
-      .catch((error) => {
-        console.error('Failed to open canvas deep link', error);
-        canvasDeepLinkHandledRef.current = false;
-      });
-  }, [handleThreadSelect]);
-
-  const deepResearchDeepLinkHandledRef = useRef(false);
-  useEffect(() => {
-    if (deepResearchDeepLinkHandledRef.current || typeof window === 'undefined') return;
-    const link = parseDeepResearchWorkspaceDeepLink(window.location.search);
-    if (!link) return;
-    deepResearchDeepLinkHandledRef.current = true;
-    if (!link.valid) {
-      setDeepResearchUrlRestore('invalid');
-      return;
-    }
-    void getThread(link.threadId)
-      .then((thread) => {
-        setDeepResearchUrlRestore({ taskId: link.taskId });
-        return handleThreadSelect(thread);
-      })
-      .catch((error) => {
-        console.error('Failed to open Deep Research deep link', error);
-        setDeepResearchUrlRestore('invalid');
-        deepResearchDeepLinkHandledRef.current = false;
-      });
-  }, [handleThreadSelect]);
 
   const handleProjectSelect = useCallback(async (project: Project) => {
     if (memoryManagerIntent && !confirmDiscardMemoryCurator()) return;
@@ -413,6 +378,8 @@ export default function Home() {
     setMemoryCuratorDirty(false);
     setActiveThread(null);
     setThreadProject(null);
+    setDeepResearchUrlSlice({ open: false, taskId: null });
+    setDeepResearchUrlRestore(null);
     setActiveProject(project);
     setPdfTabs([]);
     setCachedPdfFileHash(null);
@@ -514,6 +481,8 @@ export default function Home() {
     setActiveThread(null);
     setActiveProject(null);
     setThreadProject(null);
+    setDeepResearchUrlSlice({ open: false, taskId: null });
+    setDeepResearchUrlRestore(null);
     setProjectModelReady(null);
     setPdfTabs([]);
     const resolved = resolveWorkspaceResume({
@@ -577,6 +546,72 @@ export default function Home() {
     }
   }, [activeThread, handleThreadSelect, isDeletingActiveThread]);
 
+  const workspaceUrlBootstrapHandledRef = useRef(false);
+  useEffect(() => {
+    if (workspaceUrlBootstrapHandledRef.current || typeof window === 'undefined') return;
+    const bootstrap = workspaceUrlBootstrapFromSearch(window.location.search);
+    if (!bootstrap) {
+      setWorkspaceUrlBootstrapReady(true);
+      return;
+    }
+    workspaceUrlBootstrapHandledRef.current = true;
+    if (bootstrap.kind === 'project') {
+      void getProject(bootstrap.projectId)
+        .then((project) => handleProjectSelect(project))
+        .catch((error) => {
+          console.error('Failed to open project from URL', error);
+          workspaceUrlBootstrapHandledRef.current = false;
+        })
+        .finally(() => {
+          setWorkspaceUrlBootstrapReady(true);
+        });
+      return;
+    }
+
+    const deepResearchFromUrl = bootstrap.deepResearch;
+    if (deepResearchFromUrl?.open) {
+      setDeepResearchUrlSlice({
+        open: true,
+        taskId: deepResearchFromUrl.taskId,
+      });
+      setDeepResearchUrlRestore({ taskId: deepResearchFromUrl.taskId });
+    }
+    const resumeOverride = bootstrap.canvasId
+      ? canvasDeepLinkResumeState(bootstrap.canvasId)
+      : undefined;
+    void getThread(bootstrap.threadId)
+      .then((thread) => handleThreadSelect(thread, { resumeOverride }))
+      .catch((error) => {
+        console.error('Failed to open thread from URL', error);
+        if (deepResearchFromUrl?.open) {
+          setDeepResearchUrlRestore('invalid');
+        }
+        workspaceUrlBootstrapHandledRef.current = false;
+      })
+      .finally(() => {
+        setWorkspaceUrlBootstrapReady(true);
+      });
+  }, [handleProjectSelect, handleThreadSelect]);
+
+  const handleDeepResearchUrlSliceChange = useCallback((slice: { open: boolean; taskId: string | null }) => {
+    setDeepResearchUrlSlice((current) => (
+      current.open === slice.open && current.taskId === slice.taskId ? current : slice
+    ));
+  }, []);
+
+  const handleDeepResearchUrlRestoreConsumed = useCallback(() => {
+    setDeepResearchUrlRestore(null);
+  }, []);
+
+  useSyncWorkspaceUrl({
+    activeProjectId: activeProject?.id ?? null,
+    activeThreadId: activeThread?.id ?? null,
+    threadProjectId: activeThread?.project_id ?? threadProject?.id ?? null,
+    activeTabId,
+    activeCanvasId,
+    deepResearchOpen: deepResearchUrlSlice.open,
+    deepResearchTaskId: deepResearchUrlSlice.taskId,
+  }, { enabled: workspaceUrlBootstrapReady });
 
   // Handle PDF upload - create new tab or focus existing
   const handlePdfUploaded = async (data: any) => {
@@ -1517,6 +1552,8 @@ export default function Home() {
                 <ChatInterface
                   activeThread={thread}
                   deepResearchUrlRestore={deepResearchUrlRestore}
+                  onDeepResearchUrlSliceChange={handleDeepResearchUrlSliceChange}
+                  onDeepResearchUrlRestoreConsumed={handleDeepResearchUrlRestoreConsumed}
                   chatSentences={chatSentences}
                   setChatSentences={setChatSentences}
                   setChatPlaybackSourceKey={setChatPlaybackSourceKey}

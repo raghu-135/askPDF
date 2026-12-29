@@ -5,7 +5,6 @@ import {
   parseCanvasWorkspaceDeepLink,
   parseDeepResearchWorkspaceDeepLink,
   canvasDeepLinkResumeState,
-  stripCanvasWorkspaceDeepLink,
   WORKSPACE_VIEW_DEEP_RESEARCH,
 } from '../src/lib/workspace-deep-link.ts';
 import { RESEARCH_CANVAS_TAB_ID } from '../src/lib/canvas-spec.ts';
@@ -46,10 +45,6 @@ test('canvasDeepLinkResumeState selects research canvas tab', () => {
   const state = canvasDeepLinkResumeState('my-canvas');
   assert.equal(state.tabId, RESEARCH_CANVAS_TAB_ID);
   assert.equal(state.canvasId, 'my-canvas');
-});
-
-test('stripCanvasWorkspaceDeepLink is safe without a browser window', () => {
-  assert.doesNotThrow(() => stripCanvasWorkspaceDeepLink());
 });
 
 test('parseDeepResearchWorkspaceDeepLink requires thread and deep_research view', () => {
