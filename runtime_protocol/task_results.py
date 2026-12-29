@@ -157,6 +157,28 @@ def normalize_runtime_task_result(value: Any, *, artifacts: tuple[RuntimeArtifac
     )
 
 
+def runtime_delivery_answer_text(result: Mapping[str, Any]) -> str:
+    """Read the user-visible answer text from a runtime or product delivery mapping."""
+
+    if not isinstance(result, Mapping):
+        return ""
+    nested = result.get("runtime_task_result")
+    if isinstance(nested, Mapping):
+        text = str(nested.get("text") or "").strip()
+        if text:
+            return text
+    task_result = result.get("task_result")
+    if isinstance(task_result, Mapping):
+        text = str(task_result.get("text") or "").strip()
+        if text:
+            return text
+    for key in ("final_answer", "answer", "text"):
+        text = str(result.get(key) or "").strip()
+        if text:
+            return text
+    return ""
+
+
 def runtime_task_result_summary(result: RuntimeTaskResult) -> dict[str, Any]:
     return {
         "outcome": result.status.value,

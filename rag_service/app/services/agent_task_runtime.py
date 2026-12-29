@@ -774,12 +774,11 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 continue
     todos = await tasks.list_todos(task.id)
     latest_plan = await tasks.get_latest_plan(task.id)
-    plan_capture_by_todo_id: dict[str, bool] = {}
-    if latest_plan is not None:
-        plan_todos = (dict(latest_plan.plan_json or {}).get("todos") or [])
-        for row in plan_todos:
-            if isinstance(row, Mapping) and row.get("id") is not None:
-                plan_capture_by_todo_id[str(row["id"])] = row.get("requires_thread_capture") is True
+    from runtime_protocol.deep_research_todo import plan_todo_immutable_fields_by_id
+
+    plan_fields_by_todo_id = plan_todo_immutable_fields_by_id(
+        latest_plan.plan_json if latest_plan is not None else None,
+    )
     acknowledged_runtime_plan_revision = await tasks.latest_applied_runtime_plan_revision(task.id)
     repository = AgentWorkflowRepository()
     trace = AgentTraceRecorder(run)
@@ -870,7 +869,12 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 "result_summary": todo.result_summary,
                 "artifact_ids": list(todo.artifact_ids_json or []),
                 "version": todo.version,
-                "requires_thread_capture": plan_capture_by_todo_id.get(todo.id, False),
+                "requires_thread_capture": bool(
+                    plan_fields_by_todo_id.get(str(todo.id), {}).get("requires_thread_capture", False),
+                ),
+                "evidence_expectations": list(
+                    plan_fields_by_todo_id.get(str(todo.id), {}).get("evidence_expectations") or [],
+                ),
             } for todo in todos),
             artifact_manifests=tuple(artifact_manifest),
             artifact_contents=dict(artifact_contents),

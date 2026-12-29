@@ -338,7 +338,7 @@ async def merge_delivery_evidence_into_gap_context(
 ) -> dict[str, Any]:
     """Align Result Review delivery gates with resolve_run_evidence_manifest (MCP tool audits, canvases)."""
 
-    from runtime_protocol.research_gaps import manifest_has_document_evidence
+    from runtime_protocol.evidence_manifest import manifest_has_document_evidence
 
     from app.services.agent_task_research_canvases import list_research_canvas_refs_for_task_ids
 

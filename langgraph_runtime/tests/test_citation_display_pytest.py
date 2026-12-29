@@ -21,5 +21,22 @@ def test_build_citation_display_map_indexes_manifest_ids():
     assert mapping["doc:hash:0"] == "zephyr.pdf, page 1"
 
 
+def test_build_citation_display_map_persist_shaped_tool_output():
+    file_hash = "c" * 32
+    mapping = build_citation_display_map([
+        {
+            "id": "runtime:abc",
+            "kind": "tool_output",
+            "source_refs": {
+                "sources": [
+                    {"source_id": f"src_{file_hash}", "file_hash": file_hash, "file_name": "paper.pdf", "chunk_id": "c-2"},
+                ],
+            },
+        },
+    ])
+    assert mapping
+    assert any("paper.pdf" in label for label in mapping.values())
+
+
 def test_doc_id_fallback_label_parses_locator():
     assert doc_id_fallback_label("doc:abc:12") == "document, page 12"

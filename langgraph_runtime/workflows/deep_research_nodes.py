@@ -383,27 +383,9 @@ def _validate_requested_result(value: Mapping[str, Any], schema: Mapping[str, An
 
 
 def _todo_payload(todo: Any) -> Dict[str, Any]:
-    payload = {
-        "id": todo.id,
-        "title": todo.title,
-        "description": todo.description,
-        "completion_criteria": todo.completion_criteria,
-        "status": todo.status,
-        "priority": todo.priority,
-        "required": todo.required,
-        "dependency_ids": list(todo.dependency_ids_json or []),
-        "profile_id": todo.profile_id,
-        "attempt": todo.attempt,
-        "max_attempts": todo.max_attempts,
-        "progress": todo.progress,
-        "result_summary": todo.result_summary,
-        "artifact_ids": list(todo.artifact_ids_json or []),
-        "version": todo.version,
-        "requires_thread_capture": bool(getattr(todo, "requires_thread_capture", False)),
-    }
-    if getattr(todo, "execution_key", None):
-        payload["execution_key"] = todo.execution_key
-    return payload
+    from runtime_protocol.deep_research_todo import runtime_task_todo_state_dict
+
+    return runtime_task_todo_state_dict(todo)
 
 
 def _structured_output_strategy_for_model(model_name: str, preferred: str) -> str:

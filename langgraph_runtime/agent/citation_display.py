@@ -41,10 +41,12 @@ def manifest_entry_display_label(entry: Mapping[str, Any]) -> str | None:
 
 
 def build_citation_display_map(manifest: Any) -> dict[str, str]:
+    from runtime_protocol.evidence_manifest import manifest_entries_for_grounding
+
     if not isinstance(manifest, list):
         return {}
     result: dict[str, str] = {}
-    for entry in manifest:
+    for entry in manifest_entries_for_grounding(manifest):
         if not isinstance(entry, Mapping):
             continue
         label = manifest_entry_display_label(entry)

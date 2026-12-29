@@ -184,9 +184,73 @@ def flatten_task_evidence_manifest(entries: Any) -> list[dict[str, Any]]:
 
 
 def manifest_entries_for_grounding(manifest: Any) -> list[dict[str, Any]]:
-    """Return manifest rows used for canvas grounding and citation catalogs."""
+    """Return citeable manifest rows for grounding, citation labels, and evidence gates."""
 
     return flatten_task_evidence_manifest(manifest)
+
+
+def manifest_rows_for_evidence_semantics(manifest: Any) -> list[dict[str, Any]]:
+    """Rows every evidence consumer should read (flattened sources + persist-shaped tool signals)."""
+
+    rows = manifest_entries_for_grounding(manifest)
+    for entry in content_bearing_manifest_entries(manifest):
+        provenance = entry.get("provenance") if isinstance(entry.get("provenance"), Mapping) else {}
+        sources = _sources_from_entry(entry)
+        tool_name = str(provenance.get("tool_name") or entry.get("tool_name") or "").strip()
+        result_count = int(entry.get("result_count") or 0) if entry.get("result_count") is not None else len(sources)
+        if not tool_name and not sources and not entry.get("file_hash"):
+            continue
+        rows.append({
+            **dict(entry),
+            "tool_name": tool_name,
+            "result_count": result_count,
+        })
+    return rows
+
+
+def _sources_from_entry(entry: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    source_refs = entry.get("source_refs")
+    if isinstance(source_refs, Mapping):
+        return [value for value in source_refs.get("sources") or [] if isinstance(value, Mapping)]
+    if isinstance(entry.get("sources"), list):
+        return [value for value in entry["sources"] if isinstance(value, Mapping)]
+    return []
+
+
+_DOCUMENT_EVIDENCE_TOOLS = frozenset({"search_knowledge", "read_context"})
+
+
+def manifest_entry_has_document_evidence(entry: Mapping[str, Any]) -> bool:
+    from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
+
+    for key in ("source_id", "id", "canonical_source_id"):
+        raw = str(entry.get(key) or "").strip()
+        if raw.startswith("doc:") or raw.startswith("src_"):
+            return True
+    if entry.get("file_hash") or entry.get("document_id"):
+        return True
+    for source in _sources_from_entry(entry):
+        if manifest_entry_has_document_evidence(source):
+            return True
+    tool_name = canonical_askpdf_tool_name(str(entry.get("tool_name") or ""))
+    if tool_name in _DOCUMENT_EVIDENCE_TOOLS:
+        result_count = int(entry.get("result_count") or 0)
+        if result_count > 0 or _sources_from_entry(entry):
+            return True
+        if str(entry.get("evidence_type") or "").strip().lower() == "document":
+            return True
+    return False
+
+
+def manifest_has_document_evidence(manifest: Any) -> bool:
+    """True when persist-shaped or flattened manifest rows establish document evidence."""
+
+    if not isinstance(manifest, list):
+        return False
+    for entry in manifest_rows_for_evidence_semantics(manifest):
+        if isinstance(entry, Mapping) and manifest_entry_has_document_evidence(entry):
+            return True
+    return False
 
 
 def citation_menu_rows_from_manifest(manifest: Any, *, limit: int = 40) -> list[dict[str, Any]]:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
-from runtime_protocol.research_gaps import manifest_has_document_evidence
+from runtime_protocol.evidence_manifest import manifest_has_document_evidence
 
 
 DOCUMENT_EVIDENCE_TOOLS = frozenset({"search_knowledge", "read_context"})

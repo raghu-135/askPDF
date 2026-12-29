@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Mapping
 
+from runtime_protocol.evidence_manifest import manifest_has_document_evidence
+
 _OBJECTIVE_WEB_EVIDENCE_PATTERN = re.compile(
     r"\b(web\s+search|live\s+web|industry\s+(?:benchmark|comparison)|external\s+sources?|web\s+benchmarks?)\b",
     re.IGNORECASE,
@@ -60,32 +62,6 @@ def limitation_topic_keys(text: str) -> set[str]:
     if "web search is off" in lowered or "web benchmarks" in lowered:
         topics.add("web_off")
     return topics
-
-
-_DOCUMENT_EVIDENCE_TOOLS = frozenset({"search_knowledge", "read_context"})
-
-
-def manifest_has_document_evidence(manifest: Any) -> bool:
-    if not isinstance(manifest, list):
-        return False
-    from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
-
-    for entry in manifest:
-        if not isinstance(entry, Mapping):
-            continue
-        for key in ("source_id", "id", "canonical_source_id"):
-            raw = str(entry.get(key) or "").strip()
-            if raw.startswith("doc:") or raw.startswith("src_"):
-                return True
-        if entry.get("file_hash") or entry.get("document_id"):
-            return True
-        tool_name = canonical_askpdf_tool_name(str(entry.get("tool_name") or ""))
-        if tool_name in _DOCUMENT_EVIDENCE_TOOLS:
-            if int(entry.get("result_count") or 0) > 0:
-                return True
-            if str(entry.get("evidence_type") or "").strip().lower() == "document":
-                return True
-    return False
 
 
 def filter_stale_index_readiness_gaps(
@@ -379,7 +355,9 @@ def augment_task_delivery_gaps(
         merged.append("research_canvas_unpublished: Required research canvas was not published for this run.")
     manifest = result.get("task_evidence_manifest")
     has_doc_manifest = manifest_has_document_evidence(manifest)
-    final_text = str(result.get("final_answer") or result.get("answer") or "")
+    from runtime_protocol.task_results import runtime_delivery_answer_text
+
+    final_text = runtime_delivery_answer_text(result)
     if canvas_required and not has_doc_manifest and not text_cites_document_evidence(final_text):
         merged.append("document_read_failed: Page text from the attached PDF was not retrieved before synthesis.")
     if not has_doc_manifest and _subagent_document_read_failures(result):
