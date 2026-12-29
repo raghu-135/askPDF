@@ -87,6 +87,8 @@ async def test_project_chat_result_existing_turn_empty_answer_becomes_failed():
         repo = repo_cls.return_value
         repo.get_run = AsyncMock(return_value=SimpleNamespace(run_metadata_json={}, task_id=None, parent_run_id=None))
         repo.list_chat_turns_for_run = AsyncMock(return_value=[existing])
+        repo.list_runs_for_thread = AsyncMock(return_value=[])
+        repo.update_runtime_projection = AsyncMock()
         await projection.project_chat_result(
             thread_id="thread-1",
             question="Hi",
