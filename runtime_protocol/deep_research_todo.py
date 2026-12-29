@@ -6,7 +6,7 @@ from typing import Any, Mapping
 
 BROWSER_RESEARCHER_PROFILE_ID = "browser_researcher"
 
-NON_TERMINAL_TODO_STATUSES = frozenset({"pending", "ready", "running"})
+NON_TERMINAL_TODO_STATUSES = frozenset({"pending", "ready", "queued", "running"})
 
 
 def task_todos_include_non_terminal(todos: Any) -> bool:

@@ -13,7 +13,9 @@ from langgraph_runtime.workflows.deep_research_nodes import (
     _raise_planner_plan_invalid,
     deep_task_synthesizer,
 )
-from langgraph_runtime.workflows.state import merge_task_todos
+from langgraph_runtime.workflows import deep_research_nodes
+from langgraph_runtime.workflows.state import merge_task_todos, task_todos_replace
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.deep_research_todo import non_terminal_todo_ids
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
@@ -64,17 +66,132 @@ def test_subagent_history_preserves_running_status():
 
 def test_merge_task_todos_prefers_running_over_pending():
     merged = merge_task_todos(
-        [{"id": "todo-1", "status": "pending", "progress": 0}],
-        [{"id": "todo-1", "status": "running", "progress": 0, "attempt": 1}],
+        [{"id": "todo-1", "status": "pending", "progress": 0, "plan_revision": 1}],
+        [{"id": "todo-1", "status": "running", "progress": 0, "attempt": 1, "plan_revision": 1}],
     )
     assert merged[0]["status"] == "running"
+
+
+def test_merge_task_todos_replace_resets_failed_todo_on_new_plan_revision():
+    merged = merge_task_todos(
+        [{"id": "todo-1", "status": "failed", "plan_revision": 1}],
+        task_todos_replace(2, [{"id": "todo-1", "status": "pending"}]),
+    )
+    assert len(merged) == 1
+    assert merged[0]["status"] == "pending"
+    assert merged[0]["plan_revision"] == 2
+
+
+def test_merge_task_todos_replace_drops_todos_removed_from_plan():
+    merged = merge_task_todos(
+        [
+            {"id": "todo-1", "status": "completed", "plan_revision": 1},
+            {"id": "todo-2", "status": "failed", "plan_revision": 1},
+        ],
+        task_todos_replace(2, [{"id": "todo-1", "status": "completed"}, {"id": "todo-3", "status": "pending"}]),
+    )
+    by_id = {row["id"]: row for row in merged}
+    assert set(by_id) == {"todo-1", "todo-3"}
+    assert by_id["todo-3"]["status"] == "pending"
 
 
 def test_non_terminal_todo_ids_helper():
     assert non_terminal_todo_ids([
         {"id": "a", "status": "completed"},
         {"id": "b", "status": "running"},
-    ]) == ["b"]
+        {"id": "c", "status": "queued"},
+    ]) == ["b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_invoke_tool_for_node_raises_browser_invalid_url(monkeypatch):
+    from langgraph_runtime.workflows import runtime_invocation
+
+    async def failing_executor(tool_input, config=None):
+        raise AgentRuntimeError(
+            "browser_invalid_url",
+            "URL must include a host.",
+            retryable=False,
+        )
+
+    monkeypatch.setattr(
+        runtime_invocation,
+        "resolve_tool_executor",
+        lambda tool_name, *, caller_node, config: failing_executor,
+    )
+    with pytest.raises(AgentRuntimeError) as error:
+        await runtime_invocation.invoke_tool_for_node(
+            "browser_navigate",
+            {"url": "BLEU benchmark site"},
+            state={},
+            config={"configurable": {"tool_call_id": "call-browser"}},
+            node="deep_subagent",
+            started=0.0,
+        )
+    assert error.value.code == "browser_invalid_url"
+
+
+@pytest.mark.asyncio
+async def test_subagent_browser_invalid_url_fails_without_second_model_turn(monkeypatch):
+    model_calls = 0
+
+    async def fake_call_model(*args, **kwargs):
+        nonlocal model_calls
+        model_calls += 1
+        return ('{"action":"tool","tool":"browser_navigate"}', {})
+
+    def fake_tool_input(decision, tool_name, default_query):
+        return {"url": "BLEU benchmark site"}, None
+
+    async def failing_tool(*args, **kwargs):
+        raise AgentRuntimeError(
+            "browser_invalid_url",
+            "URL must include a host.",
+            retryable=False,
+        )
+
+    monkeypatch.setattr(deep_research_nodes, "_call_model", fake_call_model)
+    monkeypatch.setattr(deep_research_nodes, "_subagent_tool_input_or_observation", fake_tool_input)
+    monkeypatch.setattr(deep_research_nodes, "invoke_tool_for_node", failing_tool)
+    monkeypatch.setattr(deep_research_nodes, "tool_config_for_node", lambda *args, **kwargs: config)
+    monkeypatch.setattr(deep_research_nodes, "append_tool_event_for_node", lambda *args, **kwargs: None)
+
+    class _FakeServices:
+        cancellation = None
+
+        async def consume_budget(self, *args, **kwargs):
+            return {}
+
+        def execution_span(self):
+            return __import__("contextlib").nullcontext()
+
+    services = _FakeServices()
+    state = {
+        "question": "Research BLEU",
+        "task_plan": {"objective": "Research BLEU", "success_criteria": []},
+        "task_limits": {"max_tool_calls_per_subagent": 3},
+        "allowed_tool_ids": [],
+    }
+    config: dict = {"configurable": {"agent_run_id": "run-1"}}
+    item = {"todo": {"id": "todo-1", "profile_id": "browser_researcher", "title": "Browse"}}
+    with pytest.raises(AgentRuntimeError) as error:
+        await deep_research_nodes._invoke_profile_tools_loop(
+            state,
+            config,
+            item,
+            services,
+            ["browser_navigate"],
+            [],
+            3,
+            [],
+            objective="Research BLEU",
+            work_item="Browse",
+            query="Research BLEU",
+            todo=item["todo"],
+            tool_call_ids=[],
+        )
+    assert error.value.code == "browser_invalid_url"
+    assert model_calls == 1
 
 
 @pytest.mark.asyncio

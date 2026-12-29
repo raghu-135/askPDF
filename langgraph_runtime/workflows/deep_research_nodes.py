@@ -70,7 +70,11 @@ from langgraph_runtime.runtime_support.task_results import (
     normalize_runtime_task_result,
     runtime_task_result_summary,
 )
-from langgraph_runtime.workflows.state import consume_task_result_packets, task_result_packet_identity
+from langgraph_runtime.workflows.state import (
+    consume_task_result_packets,
+    task_result_packet_identity,
+    task_todos_replace,
+)
 from langgraph_runtime.prompts.loaders import get_deep_research_policy
 from langgraph_runtime.agent.canvas_v2_authoring import (
     canvas_emit_enabled,
@@ -1330,7 +1334,10 @@ Todos are evidence-gathering work only (search, inspect, validate). Do not add t
             *[dict(value) for value in state.get("task_plan_changes") or [] if isinstance(value, Mapping)],
             plan_change,
         ],
-        "task_todos": [_todo_payload(todo) for todo in todos],
+        "task_todos": task_todos_replace(
+            revision.revision,
+            [_todo_payload(todo) for todo in todos],
+        ),
         "task_work_items": [],
         "task_memory_snapshot": memory_snapshot,
         "task_course_corrections": [
@@ -1437,7 +1444,10 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
         pause_requested = await services.pause_requested()
     if boundary or corrections or pause_requested:
         return {
-            "task_todos": [_todo_payload(todo) for todo in await services.list_todos(str(state.get("agent_task_id") or ""))],
+            "task_todos": task_todos_replace(
+                int(state.get("task_plan_revision") or 0),
+                [_todo_payload(todo) for todo in await services.list_todos(str(state.get("agent_task_id") or ""))],
+            ),
             "task_work_items": [],
             "task_budget_usage": budget_snapshot,
             "task_budget_boundary": boundary or {},

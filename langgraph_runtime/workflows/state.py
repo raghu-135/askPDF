@@ -14,6 +14,7 @@ from langgraph_runtime.workflows.node_catalog import (
 
 NODE_RUNTIME_CONFIG_KEY = "agent_workflow_node_runtime"
 TASK_RESULT_PACKET_CONSUME_KEY = "__consume_task_result_packets__"
+TASK_TODOS_REPLACE_KEY = "__task_todos_replace__"
 
 
 class WorkflowBudgetExceeded(RuntimeError):
@@ -158,17 +159,47 @@ _TODO_STATUS_PRECEDENCE = {
 }
 
 
+def task_todos_stored_plan_revision(todos: List[Any] | None) -> int:
+    if not isinstance(todos, list):
+        return 0
+    revisions = [
+        int(item.get("plan_revision") or 0)
+        for item in todos
+        if isinstance(item, Mapping) and item.get("plan_revision") is not None
+    ]
+    return max(revisions) if revisions else 0
+
+
+def task_todos_replace(plan_revision: int, todos: List[Any]) -> dict[str, Any]:
+    """Authoritative task_todos update for a new or refreshed plan revision."""
+
+    revision = int(plan_revision)
+    rows = [
+        {**dict(item), "plan_revision": revision}
+        for item in todos
+        if isinstance(item, Mapping)
+    ]
+    return {
+        TASK_TODOS_REPLACE_KEY: True,
+        "task_plan_revision": revision,
+        "todos": rows,
+    }
+
+
 def _merge_task_todo_row(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
     merged = dict(left)
     for key, value in right.items():
         if key == "status":
             left_status = str(left.get("status") or "pending")
             right_status = str(value or "pending")
-            merged["status"] = (
-                left_status
-                if _TODO_STATUS_PRECEDENCE.get(left_status, 0) >= _TODO_STATUS_PRECEDENCE.get(right_status, 0)
-                else right_status
-            )
+            left_prec = _TODO_STATUS_PRECEDENCE.get(left_status, 0)
+            right_prec = _TODO_STATUS_PRECEDENCE.get(right_status, 0)
+            if left_prec >= 100 and right_prec < 100:
+                merged["status"] = left_status
+            elif right_prec >= 100 and left_prec < 100:
+                merged["status"] = right_status
+            else:
+                merged["status"] = left_status if left_prec >= right_prec else right_status
         elif key == "progress":
             merged["progress"] = max(int(left.get("progress") or 0), int(value or 0))
         elif key == "attempt":
@@ -178,11 +209,21 @@ def _merge_task_todo_row(left: Mapping[str, Any], right: Mapping[str, Any]) -> d
     return merged
 
 
-def merge_task_todos(left: List[Any], right: List[Any]) -> List[Any]:
-    """Merge parallel deep-research todo rows by id, preserving in-flight status."""
+def merge_task_todos(left: List[Any], right: Any) -> List[Any]:
+    """Merge same-revision todo rows by id; newer plan revisions replace the list."""
+
+    if isinstance(right, dict) and right.get(TASK_TODOS_REPLACE_KEY):
+        replace_revision = int(right.get("task_plan_revision") or 0)
+        left_revision = task_todos_stored_plan_revision(left if isinstance(left, list) else None)
+        if replace_revision < left_revision:
+            return [dict(item) for item in (left or []) if isinstance(item, Mapping)]
+        return [dict(item) for item in (right.get("todos") or []) if isinstance(item, Mapping)]
+
+    if not isinstance(right, list):
+        return [dict(item) for item in (left or []) if isinstance(item, Mapping)]
 
     by_id: dict[str, dict[str, Any]] = {}
-    for source in (left or [], right or []):
+    for source in (left or [], right):
         for item in source:
             if not isinstance(item, Mapping) or not item.get("id"):
                 continue

@@ -814,7 +814,7 @@ async def apply_neutral_task_completion(
                     (await session.execute(select(AgentTaskTodo).where(AgentTaskTodo.task_id == task_id))).scalars().all()
                 )
                 blocking = _projection_non_terminal_todo_blocker(all_todos)
-                if blocking and needs_review:
+                if blocking:
                     raise RuntimeTaskProjectionConflict(
                         f"runtime completion blocked while todos are non-terminal: {sorted(blocking)}"
                     )
@@ -1419,7 +1419,7 @@ async def apply_runtime_task_delta(
                     policy, max_rounds, review_round = _incomplete_disposition(run, task_result)
                     needs_review = bool(warnings or gaps or task_result.get("status") == "completed_with_warnings")
                     blocking_todos = _projection_non_terminal_todo_blocker(all_todos)
-                    if blocking_todos and needs_review:
+                    if blocking_todos:
                         raise RuntimeTaskProjectionConflict(
                             f"runtime completion blocked while todos are non-terminal: {sorted(blocking_todos)}"
                         )
