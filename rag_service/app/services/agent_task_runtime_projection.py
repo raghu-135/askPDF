@@ -475,20 +475,7 @@ async def _resolved_delivery_gap_context(
     *,
     result_envelope: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from app.product_orchestration.repository import AgentWorkflowRepository
-
     base = _delivery_gap_context(task, task_result, result_envelope=result_envelope)
-    run_events = await AgentWorkflowRepository().list_run_events(run.id)
-    artifacts = list(
-        (
-            await session.execute(
-                select(AgentTaskArtifact).where(
-                    AgentTaskArtifact.task_id == task.id,
-                    AgentTaskArtifact.deleted_at.is_(None),
-                )
-            )
-        ).scalars().all()
-    )
     return await merge_delivery_evidence_into_gap_context(
         base,
         task=task,

@@ -28,10 +28,15 @@ from langgraph_runtime.workflows.runtime_invocation import (
 from langgraph_runtime.workflows.parallel_runtime import parallel_retryable_error
 from langgraph_runtime.workflows.cancellation import ChatRunCancellationRequested
 from langgraph_runtime.workflows.deep_research_execution import (
-    BROWSER_RESEARCHER_PROFILE_ID,
     TodoRecord,
     run_cancellable,
     services_from_config,
+)
+from runtime_protocol.deep_research_todo import (
+    BROWSER_RESEARCHER_PROFILE_ID,
+    completed_todo_repair_snapshot,
+    completed_todo_immutable_plan_fields,
+    COMPLETED_TODO_IMMUTABLE_PLAN_FIELD_NAMES,
 )
 from langgraph_runtime.mcp_client import coerce_tool_arguments
 from langgraph_runtime.mcp_media_store import clear_mcp_images_for_tool_calls, get_mcp_images
@@ -1044,10 +1049,6 @@ def _raw_plan_errors(
         ))
 
     candidate_by_id = {str(todo.get("id")): todo for todo in raw_todos if isinstance(todo, Mapping) and todo.get("id")}
-    # These are the product-owned todo fields. Runtime-only proposal fields
-    # such as evidence_expectations are not present in persisted prior todo
-    # records and must not make an otherwise unchanged completed todo fail.
-    immutable_fields = ("title", "description", "completion_criteria", "dependency_ids", "priority", "required", "profile_id")
     for prior in prior_todos:
         if str(prior.get("status") or "").lower() != "completed":
             continue
@@ -1056,11 +1057,10 @@ def _raw_plan_errors(
         if candidate is None:
             errors.append(_plan_error(f"todos[{todo_id}]", "completed_todo_changed", f"Completed todo '{todo_id}' is missing."))
             continue
-        defaults = {"dependency_ids": [], "priority": 50, "required": True}
-        for field in immutable_fields:
-            candidate_value = candidate.get(field, defaults.get(field))
-            prior_value = prior.get(field, defaults.get(field))
-            if candidate_value != prior_value:
+        prior_fields = completed_todo_immutable_plan_fields(prior)
+        candidate_fields = completed_todo_immutable_plan_fields(candidate)
+        for field in COMPLETED_TODO_IMMUTABLE_PLAN_FIELD_NAMES:
+            if prior_fields[field] != candidate_fields[field]:
                 errors.append(_plan_error(
                     f"todos[{todo_id}].{field}", "completed_todo_changed",
                     f"Completed todo '{todo_id}' cannot change field '{field}'.",
@@ -1218,14 +1218,7 @@ Todos are evidence-gathering work only (search, inspect, validate). Do not add t
             previous = attempts[-1]
             previous_errors = previous.get("errors") if isinstance(previous.get("errors"), list) else []
             completed_prior = [
-                {
-                    key: value.get(key)
-                    for key in (
-                        "id", "title", "description", "completion_criteria", "dependency_ids",
-                        "priority", "required", "profile_id", "status",
-                    )
-                    if key in value
-                }
+                completed_todo_repair_snapshot(value)
                 for value in prior_todos
                 if isinstance(value, Mapping) and str(value.get("status") or "").lower() == "completed"
             ]

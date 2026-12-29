@@ -2348,20 +2348,46 @@ async def align_product_owned_review_state(task_id: str, run_id: str) -> AgentTa
         return task
 
 
-def _completed_todo_immutable_fields(todo: Any) -> dict[str, Any]:
-    dependency_ids = list(todo.dependency_ids_json or [])
+def _plan_todo_rows_by_id(plan_json: Mapping[str, Any] | None) -> dict[str, Mapping[str, Any]]:
+    rows = (plan_json or {}).get("todos") if isinstance(plan_json, Mapping) else None
+    if not isinstance(rows, list):
+        return {}
     return {
-        "title": str(todo.title or ""),
-        "description": str(todo.description or ""),
-        "completion_criteria": str(todo.completion_criteria or ""),
-        "profile_id": str(todo.profile_id or ""),
-        "dependency_ids": dependency_ids,
-        "priority": int(todo.priority or 0),
-        "required": bool(todo.required),
+        str(row.get("id")): row
+        for row in rows
+        if isinstance(row, Mapping) and row.get("id")
     }
 
 
-def _validate_plan_preserves_completed(existing: Iterable[Any], proposal: DeepResearchPlanProposal) -> None:
+def _completed_todo_immutable_fields(
+    todo: Any,
+    *,
+    plan_todo_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    from runtime_protocol.deep_research_todo import completed_todo_immutable_plan_fields
+
+    plan_row = (plan_todo_by_id or {}).get(str(todo.id)) or {}
+    return completed_todo_immutable_plan_fields({
+        "title": todo.title,
+        "description": todo.description,
+        "completion_criteria": todo.completion_criteria,
+        "profile_id": todo.profile_id,
+        "dependency_ids": list(todo.dependency_ids_json or []),
+        "priority": int(todo.priority or 0),
+        "required": bool(todo.required),
+        "requires_thread_capture": plan_row.get("requires_thread_capture"),
+        "evidence_expectations": plan_row.get("evidence_expectations"),
+    })
+
+
+def _validate_plan_preserves_completed(
+    existing: Iterable[Any],
+    proposal: DeepResearchPlanProposal,
+    *,
+    prior_plan_todos: Mapping[str, Mapping[str, Any]] | None = None,
+) -> None:
+    from runtime_protocol.deep_research_todo import completed_todo_immutable_plan_fields
+
     proposed = {value.id: value for value in proposal.todos}
     for todo in existing:
         if str(todo.status or "") != "completed":
@@ -2372,16 +2398,18 @@ def _validate_plan_preserves_completed(existing: Iterable[Any], proposal: DeepRe
                 "plan_completed_todo_changed",
                 "Completed todos cannot be removed from the plan",
             )
-        proposed_fields = {
+        proposed_fields = completed_todo_immutable_plan_fields({
             "title": item.title,
             "description": item.description,
             "completion_criteria": item.completion_criteria,
-            "profile_id": item.profile_id.value,
+            "profile_id": item.profile_id,
             "dependency_ids": list(item.dependency_ids),
             "priority": int(item.priority),
             "required": bool(item.required),
-        }
-        if _completed_todo_immutable_fields(todo) != proposed_fields:
+            "requires_thread_capture": item.requires_thread_capture,
+            "evidence_expectations": list(item.evidence_expectations),
+        })
+        if _completed_todo_immutable_fields(todo, plan_todo_by_id=prior_plan_todos) != proposed_fields:
             raise AgentTaskConflict(
                 "plan_completed_todo_changed",
                 "Completed todos cannot be modified",
@@ -2469,8 +2497,23 @@ async def respond_to_plan_review(
                 existing_todos = list((await session.execute(
                     select(AgentTaskTodo).where(AgentTaskTodo.task_id == task.id)
                 )).scalars().all())
+                latest_revision = (
+                    await session.execute(
+                        select(AgentTaskPlanRevision)
+                        .where(AgentTaskPlanRevision.task_id == task.id)
+                        .order_by(AgentTaskPlanRevision.revision.desc())
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                prior_plan_todos = _plan_todo_rows_by_id(
+                    latest_revision.plan_json if latest_revision is not None else None,
+                )
                 try:
-                    _validate_plan_preserves_completed(existing_todos, plan)
+                    _validate_plan_preserves_completed(
+                        existing_todos,
+                        plan,
+                        prior_plan_todos=prior_plan_todos,
+                    )
                 except AgentTaskConflict:
                     raise
                 except ValueError as exc:

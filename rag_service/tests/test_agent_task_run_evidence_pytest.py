@@ -96,16 +96,6 @@ async def test_run_evidence_api_returns_projection_manifest(monkeypatch):
     )
     monkeypatch.setattr(agent_tasks_api, "_owned_task", AsyncMock())
     monkeypatch.setattr(agent_tasks_api.repository, "list_task_runs", AsyncMock(return_value=[run]))
-    monkeypatch.setattr(
-        agent_tasks_api.repository,
-        "list_artifacts",
-        AsyncMock(return_value=[]),
-    )
-    monkeypatch.setattr(
-        agent_tasks_api.AgentWorkflowRepository,
-        "list_run_events",
-        AsyncMock(return_value=[]),
-    )
 
     payload = await agent_tasks_api.get_agent_task_run_evidence("task-1", "run-1", thread_id="thread-1")
 

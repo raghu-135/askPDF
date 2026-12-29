@@ -12,13 +12,12 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Mapping, MutableMapping, Protocol, TypeVar
 
 from langgraph_runtime.runtime_support.cancellation import race_with_cancellation
+from runtime_protocol.deep_research_todo import BROWSER_RESEARCHER_PROFILE_ID, todo_requires_thread_capture
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
 
 T = TypeVar("T")
 Compactor = Callable[[str], Awaitable[tuple[str, Mapping[str, Any]]]]
-
-BROWSER_RESEARCHER_PROFILE_ID = "browser_researcher"
 
 
 def select_concurrency_limited_eligible(
@@ -92,7 +91,7 @@ class TodoRecord:
             dependency_ids_json=list(data.get("dependency_ids") or data.get("dependency_ids_json") or []),
             artifact_ids_json=list(data.get("artifact_ids") or data.get("artifact_ids_json") or []),
             execution_key=str(data["execution_key"]) if data.get("execution_key") else None,
-            requires_thread_capture=bool(data.get("requires_thread_capture")),
+            requires_thread_capture=todo_requires_thread_capture(data),
         )
 
 
