@@ -16,7 +16,12 @@ def test_manifest_entry_display_label_uses_file_name_and_page():
 
 def test_build_citation_display_map_indexes_manifest_ids():
     mapping = build_citation_display_map([
-        {"source_id": "doc:hash:0", "file_name": "zephyr.pdf", "page_number": 1},
+        {
+            "kind": "retrieval_source",
+            "source_id": "doc:hash:0",
+            "file_name": "zephyr.pdf",
+            "page_number": 1,
+        },
     ])
     assert mapping["doc:hash:0"] == "zephyr.pdf, page 1"
 

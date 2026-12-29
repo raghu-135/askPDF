@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from langgraph_runtime.workflows.answer_nodes import finalizer_node
+from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
 
 
 @pytest.mark.asyncio
@@ -19,7 +20,10 @@ async def test_finalizer_surfaces_required_canvas_publish_failure():
         "final_answer": "Research summary in chat.",
         "task_canvas_draft": draft,
         "task_canvas_publish_required": True,
-        "task_evidence_manifest": [{"source_id": source_id}],
+        "task_evidence_manifest": persist_shaped_search_manifest(
+            file_hash=file_hash,
+            chunk_id="c-1",
+        ),
         "task_incomplete_reasons": [],
         "task_result_warnings": [],
     }
@@ -57,7 +61,10 @@ async def test_finalizer_blocks_ungrounded_canvas_when_publish_required():
         "final_answer": "Chat summary.",
         "task_canvas_draft": draft,
         "task_canvas_publish_required": True,
-        "task_evidence_manifest": [{"source_id": f"doc:{file_hash}:c-real"}],
+        "task_evidence_manifest": persist_shaped_search_manifest(
+            file_hash=file_hash,
+            chunk_id="c-real",
+        ),
         "task_incomplete_reasons": [],
         "task_result_warnings": [],
     }

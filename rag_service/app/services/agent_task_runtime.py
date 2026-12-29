@@ -776,6 +776,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
     latest_plan = await tasks.get_latest_plan(task.id)
     from runtime_protocol.deep_research_todo import plan_todo_immutable_fields_by_id
 
+    # Immutable completed-todo plan fields (capture flag, expectations, etc.) live on plan JSON, not DB todo rows.
     plan_fields_by_todo_id = plan_todo_immutable_fields_by_id(
         latest_plan.plan_json if latest_plan is not None else None,
     )
