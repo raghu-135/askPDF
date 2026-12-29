@@ -444,9 +444,7 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
     ):
         from runtime_protocol.research_gaps import canvas_draft_grounded_in_manifest
 
-        from runtime_protocol.evidence_manifest import manifest_entries_for_grounding
-
-        manifest = manifest_entries_for_grounding(state.get("task_evidence_manifest") or [])
+        manifest = state.get("task_evidence_manifest") or []
         if state.get("task_canvas_publish_required") and not canvas_draft_grounded_in_manifest(draft, manifest):
             published = {
                 "ok": False,

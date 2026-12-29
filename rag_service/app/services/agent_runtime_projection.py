@@ -221,21 +221,20 @@ class AgentRuntimeProjection:
                 agent_trace_refs_json=projected.get("agent_trace_refs"),
             )
         else:
-            answer = str(
-                projected.get("final_answer")
-                or projected.get("answer")
-                or (getattr(existing, "payload", None) or {}).get("answer")
-                or ""
-            )
+            projected_answer = str(projected.get("final_answer") or projected.get("answer") or "").strip()
             turn_status = ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed"
-            if turn_status == ChatTurnStatus.COMPLETED.value and not answer.strip():
+            if turn_status == ChatTurnStatus.COMPLETED.value and not projected_answer:
                 turn_status = "failed"
                 projected["agent_error"] = {
                     "code": "answer_empty",
                     "safe_message": "The assistant did not produce an answer for this turn.",
                     "message": "The assistant did not produce an answer for this turn.",
                 }
-                answer = str((projected.get("agent_error") or {}).get("safe_message") or answer)
+                answer = str((projected.get("agent_error") or {}).get("safe_message") or "")
+            else:
+                answer = projected_answer or str(
+                    (getattr(existing, "payload", None) or {}).get("answer") or ""
+                )
             if str(getattr(existing, "id", "") or ""):
                 updated = await update_chat_turn_result(
                     str(existing.id),
