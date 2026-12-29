@@ -14,9 +14,9 @@ const panelSource = fs.readFileSync(
 
 test('ThreadSidebar header state sync uses a stable callback ref', () => {
   assert.match(sidebarSource, /onHeaderStateChangeRef/);
-  assert.match(sidebarSource, /onHeaderStateChangeRef\.current\?.\(headerState\)/);
+  assert.match(sidebarSource, /onHeaderStateChangeRef\.current\?\.\(headerStateRef\.current\)/);
+  assert.match(sidebarSource, /headerStateSignature/);
   assert.doesNotMatch(sidebarSource, /\[headerState, onHeaderStateChange\]/);
-  assert.doesNotMatch(sidebarSource, /\[onHeaderStateChange\]/);
 });
 
 test('ThreadSecondaryPanel memoizes header state bridge', () => {
