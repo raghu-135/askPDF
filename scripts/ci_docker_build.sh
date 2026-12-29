@@ -81,6 +81,7 @@ docker tag askpdf-hermes-runtime askpdf-hermes-runtime:ci
 bash scripts/ci_product_compose_build.sh
 
 # Integration-only services (gateway builds from service:hermes-upstream).
+bash scripts/ensure_hermes_upstream_clone.sh
 RUNTIME_CI_BUILD_SERVICES=(hermes-upstream fake-llm hermes)
 echo "Building runtime integration services (no duplicate rag/langgraph/test rebuild): ${RUNTIME_CI_BUILD_SERVICES[*]}"
 runtime_compose askpdf-ci-prefetch build "${RUNTIME_CI_BUILD_SERVICES[@]}"

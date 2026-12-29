@@ -9,6 +9,9 @@ source "$(dirname "$0")/ci_common.sh"
 
 cp -f .env.ci .env
 
+echo "Materializing pinned hermes-agent checkout for compose build context"
+bash "$ROOT/scripts/ensure_hermes_upstream_clone.sh"
+
 resolve_built_service_image() {
   local project="$1"
   local service="$2"
