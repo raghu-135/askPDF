@@ -160,6 +160,15 @@ def flatten_task_evidence_manifest(entries: Any) -> list[dict[str, Any]]:
                 seen.add(row_key)
                 flattened.append(dict(entry))
             continue
+        citeable_flat_entry = not kind and any(
+            entry.get(key) for key in ("source_id", "file_hash", "document_id", "canonical_source_id")
+        )
+        if citeable_flat_entry:
+            row_key = str(entry.get("source_id") or entry.get("id") or entry.get("file_hash") or "")
+            if row_key and row_key not in seen:
+                seen.add(row_key)
+                flattened.append(dict(entry))
+            continue
         if kind and kind not in CONTENT_MANIFEST_KINDS:
             continue
         artifact_row = dict(entry)
