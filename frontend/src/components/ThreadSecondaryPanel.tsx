@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Box,
   Checkbox,
@@ -16,6 +16,8 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import FolderCopyIcon from '@mui/icons-material/FolderCopy';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ThreadSidebar, { type ThreadSidebarHeaderState } from './ThreadSidebar';
+import DeepResearchInvalidLinkSurface from './DeepResearchInvalidLinkSurface';
+import { threadSidebarHeaderStateSignature } from '../lib/thread-sidebar-header-state.ts';
 import type { Project, Thread } from '../lib/api';
 import { flexTruncateSx, singleLineTruncateSx } from '../lib/truncation';
 
@@ -46,6 +48,8 @@ export default function ThreadSecondaryPanel({
   renderConversation,
   renderSelectedTitle,
   selectedActions,
+  invalidDeepResearchLink,
+  onDismissInvalidDeepResearchLink,
 }: {
   activeThread: Thread | null;
   activeProject?: Project | null;
@@ -69,12 +73,18 @@ export default function ThreadSecondaryPanel({
   renderConversation?: (thread: Thread) => React.ReactNode;
   renderSelectedTitle?: (thread: Thread) => React.ReactNode;
   selectedActions?: React.ReactNode;
+  invalidDeepResearchLink?: boolean;
+  onDismissInvalidDeepResearchLink?: () => void;
 }) {
   const [headerState, setHeaderState] = useState<ThreadSidebarHeaderState | null>(null);
-  const handleHeaderStateChange = (state: ThreadSidebarHeaderState | null) => {
-    setHeaderState(state);
+  const handleHeaderStateChange = useCallback((state: ThreadSidebarHeaderState | null) => {
+    setHeaderState((current) => (
+      threadSidebarHeaderStateSignature(current) === threadSidebarHeaderStateSignature(state)
+        ? current
+        : state
+    ));
     onHeaderStateChange?.(state);
-  };
+  }, [onHeaderStateChange]);
   const parentLabel = threadProject?.name || (activeThread?.project_id ? 'Project' : 'Threads');
 
   const renderListActions = () => {
@@ -301,6 +311,8 @@ export default function ThreadSecondaryPanel({
           <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             {renderConversation(activeThread)}
           </Box>
+        ) : invalidDeepResearchLink && onDismissInvalidDeepResearchLink ? (
+          <DeepResearchInvalidLinkSurface onDismiss={onDismissInvalidDeepResearchLink} />
         ) : (
           <Box sx={{ height: '100%', overflow: 'auto' }}>
             <ThreadSidebar

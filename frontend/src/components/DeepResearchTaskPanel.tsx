@@ -913,7 +913,52 @@ export default function DeepResearchTaskPanel({
     && !showSteerForm
     && !(composerSurface === 'read_only_seed' && composerSeed.trim()),
   );
-  const cancelControl = taskControls.find((control) => control.action === 'cancel');
+  const taskLifecycleBar = task ? (
+    <Box sx={{ borderTop: 1, borderColor: 'divider', py: 0.75, px: 1, mb: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap">
+        <Chip size="small" label={formatAgentTaskStatus(task.status)} color={task.status === 'completed' ? 'success' : task.status === 'failed' ? 'error' : task.status === 'recovery_required' ? 'warning' : 'primary'} />
+        <Typography variant="caption">Attempt {selectedRun?.attempt || 0} of {runs.length}</Typography>
+        <IconButton size="small" aria-label="Previous attempt" disabled={runIndex <= 0} onClick={() => setRunIndex((value) => value - 1)}><NavigateBeforeIcon fontSize="small" /></IconButton>
+        <IconButton size="small" aria-label="Next attempt" disabled={runIndex < 0 || runIndex >= runs.length - 1} onClick={() => setRunIndex((value) => value + 1)}><NavigateNextIcon fontSize="small" /></IconButton>
+        <Box sx={{ flex: 1 }} />
+        {compactLifecycle ? <>
+          <Button
+            size="small"
+            startIcon={<MoreVertIcon />}
+            onClick={(event) => setLifecycleMenuAnchor(event.currentTarget)}
+          >
+            Actions
+          </Button>
+          <Menu anchorEl={lifecycleMenuAnchor} open={Boolean(lifecycleMenuAnchor)} onClose={() => setLifecycleMenuAnchor(null)}>
+            {taskControls.map(({ action, label, availability }) => (
+              <MenuItem
+                key={action}
+                disabled={busy || !availability.enabled}
+                title={availability.disabledReason}
+                onClick={() => { setLifecycleMenuAnchor(null); void command(action); }}
+              >
+                {label}
+              </MenuItem>
+            ))}
+            <MenuItem disabled={!selectedRun || !onOpenTrace} onClick={() => { setLifecycleMenuAnchor(null); void openTrace(); }}>Debug Trace</MenuItem>
+          </Menu>
+        </> : <>
+          {taskControls.map(({ action, label, availability }) => (
+            <Button
+              key={action}
+              size="small"
+              color={action === 'cancel' ? 'error' : 'primary'}
+              disabled={busy || !availability.enabled}
+              title={availability.disabledReason}
+              onClick={() => void command(action)}
+            >{label}</Button>
+          ))}
+          <Button size="small" startIcon={<BugReportIcon />} disabled={!selectedRun || !onOpenTrace} onClick={() => void openTrace()}>Debug Trace</Button>
+        </>}
+      </Stack>
+      <LinearProgress variant="determinate" value={task.progress} sx={{ mt: 0.75 }} />
+    </Box>
+  ) : null;
   const timelineCitationSources = useMemo(
     () => citationSourcesFromTimelineItems(items),
     [items],
@@ -1186,18 +1231,6 @@ export default function DeepResearchTaskPanel({
           <Button size="small" variant="contained" disabled={Boolean(decisionSubmitting) || !pendingInterrupt.provisional_answer || !budgetReviewAvailability.enabled} onClick={() => void respondToBudgetReview('accept_partial')}>Finish with partial answer</Button>
           <Button size="small" variant="outlined" disabled={Boolean(decisionSubmitting) || !budgetReviewAvailability.enabled} title="Uses another research tranche" onClick={() => void respondToBudgetReview('continue')}>Continue research (more budget)</Button>
           <Button size="small" variant="outlined" disabled={Boolean(decisionSubmitting) || !reviewGuidance.trim() || !budgetReviewAvailability.enabled} title="Uses another research tranche" onClick={() => void respondToBudgetReview('steer')}>Apply guidance and continue</Button>
-          {cancelControl?.availability.visible ? (
-            <Button
-              size="small"
-              color="error"
-              variant="text"
-              disabled={busy || Boolean(decisionSubmitting) || !cancelControl.availability.enabled}
-              title={cancelControl.availability.disabledReason}
-              onClick={() => void command('cancel')}
-            >
-              Cancel task
-            </Button>
-          ) : null}
         </Box>
         {decisionError ? <Alert severity="error">{decisionError}</Alert> : null}
       </DeepResearchDecisionStickyFooter>}
@@ -1281,18 +1314,6 @@ export default function DeepResearchTaskPanel({
           >
             {resultReviewContinueLabel(reviewIssueCounts.limitationCount)}
           </Button>
-          {cancelControl?.availability.visible ? (
-            <Button
-              size="small"
-              color="error"
-              variant="text"
-              disabled={busy || Boolean(decisionSubmitting) || !cancelControl.availability.enabled}
-              title={cancelControl.availability.disabledReason}
-              onClick={() => void command('cancel')}
-            >
-              Cancel task
-            </Button>
-          ) : null}
         </Box>
         {decisionError ? <Alert severity="error">{decisionError}</Alert> : null}
       </DeepResearchDecisionStickyFooter>}
@@ -1306,52 +1327,9 @@ export default function DeepResearchTaskPanel({
       rootRef={panelRef}
       onAction={(action, options) => void decide(action, options)}
     /> : undefined}
-    composer={reviewPanelOpen || taskContractInvalid ? null : <Box sx={{ pb: 1 }}>
-      {task && <Box sx={{ borderTop: 1, borderColor: 'divider', py: 0.75, px: 1, mb: 1 }}>
-        <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap">
-          <Chip size="small" label={formatAgentTaskStatus(task.status)} color={task.status === 'completed' ? 'success' : task.status === 'failed' ? 'error' : task.status === 'recovery_required' ? 'warning' : 'primary'} />
-          <Typography variant="caption">Attempt {selectedRun?.attempt || 0} of {runs.length}</Typography>
-          <IconButton size="small" aria-label="Previous attempt" disabled={runIndex <= 0} onClick={() => setRunIndex((value) => value - 1)}><NavigateBeforeIcon fontSize="small" /></IconButton>
-          <IconButton size="small" aria-label="Next attempt" disabled={runIndex < 0 || runIndex >= runs.length - 1} onClick={() => setRunIndex((value) => value + 1)}><NavigateNextIcon fontSize="small" /></IconButton>
-          <Box sx={{ flex: 1 }} />
-          {compactLifecycle ? <>
-            <Button
-              size="small"
-              startIcon={<MoreVertIcon />}
-              onClick={(event) => setLifecycleMenuAnchor(event.currentTarget)}
-            >
-              Actions
-            </Button>
-            <Menu anchorEl={lifecycleMenuAnchor} open={Boolean(lifecycleMenuAnchor)} onClose={() => setLifecycleMenuAnchor(null)}>
-              {taskControls.map(({ action, label, availability }) => (
-                <MenuItem
-                  key={action}
-                  disabled={busy || !availability.enabled}
-                  title={availability.disabledReason}
-                  onClick={() => { setLifecycleMenuAnchor(null); void command(action); }}
-                >
-                  {label}
-                </MenuItem>
-              ))}
-              <MenuItem disabled={!selectedRun || !onOpenTrace} onClick={() => { setLifecycleMenuAnchor(null); void openTrace(); }}>Debug Trace</MenuItem>
-            </Menu>
-          </> : <>
-            {taskControls.map(({ action, label, availability }) => (
-              <Button
-                key={action}
-                size="small"
-                color={action === 'cancel' ? 'error' : 'primary'}
-                disabled={busy || !availability.enabled}
-                title={availability.disabledReason}
-                onClick={() => void command(action)}
-              >{label}</Button>
-            ))}
-            <Button size="small" startIcon={<BugReportIcon />} disabled={!selectedRun || !onOpenTrace} onClick={() => void openTrace()}>Debug Trace</Button>
-          </>}
-        </Stack>
-        <LinearProgress variant="determinate" value={task.progress} sx={{ mt: 0.75 }} />
-      </Box>}
-      {!task ? (
+    composer={taskContractInvalid ? null : <Box sx={{ pb: 1 }}>
+      {task ? taskLifecycleBar : null}
+      {!reviewPanelOpen ? (!task ? (
         <ConversationComposer placeholder="Describe a new Deep Research objective…" busy={busy} disabled={!model || requestedWebUnavailable} onSubmit={(value) => void launch(value)} />
       ) : <>
       {task.turns?.length ? <Stack spacing={0.75} sx={{ mb: 1, px: 1 }}>
@@ -1488,7 +1466,7 @@ export default function DeepResearchTaskPanel({
           </Typography>
         </Box>
       ) : null}
-      </>}
+      </>) : null}
     </Box>}
   />;
 }

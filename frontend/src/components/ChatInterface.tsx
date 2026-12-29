@@ -35,10 +35,10 @@ import {
   shouldSeedChatComposer,
 } from '../lib/composer-seed-routing';
 import {
-  readDeepResearchWorkspaceUrlState,
-  stripDeepResearchWorkspaceDeepLink,
-  writeDeepResearchWorkspaceUrlState,
-} from '../lib/workspace-deep-link';
+  DEEP_RESEARCH_TASK_NOT_ON_THREAD_MESSAGE,
+  DEEP_RESEARCH_TASKS_LOAD_FAILED_MESSAGE,
+  resolveDeepResearchUrlRestorePhase,
+} from '../lib/deep-research-url-restore.ts';
 import { classifyPendingInterrupt } from '../lib/interrupt-contract.ts';
 import { publishConversationSentences } from '../lib/conversation-sentence-publish';
 import { getChatComposerState } from '../lib/chat-composer-state';
@@ -851,6 +851,8 @@ export interface ChatInterfaceProps {
     onOpenMemoryReview?: (draftContent?: string) => void;
     testRuntime?: BuilderTestConversationRuntime;
     deepResearchUrlRestore?: { taskId: string | null } | 'invalid' | null;
+    onDeepResearchUrlSliceChange?: (slice: { open: boolean; taskId: string | null }) => void;
+    onDeepResearchUrlRestoreConsumed?: () => void;
 }
 
 export type ChatTraceDescriptor = {
@@ -894,6 +896,8 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     onOpenMemoryReview,
     testRuntime,
     deepResearchUrlRestore = null,
+    onDeepResearchUrlSliceChange,
+    onDeepResearchUrlRestoreConsumed,
 }) => {
     const settingsRegistry = useThreadChatSettingsRegistryOptional();
     const registerThreadSettings = settingsRegistry?.registerSettings;
@@ -1250,19 +1254,14 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
         );
         previousThreadIdRef.current = activeThread?.id ?? null;
         if (reset) {
-            deepResearchUrlRestoreAppliedRef.current = false;
-            setDeepResearchUrlRestoreError(null);
-            setDeepResearchOpen(reset.deepResearchOpen);
-            setDeepResearchTaskId(reset.deepResearchTaskId);
-            setDeepResearchComposerSeed('');
-            setDeepResearchComposerSeedVersion(0);
-            setDeepResearchStructuredSeed(null);
-            if (!isTestRuntime) {
-                if (activeThread?.id) {
-                    writeDeepResearchWorkspaceUrlState(activeThread.id, { open: false, taskId: null });
-                } else {
-                    stripDeepResearchWorkspaceDeepLink();
-                }
+            if (deepResearchUrlRestore == null) {
+                deepResearchUrlRestoreAppliedRef.current = false;
+                setDeepResearchUrlRestoreError(null);
+                setDeepResearchOpen(reset.deepResearchOpen);
+                setDeepResearchTaskId(reset.deepResearchTaskId);
+                setDeepResearchComposerSeed('');
+                setDeepResearchComposerSeedVersion(0);
+                setDeepResearchStructuredSeed(null);
             }
         }
         if (activeThread) {
@@ -1281,42 +1280,53 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             setHumanReviewError(null);
             setHumanReviewEditText('');
         }
-    }, [activeThread?.id, isTestRuntime, resetLiveExecutionEvents]);
+    }, [activeThread?.id, deepResearchUrlRestore, isTestRuntime, resetLiveExecutionEvents]);
 
     useEffect(() => {
         if (isTestRuntime || deepResearchUrlRestoreAppliedRef.current) return;
-        if (deepResearchUrlRestore === 'invalid') {
+        const phase = resolveDeepResearchUrlRestorePhase(deepResearchUrlRestore, {
+            applied: false,
+            activeThreadId: activeThread?.id ?? null,
+        });
+        if (phase.kind === 'idle' || phase.kind === 'wait_for_thread') return;
+        if (phase.kind === 'invalid') {
             deepResearchUrlRestoreAppliedRef.current = true;
             setDeepResearchOpen(true);
-            setDeepResearchUrlRestoreError('This Deep Research link is invalid or the thread could not be loaded.');
+            setDeepResearchUrlRestoreError(phase.message);
+            onDeepResearchUrlRestoreConsumed?.();
             return;
         }
-        if (!activeThread || !deepResearchUrlRestore) return;
+        if (!activeThread) return;
         deepResearchUrlRestoreAppliedRef.current = true;
         setDeepResearchOpen(true);
-        if (deepResearchUrlRestore.taskId) {
+        if (phase.taskId) {
             void listAgentTasks(activeThread.id)
                 .then((tasks) => {
-                    const match = tasks.find((task) => task.id === deepResearchUrlRestore.taskId);
+                    const match = tasks.find((task) => task.id === phase.taskId);
                     if (match) {
                         setDeepResearchTaskId(match.id);
                     } else {
-                        setDeepResearchUrlRestoreError('The requested Deep Research task is not on this thread.');
+                        setDeepResearchUrlRestoreError(DEEP_RESEARCH_TASK_NOT_ON_THREAD_MESSAGE);
                     }
                 })
                 .catch(() => {
-                    setDeepResearchUrlRestoreError('Deep Research tasks could not be loaded for this link.');
+                    setDeepResearchUrlRestoreError(DEEP_RESEARCH_TASKS_LOAD_FAILED_MESSAGE);
+                })
+                .finally(() => {
+                    onDeepResearchUrlRestoreConsumed?.();
                 });
+            return;
         }
-    }, [activeThread?.id, deepResearchUrlRestore, isTestRuntime]);
+        onDeepResearchUrlRestoreConsumed?.();
+    }, [activeThread?.id, deepResearchUrlRestore, isTestRuntime, onDeepResearchUrlRestoreConsumed]);
 
     useEffect(() => {
-        if (!activeThread || isTestRuntime || !deepResearchOpen) return;
-        const desired = { open: true as const, taskId: deepResearchTaskId };
-        const current = readDeepResearchWorkspaceUrlState();
-        if (current?.open === desired.open && current.taskId === desired.taskId) return;
-        writeDeepResearchWorkspaceUrlState(activeThread.id, desired);
-    }, [activeThread?.id, deepResearchOpen, deepResearchTaskId, isTestRuntime]);
+        if (isTestRuntime) return;
+        onDeepResearchUrlSliceChange?.({
+            open: deepResearchOpen,
+            taskId: deepResearchOpen ? deepResearchTaskId : null,
+        });
+    }, [deepResearchOpen, deepResearchTaskId, isTestRuntime, onDeepResearchUrlSliceChange]);
 
     useEffect(() => {
         const parentThreadId = activeThread?.thread_metadata?.fork?.parent_thread_id;
@@ -3456,23 +3466,6 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
     ]);
 
     if (!activeThread) {
-        if (deepResearchOpen && deepResearchUrlRestoreError && !isTestRuntime) {
-            return (
-                <Paper elevation={0} sx={{ height: '100%', p: 3 }}>
-                    <Alert severity="error" sx={{ mb: 2 }}>{deepResearchUrlRestoreError}</Alert>
-                    <Button
-                        variant="outlined"
-                        onClick={() => {
-                            setDeepResearchOpen(false);
-                            setDeepResearchUrlRestoreError(null);
-                            stripDeepResearchWorkspaceDeepLink();
-                        }}
-                    >
-                        Dismiss
-                    </Button>
-                </Paper>
-            );
-        }
         return (
             <Paper elevation={0} sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3, bgcolor: theme.palette.background.default, color: theme.palette.text.primary }}>
                 <Box sx={{ textAlign: "center" }}>
@@ -3489,10 +3482,8 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
 
     const closeDeepResearch = () => {
         setDeepResearchOpen(false);
+        setDeepResearchTaskId(null);
         setDeepResearchUrlRestoreError(null);
-        if (activeThread) {
-            writeDeepResearchWorkspaceUrlState(activeThread.id, { open: false, taskId: null });
-        }
     };
 
     if (deepResearchOpen && !isTestRuntime) {
@@ -3534,7 +3525,6 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
             onContextBudgetChange={setContextBudget}
             onTaskSelect={(taskId) => {
                 setDeepResearchTaskId(taskId);
-                writeDeepResearchWorkspaceUrlState(activeThread.id, { open: true, taskId });
             }}
             onBack={closeDeepResearch}
             onOpenTrace={onOpenTrace}
@@ -3696,7 +3686,6 @@ const PersistentChatInterface: React.FC<ChatInterfaceProps> = ({
                         onSelect={(taskId) => {
                             setDeepResearchTaskId(taskId);
                             setDeepResearchOpen(true);
-                            writeDeepResearchWorkspaceUrlState(activeThread.id, { open: true, taskId });
                         }}
                     />
                 )}
