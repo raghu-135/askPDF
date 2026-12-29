@@ -48,6 +48,13 @@ def test_browser_capture_required_detection():
     )
 
 
+def test_todo_requires_thread_capture_from_structured_field():
+    from runtime_protocol.deep_research_todo import todo_requires_thread_capture
+
+    assert todo_requires_thread_capture({"requires_thread_capture": True}) is True
+    assert todo_requires_thread_capture({"title": "save to thread capture"}) is False
+
+
 @pytest.mark.asyncio
 async def test_answer_reviser_preserves_previous_answer_when_model_empty():
     state = {

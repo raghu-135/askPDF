@@ -70,6 +70,7 @@ class TodoRecord:
     dependency_ids_json: list[str] = field(default_factory=list)
     artifact_ids_json: list[str] = field(default_factory=list)
     execution_key: str | None = None
+    requires_thread_capture: bool = False
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any], **overrides: Any) -> "TodoRecord":
@@ -91,6 +92,7 @@ class TodoRecord:
             dependency_ids_json=list(data.get("dependency_ids") or data.get("dependency_ids_json") or []),
             artifact_ids_json=list(data.get("artifact_ids") or data.get("artifact_ids_json") or []),
             execution_key=str(data["execution_key"]) if data.get("execution_key") else None,
+            requires_thread_capture=bool(data.get("requires_thread_capture")),
         )
 
 
@@ -724,6 +726,7 @@ def _todo_dict(todo: Any) -> dict[str, Any]:
         "attempt": todo.attempt, "max_attempts": todo.max_attempts, "progress": todo.progress,
         "result_summary": todo.result_summary, "artifact_ids": list(todo.artifact_ids_json or []),
         "version": todo.version,
+        "requires_thread_capture": bool(getattr(todo, "requires_thread_capture", False)),
     }
 
 

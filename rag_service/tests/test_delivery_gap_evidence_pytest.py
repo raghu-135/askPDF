@@ -49,8 +49,6 @@ async def test_merge_delivery_evidence_uses_mcp_tool_audit_for_document_manifest
         {"workflow_id": "deep_research_agent", "final_answer": "summary"},
         task=task,
         run=run,
-        artifacts=[],
-        run_events=[run_event],
     )
 
     gaps = augment_task_delivery_gaps(

@@ -774,6 +774,12 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 continue
     todos = await tasks.list_todos(task.id)
     latest_plan = await tasks.get_latest_plan(task.id)
+    plan_capture_by_todo_id: dict[str, bool] = {}
+    if latest_plan is not None:
+        plan_todos = (dict(latest_plan.plan_json or {}).get("todos") or [])
+        for row in plan_todos:
+            if isinstance(row, Mapping) and row.get("id") is not None:
+                plan_capture_by_todo_id[str(row["id"])] = row.get("requires_thread_capture") is True
     acknowledged_runtime_plan_revision = await tasks.latest_applied_runtime_plan_revision(task.id)
     repository = AgentWorkflowRepository()
     trace = AgentTraceRecorder(run)
@@ -864,6 +870,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 "result_summary": todo.result_summary,
                 "artifact_ids": list(todo.artifact_ids_json or []),
                 "version": todo.version,
+                "requires_thread_capture": plan_capture_by_todo_id.get(todo.id, False),
             } for todo in todos),
             artifact_manifests=tuple(artifact_manifest),
             artifact_contents=dict(artifact_contents),

@@ -24,7 +24,7 @@ def test_resolve_run_evidence_manifest_prefers_runtime_projection():
         },
     )
 
-    manifest, gaps = resolve_run_evidence_manifest(run, artifacts=[])
+    manifest, gaps = resolve_run_evidence_manifest(run)
 
     assert len(manifest) == 1
     assert manifest[0]["id"] == "artifact-1"
@@ -48,7 +48,7 @@ def test_resolve_run_evidence_manifest_does_not_rebuild_from_persisted_artifacts
         ),
     ]
 
-    manifest, gaps = resolve_run_evidence_manifest(run, artifacts)
+    manifest, gaps = resolve_run_evidence_manifest(run)
 
     assert manifest == []
     assert gaps == []
@@ -75,7 +75,7 @@ def test_resolve_run_evidence_manifest_does_not_invent_from_tool_telemetry():
         },
     )
 
-    manifest, gaps = resolve_run_evidence_manifest(run, artifacts=[])
+    manifest, gaps = resolve_run_evidence_manifest(run)
 
     assert manifest == []
     assert gaps == []

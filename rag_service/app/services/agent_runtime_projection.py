@@ -189,6 +189,7 @@ class AgentRuntimeProjection:
             turn_status = ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed"
             if turn_status == ChatTurnStatus.COMPLETED.value and not answer:
                 turn_status = "failed"
+                projected["status"] = "failed"
                 projected["agent_error"] = {
                     "code": "answer_empty",
                     "safe_message": "The assistant did not produce an answer for this turn.",
@@ -225,6 +226,7 @@ class AgentRuntimeProjection:
             turn_status = ChatTurnStatus.COMPLETED.value if status == ChatTurnStatus.COMPLETED.value else "failed"
             if turn_status == ChatTurnStatus.COMPLETED.value and not projected_answer:
                 turn_status = "failed"
+                projected["status"] = "failed"
                 projected["agent_error"] = {
                     "code": "answer_empty",
                     "safe_message": "The assistant did not produce an answer for this turn.",

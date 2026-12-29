@@ -36,8 +36,28 @@ def test_resolve_run_evidence_manifest_no_telemetry_fallback():
         id="run-1",
         run_metadata_json={"projection": {"runtime_result": {"task_evidence_manifest": []}}},
     )
-    manifest, _ = resolve_run_evidence_manifest(run, artifacts=[])
+    manifest, _ = resolve_run_evidence_manifest(run)
     assert manifest == []
+
+
+def test_product_todo_model_rejects_requires_thread_capture_on_non_browser():
+    from pydantic import ValidationError
+
+    from app.models.deep_research import DeepResearchTodoProposal, SubagentProfileId
+
+    try:
+        DeepResearchTodoProposal(
+            id="todo-1",
+            title="Doc",
+            description="d",
+            completion_criteria="c",
+            profile_id=SubagentProfileId.DOCUMENT,
+            requires_thread_capture=True,
+        )
+        raised = False
+    except ValidationError:
+        raised = True
+    assert raised
 
 
 def test_product_manifest_reload_preserves_source_refs_for_grounding():
@@ -97,3 +117,26 @@ async def test_project_chat_result_existing_turn_empty_answer_becomes_failed():
         )
     update_turn.assert_awaited_once()
     assert update_turn.await_args.kwargs["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_project_chat_result_empty_completed_sets_run_status_failed():
+    projection = AgentRuntimeProjection()
+    with (
+        patch(
+            "app.services.agent_runtime_projection.create_chat_turn",
+            new=AsyncMock(return_value=SimpleNamespace(id="turn-1")),
+        ) as create_turn,
+        patch(
+            "app.services.agent_runtime_projection._resolve_chat_memory_embedding_model",
+            new=AsyncMock(return_value=None),
+        ),
+    ):
+        result = await projection.project_chat_result(
+            thread_id="thread-1",
+            question="Hi",
+            result={"status": "completed", "final_answer": ""},
+            run_context={"agent_run_id": None},
+        )
+    assert result.get("status") == "failed"
+    assert create_turn.await_args.kwargs["status"] == "failed"

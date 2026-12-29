@@ -74,6 +74,25 @@ def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
     assert f"doc:{file_hash}:c-12" in cite_ids
 
 
+def test_citation_menu_rows_skip_non_citeable_artifact_ids():
+    from runtime_protocol.evidence_manifest import citation_menu_rows_from_manifest
+
+    file_hash = "c" * 32
+    rows = citation_menu_rows_from_manifest([
+        {
+            "id": "runtime:deadbeef",
+            "kind": "tool_output",
+            "sha256": "abc",
+            "source_refs": {
+                "sources": [{"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-3"}],
+            },
+        },
+    ])
+    source_ids = {row["source_id"] for row in rows}
+    assert "runtime:deadbeef" not in source_ids
+    assert f"doc:{file_hash}:c-3" in source_ids
+
+
 def test_fabricated_short_src_suffix_does_not_ground():
     file_hash = "e" * 32
     manifest = [

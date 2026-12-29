@@ -28,6 +28,7 @@ RUNTIME_PROTOCOL_UNIT_TEST_TARGETS = (
     REPO_DIR / "runtime_protocol" / "tests" / "test_interrupt_contract.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_evidence_manifest_pytest.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_research_gaps.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_deep_research_todo_pytest.py",
 )
 
 UNIT_TEST_FILES = [

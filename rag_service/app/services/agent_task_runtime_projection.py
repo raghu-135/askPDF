@@ -493,8 +493,6 @@ async def _resolved_delivery_gap_context(
         base,
         task=task,
         run=run,
-        artifacts=artifacts,
-        run_events=run_events,
     )
 
 

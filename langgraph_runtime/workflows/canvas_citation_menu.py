@@ -55,25 +55,10 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
         seen.add(source_id)
         menu.append(entry)
 
-    for entry in manifest_entries_for_grounding(state.get("task_evidence_manifest") or []):
-        if not isinstance(entry, Mapping):
-            continue
-        source_id = str(entry.get("source_id") or entry.get("id") or "").strip()
-        if not source_id:
-            continue
-        summary = entry.get("summary")
-        label = str(
-            entry.get("file_name")
-            or entry.get("title")
-            or (summary.get("title") if isinstance(summary, Mapping) else None)
-            or "Evidence"
-        )[:160]
-        add({
-            "source_id": source_id,
-            "label": label,
-            "page": entry.get("page_start") or entry.get("page"),
-            "sentence_ids": _locator_sentence_ids(entry),
-        })
+    from runtime_protocol.evidence_manifest import citation_menu_rows_from_manifest
+
+    for row in citation_menu_rows_from_manifest(state.get("task_evidence_manifest") or [], limit=limit):
+        add(row)
         if len(menu) >= limit:
             return menu
 
