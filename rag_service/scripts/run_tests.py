@@ -86,6 +86,7 @@ UNIT_TEST_FILES = [
     "test_read_context_pages_pytest.py",
     "test_result_review_canvas_gate_pytest.py",
     "test_delivery_gap_evidence_pytest.py",
+    "test_todo_immutable_plan_fields_pytest.py",
     "test_budget_env_resolution_pytest.py",
     "test_context_budget_pytest.py",
     "test_thread_advanced_settings_pytest.py",
