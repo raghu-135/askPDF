@@ -36,7 +36,12 @@ async def test_artifact_reports_require_matching_content_and_digest():
         todos=None, artifacts=None, budgets=None, cancellation=type("C", (), {"requested": lambda self: False})(),
         events=None, memory=None, state={"runtime_artifacts": []},
     )
-    manifest = {"id": "a1", "sha256": hashlib.sha256(content.encode()).hexdigest(), "byte_size": len(content.encode())}
+    manifest = {
+        "id": "a1",
+        "kind": "tool_output",
+        "sha256": hashlib.sha256(content.encode()).hexdigest(),
+        "byte_size": len(content.encode()),
+    }
     with pytest.raises(AgentRuntimeError, match="unavailable"):
         await services.report_contents({"task_evidence_manifest": [manifest], "task_evidence_gaps": []})
 

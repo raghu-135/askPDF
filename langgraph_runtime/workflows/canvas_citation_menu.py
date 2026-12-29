@@ -8,6 +8,7 @@ from runtime_protocol.canvas_citation_catalog import (
     cite_id_for_retrieval_source,
     citation_catalog_from_citation_menu,
 )
+from runtime_protocol.evidence_manifest import manifest_entries_for_grounding
 from runtime_protocol.canvas_revision_context import format_quoted_canvas_revisions_for_prompt
 
 from langgraph_runtime.workflows.canvas_document_visuals import document_visual_section_from_state
@@ -53,6 +54,13 @@ def citation_menu_from_state(state: Mapping[str, Any], *, limit: int = 40) -> li
             return
         seen.add(source_id)
         menu.append(entry)
+
+    from runtime_protocol.evidence_manifest import citation_menu_rows_from_manifest
+
+    for row in citation_menu_rows_from_manifest(state.get("task_evidence_manifest") or [], limit=limit):
+        add(row)
+        if len(menu) >= limit:
+            return menu
 
     for packet in state.get("evidence_packets") or []:
         if not isinstance(packet, Mapping):

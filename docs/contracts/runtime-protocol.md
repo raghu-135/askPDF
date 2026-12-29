@@ -16,6 +16,27 @@ It defines:
 - task results and evidence
 - transport and validation helpers
 
+## Task evidence manifest
+
+Production persists `task_evidence_manifest` as content-bearing `tool_output` rows (and
+`context_summary` when compacted). Citeable source metadata lives under
+`source_refs.sources`; tool names live in `provenance`. Do not scan raw rows for
+document-evidence gates, citation labels, grounding, or delivery gaps.
+
+Use the shared helpers in `runtime_protocol/evidence_manifest.py`:
+
+| Entry point | Use when |
+| --- | --- |
+| `content_bearing_manifest_entries` | Hash-checked artifact bodies for synthesis |
+| `manifest_entries_for_grounding` | Canvas grounding, citation menus, cite-id catalogs |
+| `manifest_rows_for_evidence_semantics` | Document-evidence detection over persist-shaped rows |
+| `manifest_has_document_evidence` | Boolean document proof (gaps, grounding evaluator, delivery) |
+| `manifest_citation_id_set` | Lowercase cite ids for critic prompts and publish checks |
+
+Persist-shaped rows must use `kind: "tool_output"` with `source_refs` (or explicit
+`kind: "retrieval_source"` entries emitted by flattening). Kind-less flat rows with
+only top-level `source_id` are not a supported manifest shape.
+
 The control plane uses HTTP/SSE adapters to communicate with LangGraph and
 Hermes. Framework-specific identifiers remain inside the owning runtime.
 Product records store only opaque runtime bindings.

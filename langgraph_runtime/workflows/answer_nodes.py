@@ -42,6 +42,7 @@ from langgraph_runtime.workflows.canvas_document_visuals import (
     ensure_canvas_document_visuals_in_state,
     visual_prefetch_graph_update,
 )
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from langgraph_runtime.workflows.canvas_publish import (
     publish_deep_research_canvas_draft,
     synthesize_with_canvas_publish,
@@ -134,6 +135,15 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
             label="Quality-review issues to correct in this single revision",
             limit=evidence_text_limit(state),
         )
+    if node_name == WorkflowNodeType.ANSWER_REVISER.value:
+        draft_answer = str(state.get("final_answer") or "").strip()
+        if draft_answer:
+            context = combine_evidence(
+                context,
+                draft_answer,
+                label="Draft answer to revise (update per quality review; do not return empty)",
+                limit=evidence_text_limit(state),
+            )
     parallel_summary = state.get("parallel_summary") if isinstance(state.get("parallel_summary"), dict) else {}
     dispatch_summary = state.get("dispatch_summary") if isinstance(state.get("dispatch_summary"), dict) else {}
     retrieval_summary = parallel_summary or dispatch_summary
@@ -166,6 +176,7 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         },
         "prompt_summary": prompt_details,
     }
+    previous_answer = str(state.get("final_answer") or "").strip()
     published = await synthesize_with_canvas_publish(
         llm,
         [
@@ -178,7 +189,43 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         started=started,
         failure_data=failure_data,
     )
+    if node_name in {
+        WorkflowNodeType.SYNTHESIZER.value,
+        WorkflowNodeType.ANSWER_REVISER.value,
+        WorkflowNodeType.DIRECT_ANSWER.value,
+    } and not str(published.get("answer") or "").strip():
+        published = await synthesize_with_canvas_publish(
+            llm,
+            [
+                SystemMessage(content=messages["system"]),
+                HumanMessage(content=messages["human"]),
+            ],
+            state=state,
+            config=config,
+            node=node_name,
+            started=started,
+            failure_data=failure_data,
+            bind_publish_tools=False,
+        )
     response = published["response"]
+    answer_revision_empty = False
+    answer_text_raw = str(published.get("answer") or "").strip()
+    if node_name in {
+        WorkflowNodeType.SYNTHESIZER.value,
+        WorkflowNodeType.ANSWER_REVISER.value,
+        WorkflowNodeType.DIRECT_ANSWER.value,
+    }:
+        if not answer_text_raw:
+            if previous_answer:
+                published = {**published, "answer": previous_answer}
+                answer_revision_empty = node_name == WorkflowNodeType.ANSWER_REVISER.value
+            else:
+                raise AgentRuntimeError(
+                    "answer_empty",
+                    "The answer synthesizer returned no user-facing content.",
+                    retryable=True,
+                    details={"node": node_name},
+                )
     data = {
         "status": NodeEventStatus.COMPLETED.value,
         "input_refs": state_evidence_refs(state) or prefetch_refs(state.get("pre_fetch_bundle") or {}),
@@ -190,6 +237,9 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         "prompt_summary": prompt_details,
         "llm_result_summary": {
             "answer_chars": len(published["answer"] or ""),
+            "response_chars": published.get("response_chars"),
+            "content_empty": published.get("content_empty"),
+            "finish_reason": published.get("finish_reason"),
             "reasoning_available": bool(published["reasoning_available"]),
             "reasoning_format": published["reasoning_format"],
             "llm": llm_result_metadata(
@@ -226,6 +276,8 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         "reasoning_format": published["reasoning_format"],
         "node_events": append_event(state, node_name, data, started=started, config=config),
     }
+    if answer_revision_empty:
+        update["answer_revision_empty"] = True
     if published.get("published"):
         update["task_canvas_published"] = True
     elif int(published.get("publish_tool_calls") or 0) > 0:
@@ -442,6 +494,23 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
                     "research_canvas_unpublished",
                 ])),
             }
+    terminal_answer = str(state.get("final_answer") or "").strip()
+    if not terminal_answer and not state.get("clarification_options"):
+        data = {
+            "status": NodeEventStatus.FAILED.value,
+            "answer_chars": 0,
+            "output_preview": {"answer": ""},
+            "error": {"code": "answer_empty", "message": "The workflow completed without a user-facing answer."},
+        }
+        log_node_end(state, WorkflowNodeType.FINALIZER.value, started, data)
+        return {
+            "agent_error": {
+                "code": "answer_empty",
+                "message": "The workflow completed without a user-facing answer.",
+                "retryable": True,
+            },
+            "node_events": append_event(state, WorkflowNodeType.FINALIZER.value, data, started=started, config=config),
+        }
     data = {
         "status": NodeEventStatus.COMPLETED.value,
         "answer_chars": len(state.get("final_answer") or ""),

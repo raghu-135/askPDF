@@ -16,6 +16,11 @@ Uses `docker-compose.yml` plus `docker-compose.cloud-agent.override.yml` with
 `COMPOSE_PROFILES=hermes` so containers reach Postgres, Weaviate, and runtimes
 via `host.docker.internal`, and so the host OpenRouter proxy on `:12345` serves
 `LLM_API_URL` on cloud VMs (keys come from agent secrets, never committed or logged).
+`stack` rebuilds every compose service with a `build:` section (including
+`browser-capture`, `frontend`, `rag-service`, `langgraph-runtime`, and Hermes when
+the profile is on), then verifies checkout markers inside running containers.
+For `./run_tests.sh`, use `bash scripts/cloud-agent-setup.sh tests-env` (adds
+`docker-compose.integration.yml`); do not use the integration override for `stack`.
 
 **Known pitfalls**
 

@@ -3,19 +3,27 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from langgraph_runtime.workflows.answer_nodes import finalizer_node
+from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
 
 
 @pytest.mark.asyncio
 async def test_finalizer_surfaces_required_canvas_publish_failure():
     file_hash = "a" * 32
     source_id = f"doc:{file_hash}:c-1"
-    draft = {"layout": "matrix", "title": "Summary", "claims": [{"text": "x", "source_ids": [source_id]}]}
+    draft = {
+        "operation": "create",
+        "title": "Summary",
+        "source": f"Body with citation <Cite id=\"{source_id}\"/>",
+    }
     state = {
         "agent_task_id": "task-1",
         "final_answer": "Research summary in chat.",
         "task_canvas_draft": draft,
         "task_canvas_publish_required": True,
-        "task_evidence_manifest": [{"source_id": source_id}],
+        "task_evidence_manifest": persist_shaped_search_manifest(
+            file_hash=file_hash,
+            chunk_id="c-1",
+        ),
         "task_incomplete_reasons": [],
         "task_result_warnings": [],
     }
@@ -44,16 +52,19 @@ async def test_finalizer_surfaces_required_canvas_publish_failure():
 async def test_finalizer_blocks_ungrounded_canvas_when_publish_required():
     file_hash = "a" * 32
     draft = {
-        "layout": "matrix",
+        "operation": "create",
         "title": "Summary",
-        "claims": [{"text": "Fabricated", "source_ids": [f"doc:{file_hash}:c-invented"]}],
+        "source": '<Cite id="src_invented"/> fabricated claim',
     }
     state = {
         "agent_task_id": "task-1",
         "final_answer": "Chat summary.",
         "task_canvas_draft": draft,
         "task_canvas_publish_required": True,
-        "task_evidence_manifest": [{"source_id": f"doc:{file_hash}:c-real"}],
+        "task_evidence_manifest": persist_shaped_search_manifest(
+            file_hash=file_hash,
+            chunk_id="c-real",
+        ),
         "task_incomplete_reasons": [],
         "task_result_warnings": [],
     }

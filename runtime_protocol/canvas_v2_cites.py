@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import re
 
-CITE_ID_PATTERN = re.compile(r"src_[a-z0-9_]+", re.IGNORECASE)
+CITE_ID_PATTERN = re.compile(r"(?:src_[a-z0-9_]+|doc:[a-z0-9:._-]+|web:[a-z0-9:./_-]+)", re.IGNORECASE)
+
+_CITE_VALUE = r"""(?:src_[^"']+|doc:[^"']+|web:[^"']+)"""
 
 _CITE_EXTRACTORS = (
-    re.compile(r"""data-cite-id\s*=\s*["'](src_[^"']+)["']""", re.IGNORECASE),
-    re.compile(r"""<Cite\s+id\s*=\s*["'](src_[^"']+)["']""", re.IGNORECASE),
-    re.compile(r""""cite(?:Id)?"\s*:\s*"(src_[^"]+)""", re.IGNORECASE),
-    re.compile(r"\[(src_[^\]]+)\]"),
-    re.compile(r"""\bid\s*=\s*["'](src_[^"']+)["']""", re.IGNORECASE),
+    re.compile(rf"""data-cite-id\s*=\s*["']({_CITE_VALUE})["']""", re.IGNORECASE),
+    re.compile(rf"""<Cite\s+id\s*=\s*["']({_CITE_VALUE})["']""", re.IGNORECASE),
+    re.compile(rf""""cite(?:Id)?"\s*:\s*"({_CITE_VALUE})""", re.IGNORECASE),
+    re.compile(rf"\[({_CITE_VALUE})\]"),
+    re.compile(rf"""\bid\s*=\s*["']({_CITE_VALUE})["']""", re.IGNORECASE),
 )
 
 NETWORK_EXEC_PATTERNS = (

@@ -12,13 +12,16 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Mapping, MutableMapping, Protocol, TypeVar
 
 from langgraph_runtime.runtime_support.cancellation import race_with_cancellation
+from runtime_protocol.deep_research_todo import (
+    BROWSER_RESEARCHER_PROFILE_ID,
+    runtime_task_todo_state_dict,
+    todo_requires_thread_capture,
+)
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
 
 T = TypeVar("T")
 Compactor = Callable[[str], Awaitable[tuple[str, Mapping[str, Any]]]]
-
-BROWSER_RESEARCHER_PROFILE_ID = "browser_researcher"
 
 
 def select_concurrency_limited_eligible(
@@ -70,6 +73,8 @@ class TodoRecord:
     dependency_ids_json: list[str] = field(default_factory=list)
     artifact_ids_json: list[str] = field(default_factory=list)
     execution_key: str | None = None
+    requires_thread_capture: bool = False
+    evidence_expectations: list[str] = field(default_factory=list)
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any], **overrides: Any) -> "TodoRecord":
@@ -91,6 +96,8 @@ class TodoRecord:
             dependency_ids_json=list(data.get("dependency_ids") or data.get("dependency_ids_json") or []),
             artifact_ids_json=list(data.get("artifact_ids") or data.get("artifact_ids_json") or []),
             execution_key=str(data["execution_key"]) if data.get("execution_key") else None,
+            requires_thread_capture=todo_requires_thread_capture(data),
+            evidence_expectations=list(data.get("evidence_expectations") or []),
         )
 
 
@@ -667,10 +674,11 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 "validity": value.get("validity", provenance.get("validity", "valid")),
                 "provenance": provenance,
             })
+        tool_rows = [value for value in evidence_manifest if value.get("kind") == "tool_output"]
         return {
             "runtime_artifacts": artifacts,
             "task_artifact_manifest": evidence_manifest,
-            "task_evidence_manifest": [value for value in evidence_manifest if value.get("kind") == "tool_output"],
+            "task_evidence_manifest": tool_rows,
             "task_evidence_gaps": [f"{value}:missing" for value in sorted(completed_ids) if value not in by_id],
             "task_context_summary": {
                 "source_hash": _stable_hash([(value.get("id"), value.get("sha256")) for value in evidence_manifest]),
@@ -694,8 +702,10 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 continue
             todo_id = str(todo.get("id") or "todo")
             reports.append(f"[todo:{todo_id}]\n{summary[:20_000]}")
-        for manifest in context.get("task_evidence_manifest") or []:
-            artifact_id = str(manifest.get("id") or "").strip()
+        from runtime_protocol.evidence_manifest import content_bearing_manifest_entries
+
+        for manifest in content_bearing_manifest_entries(context.get("task_evidence_manifest")):
+            artifact_id = str(manifest.get("id") or manifest.get("artifact_id") or "").strip()
             content = contents.get(artifact_id)
             if not artifact_id or not isinstance(content, str):
                 raise AgentRuntimeError("evidence_content_missing", "Required evidence content is unavailable to the runtime", details={"artifact_id": artifact_id or None})
@@ -713,15 +723,7 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
 
 
 def _todo_dict(todo: Any) -> dict[str, Any]:
-    return {
-        "id": todo.id, "title": todo.title, "description": todo.description,
-        "completion_criteria": todo.completion_criteria, "status": todo.status,
-        "priority": todo.priority, "required": todo.required,
-        "dependency_ids": list(todo.dependency_ids_json or []), "profile_id": todo.profile_id,
-        "attempt": todo.attempt, "max_attempts": todo.max_attempts, "progress": todo.progress,
-        "result_summary": todo.result_summary, "artifact_ids": list(todo.artifact_ids_json or []),
-        "version": todo.version,
-    }
+    return runtime_task_todo_state_dict(todo)
 
 
 def _stable_hash(value: Any) -> str:

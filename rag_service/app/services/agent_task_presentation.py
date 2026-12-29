@@ -5,8 +5,6 @@ import re
 from typing import Any, Mapping, Optional
 from urllib.parse import urlparse
 
-from app.services.agent_grounding_evaluator import MANIFEST_EVIDENCE_TOOLS
-
 _RUNTIME_REPORT_SECTION_PATTERN = re.compile(r"\n##\s+Unresolved required work[\s\S]*$", re.IGNORECASE)
 _CANVAS_PUBLICATION_CLAIM_PATTERN = re.compile(
     r"(?im)^.*\b("
@@ -290,115 +288,10 @@ def _gap_lines(value: Any) -> list[str]:
     return [str(item).strip() for item in value if str(item).strip()]
 
 
-def _manifest_from_retrieval_sources(runtime_result: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Build display manifest entries from neutral runtime retrieval source lists."""
-
-    entries: list[dict[str, Any]] = []
-    for origin, key in (("document", "document_sources"), ("web", "web_sources")):
-        for source in runtime_result.get(key) or []:
-            if not isinstance(source, Mapping):
-                continue
-            source_id = str(
-                source.get("source_id")
-                or source.get("manifest_id")
-                or source.get("chunk_id")
-                or ""
-            ).strip()
-            if not source_id:
-                continue
-            entries.append({
-                "id": source_id,
-                "kind": "retrieval_source",
-                "source_id": source_id,
-                "file_hash": source.get("file_hash"),
-                "file_name": source.get("file_name") or source.get("title"),
-                "provenance": {"origin": origin, "pages": source.get("pages"), "score": source.get("score")},
-            })
-    return entries
-
-
-def _manifest_from_tool_events(
-    tool_events: list[Any] | None,
-    *,
-    run_events: list[Any] | None = None,
-) -> list[dict[str, Any]]:
-    from runtime_protocol.hermes_mcp_tool_name import canonical_askpdf_tool_name
-    """Synthesize manifest entries from persisted tool telemetry when artifacts were not staged."""
-
-    entries: list[dict[str, Any]] = []
-    candidates: list[Mapping[str, Any]] = []
-    for event in tool_events or []:
-        if isinstance(event, Mapping):
-            candidates.append(event)
-    for event in run_events or []:
-        if str(getattr(event, "kind", "") or "") != "tool.completed":
-            continue
-        payload = dict(getattr(event, "payload_json", None) or {})
-        if payload:
-            candidates.append(payload)
-    for payload in candidates:
-        tool_name = canonical_askpdf_tool_name(str(payload.get("tool_name") or "").strip())
-        if not tool_name or tool_name not in MANIFEST_EVIDENCE_TOOLS:
-            continue
-        if payload.get("ok") is not True:
-            continue
-        result_count = int(payload.get("result_count") or payload.get("source_count") or 0)
-        if result_count <= 0:
-            continue
-        entry_id = str(payload.get("tool_call_id") or payload.get("mcp_request_id") or "").strip()
-        if not entry_id:
-            continue
-        entries.append({
-            "id": entry_id,
-            "kind": "tool_output",
-            "tool_name": tool_name,
-            "result_count": result_count,
-            "evidence_type": payload.get("evidence_type"),
-            "provenance": {"origin": "tool_telemetry"},
-        })
-    return entries
-
-
-def _manifest_from_run_artifacts(artifacts: list[Any], run_id: str) -> list[dict[str, Any]]:
-    """Build a display manifest from persisted product artifacts for one run."""
-
-    if not run_id:
-        return []
-    entries: list[dict[str, Any]] = []
-    for artifact in artifacts:
-        if str(getattr(artifact, "agent_run_id", "")) != run_id:
-            continue
-        if str(getattr(artifact, "validity", "")) != "valid":
-            continue
-        kind = str(getattr(artifact, "kind", ""))
-        if kind not in {"tool_output", "intermediate_report", "context_summary"}:
-            continue
-        artifact_id = str(getattr(artifact, "id", "") or "")
-        if not artifact_id:
-            continue
-        provenance = dict(getattr(artifact, "provenance_json", None) or {})
-        source_refs = dict(getattr(artifact, "source_refs_json", None) or {})
-        entries.append({
-            "id": artifact_id,
-            "artifact_id": artifact_id,
-            "kind": kind,
-            "sha256": getattr(artifact, "sha256", None),
-            "byte_size": getattr(artifact, "byte_size", None),
-            "todo_id": getattr(artifact, "todo_id", None),
-            "media_type": getattr(artifact, "media_type", None),
-            **({"source_refs": source_refs} if source_refs else {}),
-            **({"provenance": provenance} if provenance else {}),
-        })
-    return entries
-
-
 def resolve_run_evidence_manifest(
     run: Any,
-    artifacts: list[Any] | None = None,
-    *,
-    run_events: list[Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Resolve display evidence from runtime projection, metadata, or legacy artifacts."""
+    """Resolve task evidence manifest from runtime projection and run metadata only."""
 
     metadata = dict(getattr(run, "run_metadata_json", None) or {})
     projection = dict(metadata.get("projection") or {})
@@ -427,56 +320,12 @@ def resolve_run_evidence_manifest(
             seen.add(dedupe_key)
             manifest.append(entry)
 
-    run_id = str(getattr(run, "id", "") or "")
-    if not manifest and artifacts:
-        for entry in _manifest_from_run_artifacts(artifacts, run_id):
-            entry_id = str(entry.get("id") or entry.get("artifact_id") or "")
-            if entry_id in seen:
-                continue
-            seen.add(entry_id)
-            manifest.append(entry)
-
-    final_report = None
-    if artifacts:
-        final_report = next(
-            (
-                artifact
-                for artifact in artifacts
-                if str(getattr(artifact, "agent_run_id", "")) == run_id
-                and str(getattr(artifact, "kind", "")) == "final_report"
-                and str(getattr(artifact, "validity", "")) == "valid"
-            ),
-            None,
-        )
-    if final_report is not None:
-        provenance = dict(getattr(final_report, "provenance_json", None) or {})
-        for entry in _manifest_entries(provenance.get("evidence_manifest")):
-            entry_id = str(entry.get("id") or entry.get("artifact_id") or "")
-            dedupe_key = entry_id or str(hashlib.sha256(repr(sorted(entry.items())).encode()).hexdigest())
-            if dedupe_key in seen:
-                continue
-            seen.add(dedupe_key)
-            manifest.append(entry)
-
-    if not manifest:
-        for entry in (
-            *_manifest_from_retrieval_sources(runtime_result),
-            *_manifest_from_tool_events(runtime_result.get("tool_events"), run_events=run_events),
-        ):
-            entry_id = str(entry.get("id") or entry.get("artifact_id") or entry.get("source_id") or "")
-            dedupe_key = entry_id or str(hashlib.sha256(repr(sorted(entry.items())).encode()).hexdigest())
-            if dedupe_key in seen:
-                continue
-            seen.add(dedupe_key)
-            manifest.append(entry)
-
     gaps = list(dict.fromkeys(
         _gap_lines(metadata.get("evidence_gaps"))
         + _gap_lines(metadata.get("task_evidence_gaps"))
         + _gap_lines(runtime_result.get("task_evidence_gaps"))
         + _gap_lines(runtime_result.get("task_incomplete_reasons"))
         + _gap_lines(task_result.get("gaps"))
-        + _gap_lines((dict(getattr(final_report, "provenance_json", None) or {})).get("evidence_gaps"))
     ))
     return manifest, gaps
 
@@ -486,17 +335,15 @@ async def merge_delivery_evidence_into_gap_context(
     *,
     task: Any,
     run: Any,
-    artifacts: list[Any] | None = None,
-    run_events: list[Any] | None = None,
 ) -> dict[str, Any]:
     """Align Result Review delivery gates with resolve_run_evidence_manifest (MCP tool audits, canvases)."""
 
-    from runtime_protocol.research_gaps import manifest_has_document_evidence
+    from runtime_protocol.evidence_manifest import manifest_has_document_evidence
 
     from app.services.agent_task_research_canvases import list_research_canvas_refs_for_task_ids
 
     merged = dict(context)
-    manifest, _ = resolve_run_evidence_manifest(run, artifacts=artifacts, run_events=run_events)
+    manifest, _ = resolve_run_evidence_manifest(run)
     existing = merged.get("task_evidence_manifest")
     if manifest:
         if not isinstance(existing, list) or not manifest_has_document_evidence(existing):

@@ -11,6 +11,7 @@ from runtime_protocol.research_gaps import (
     web_evidence_plan_gaps,
 )
 from runtime_protocol.task_results import normalize_runtime_task_result
+from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
 
 
 def test_filter_stale_index_readiness_gaps_with_paren_citation_text():
@@ -25,7 +26,7 @@ def test_filter_stale_index_readiness_gaps_with_paren_citation_text():
 
 def test_filter_stale_index_readiness_gaps_drops_not_being_ready_wording():
     gaps = ["Inability to extract figures because the document index not being ready."]
-    manifest = [{"source_id": "doc:abc:1", "file_hash": "abc", "page_number": 1}]
+    manifest = persist_shaped_search_manifest(file_hash="a" * 32)
     filtered = filter_stale_index_readiness_gaps(gaps, manifest=manifest, evidence_texts=[])
     assert filtered == []
 
@@ -43,7 +44,7 @@ def test_filter_stale_index_readiness_gaps_when_manifest_ready():
         "Document index is not ready for this thread.",
         "Web benchmarks or live web evidence were requested in the objective, but web search is off for this task.",
     ]
-    manifest = [{"source_id": "doc:abc:1", "file_hash": "abc", "page_number": 1}]
+    manifest = persist_shaped_search_manifest(file_hash="b" * 32)
     filtered = filter_stale_index_readiness_gaps(gaps, manifest=manifest, evidence_texts=[])
     assert "Document index is not ready" not in " ".join(filtered)
     assert any("web search is off" in value.lower() for value in filtered)
@@ -181,12 +182,18 @@ def test_web_evidence_plan_gaps_respects_guidance_waiver():
 
 
 def test_canvas_draft_grounded_in_manifest_requires_manifest_source_id():
-    manifest = [{"source_id": "doc:" + "a" * 32 + ":c-page-1"}]
+    file_hash = "a" * 32
+    source_id = f"doc:{file_hash}:c-page-1"
+    manifest = persist_shaped_search_manifest(file_hash=file_hash, chunk_id="c-page-1")
     grounded = {
-        "claims": [{"text": "Fact", "source_ids": ["doc:" + "a" * 32 + ":c-page-1"]}],
+        "operation": "create",
+        "title": "Fact",
+        "source": f'Supported <Cite id="{source_id}"/>',
     }
     ungrounded = {
-        "claims": [{"text": "Invented", "source_ids": ["doc:" + "b" * 32 + ":c-0"]}],
+        "operation": "create",
+        "title": "Invented",
+        "source": '<Cite id="src_invented"/>',
     }
     assert canvas_draft_grounded_in_manifest(grounded, manifest) is True
     assert canvas_draft_grounded_in_manifest(ungrounded, manifest) is False

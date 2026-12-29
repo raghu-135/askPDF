@@ -177,8 +177,10 @@ def test_filter_stale_index_readiness_gaps_with_paren_citation_text():
 
 
 def test_filter_stale_index_readiness_gaps_drops_not_being_ready_wording():
+    from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
+
     gaps = ["Inability to extract figures because the document index not being ready."]
-    manifest = [{"source_id": "doc:abc:1", "file_hash": "abc", "page_number": 1}]
+    manifest = persist_shaped_search_manifest(file_hash="a" * 32)
     filtered = filter_stale_index_readiness_gaps(gaps, manifest=manifest, evidence_texts=[])
     assert filtered == []
 
@@ -196,7 +198,9 @@ def test_filter_stale_index_readiness_gaps_when_manifest_ready():
         "Document index is not ready for this thread.",
         "Web benchmarks or live web evidence were requested in the objective, but web search is off for this task.",
     ]
-    manifest = [{"source_id": "doc:abc:1", "file_hash": "abc", "page_number": 1}]
+    from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
+
+    manifest = persist_shaped_search_manifest(file_hash="b" * 32)
     filtered = filter_stale_index_readiness_gaps(gaps, manifest=manifest, evidence_texts=[])
     assert "Document index is not ready" not in " ".join(filtered)
     assert any("web search is off" in value.lower() for value in filtered)

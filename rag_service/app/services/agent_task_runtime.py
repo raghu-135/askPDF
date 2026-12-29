@@ -751,20 +751,35 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
     from app.services.content_store import get_content_store
     content_store = get_content_store()
     for artifact in existing_artifacts[: int(config.get("max_context_artifacts", 200))]:
+        source_refs = dict(artifact.source_refs_json or {})
         manifest = {
             "id": artifact.id, "kind": artifact.kind, "sha256": artifact.sha256,
             "byte_size": artifact.byte_size, "summary": artifact.summary_json,
             "todo_id": artifact.todo_id, "subagent_run_id": artifact.subagent_run_id,
             "provenance": dict(artifact.provenance_json or {}),
         }
+        if source_refs:
+            manifest["source_refs"] = source_refs
         artifact_manifest.append(manifest)
-        if artifact.kind in {"intermediate_report", "context_summary", "tool_output"} and artifact.byte_size <= 20_000:
+        if artifact.kind in {"intermediate_report", "context_summary", "tool_output"}:
             try:
                 artifact_contents[artifact.id] = (await content_store.read(artifact.object_key)).decode("utf-8", errors="replace")
             except (FileNotFoundError, OSError):
+                if artifact.kind == "tool_output":
+                    raise AgentRuntimeError(
+                        "evidence_content_missing",
+                        f"Required tool_output artifact {artifact.id} content is unavailable.",
+                        retryable=False,
+                    )
                 continue
     todos = await tasks.list_todos(task.id)
     latest_plan = await tasks.get_latest_plan(task.id)
+    from runtime_protocol.deep_research_todo import plan_todo_immutable_fields_by_id
+
+    # Immutable completed-todo plan fields (capture flag, expectations, etc.) live on plan JSON, not DB todo rows.
+    plan_fields_by_todo_id = plan_todo_immutable_fields_by_id(
+        latest_plan.plan_json if latest_plan is not None else None,
+    )
     acknowledged_runtime_plan_revision = await tasks.latest_applied_runtime_plan_revision(task.id)
     repository = AgentWorkflowRepository()
     trace = AgentTraceRecorder(run)
@@ -855,6 +870,12 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                 "result_summary": todo.result_summary,
                 "artifact_ids": list(todo.artifact_ids_json or []),
                 "version": todo.version,
+                "requires_thread_capture": bool(
+                    plan_fields_by_todo_id.get(str(todo.id), {}).get("requires_thread_capture", False),
+                ),
+                "evidence_expectations": list(
+                    plan_fields_by_todo_id.get(str(todo.id), {}).get("evidence_expectations") or [],
+                ),
             } for todo in todos),
             artifact_manifests=tuple(artifact_manifest),
             artifact_contents=dict(artifact_contents),

@@ -26,6 +26,9 @@ APP_DIR = Path("/app")
 REPO_DIR = Path(os.environ.get("ASKPDF_REPO_DIR", "/workspace"))
 RUNTIME_PROTOCOL_UNIT_TEST_TARGETS = (
     REPO_DIR / "runtime_protocol" / "tests" / "test_interrupt_contract.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_evidence_manifest_pytest.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_research_gaps.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_deep_research_todo_pytest.py",
 )
 
 UNIT_TEST_FILES = [
@@ -49,6 +52,7 @@ UNIT_TEST_FILES = [
     "test_agent_task_timeline_presentation_pytest.py",
     "test_agent_task_timeline_api_pytest.py",
     "test_agent_task_run_evidence_pytest.py",
+    "test_tier1_regression_pytest.py",
     "test_agent_task_review_state_alignment_pytest.py",
     "test_agent_task_plan_review_pytest.py",
     "test_agent_task_plan_review_api_pytest.py",
@@ -82,6 +86,7 @@ UNIT_TEST_FILES = [
     "test_read_context_pages_pytest.py",
     "test_result_review_canvas_gate_pytest.py",
     "test_delivery_gap_evidence_pytest.py",
+    "test_todo_immutable_plan_fields_pytest.py",
     "test_budget_env_resolution_pytest.py",
     "test_context_budget_pytest.py",
     "test_thread_advanced_settings_pytest.py",

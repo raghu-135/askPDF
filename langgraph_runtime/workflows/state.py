@@ -320,6 +320,7 @@ class RouterRagState(TypedDict, total=False):
     answer_quality_route: str
     answer_quality_report: Dict[str, Any]
     answer_revision_count: int
+    answer_revision_empty: bool
     corrective_policy: Dict[str, Any]
     corrective_wave: int
     corrective_history: List[Dict[str, Any]]

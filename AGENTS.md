@@ -45,8 +45,8 @@ Subcommands:
 | --- | --- |
 | `install` | Install `docker.io`, write `.env` (`COMPOSE_PROFILES=hermes`), warm Docling models |
 | `start` | Start `dockerd` and the OpenRouter proxy on `:12345` |
-| `stack` | `install` + `start` + compose up with `docker-compose.cloud-agent.override.yml` |
-| `tests-env` | Docker + copy `.env.ci` for `./run_tests.sh` only |
+| `stack` | `install` + `start` + `docker compose -f docker-compose.yml -f docker-compose.cloud-agent.override.yml build` (all `build:` services, Hermes when profile is on) + `up -d --force-recreate` + checkout image verification |
+| `tests-env` | Docker + `.env.ci` for `./run_tests.sh` (`docker-compose.integration.yml`; not used by `stack`) |
 
 Repository-managed environments can wire `.cursor/environment.json` (`install` /
 `start` call the same script).

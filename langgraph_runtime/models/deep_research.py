@@ -192,6 +192,7 @@ class DeepResearchTodoProposal(BaseModel):
     required: bool = True
     profile_id: SubagentProfileId
     evidence_expectations: List[str] = Field(default_factory=list, max_length=20)
+    requires_thread_capture: bool = False
 
     @model_validator(mode="after")
     def normalize_id(self):
@@ -202,6 +203,8 @@ class DeepResearchTodoProposal(BaseModel):
         self.dependency_ids = list(dict.fromkeys(self.dependency_ids))
         if self.id in self.dependency_ids:
             raise ValueError("todo cannot depend on itself")
+        if self.profile_id != SubagentProfileId.BROWSER and self.requires_thread_capture:
+            raise ValueError("requires_thread_capture applies only to browser_researcher todos")
         return self
 
 

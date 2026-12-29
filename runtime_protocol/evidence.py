@@ -88,7 +88,31 @@ def tool_result_evidence(value: Mapping[str, Any]) -> RuntimeInheritedEvidence:
     warnings = tuple(str(item) for item in value.get("warnings") or [])
     sources = value.get("sources") if isinstance(value.get("sources"), list) else []
     error = value.get("error") if isinstance(value.get("error"), Mapping) else {}
-    gap = bool(error.get("evidence_gap") or (not sources and warnings and set(warnings).issubset(EXPLICIT_GAP_WARNINGS)))
+    failed = value.get("ok") is False
+    if failed:
+        explicit_gap = bool(error.get("evidence_gap"))
+        kind = RuntimeEvidenceKind.WEB if name in {"search_web", "internet_search"} else RuntimeEvidenceKind.CONVERSATION if name in {"search_thread_conversation_history", "search_thread_events"} else RuntimeEvidenceKind.MEMORY if name in {"search_durable_memory", "memory_search", "memory_get"} else RuntimeEvidenceKind.DOCUMENT
+        packet = _packet(
+            kind,
+            value.get("content") if explicit_gap else "",
+            sources=sources if explicit_gap else (),
+            warnings=warnings,
+            provenance={"origin": "tool", "tool_name": name or None, "tool_call_id": trace.get("tool_call_id")},
+            explicit_gap=explicit_gap,
+        )
+        if not explicit_gap:
+            return RuntimeInheritedEvidence(
+                packet_id=packet.packet_id,
+                kind=packet.kind,
+                content=packet.content,
+                sources=packet.sources,
+                warnings=packet.warnings,
+                provenance=packet.provenance,
+                available=False,
+                explicit_gap=False,
+            )
+        return packet
+    gap = bool(not sources and warnings and set(warnings).issubset(EXPLICIT_GAP_WARNINGS))
     kind = RuntimeEvidenceKind.WEB if name in {"search_web", "internet_search"} else RuntimeEvidenceKind.CONVERSATION if name in {"search_thread_conversation_history", "search_thread_events"} else RuntimeEvidenceKind.MEMORY if name in {"search_durable_memory", "memory_search", "memory_get"} else RuntimeEvidenceKind.DOCUMENT
     return _packet(kind, value.get("content"), sources=sources, warnings=warnings, provenance={"origin": "tool", "tool_name": name or None, "tool_call_id": trace.get("tool_call_id")}, explicit_gap=gap)
 

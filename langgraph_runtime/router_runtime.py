@@ -360,6 +360,34 @@ def _without_runtime_keys(result: Dict[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
+def _terminal_run_status(result: Dict[str, Any]) -> str:
+    if result.get("clarification_options"):
+        return "clarification_required"
+    agent_error = result.get("agent_error")
+    if isinstance(agent_error, dict) and str(agent_error.get("code") or "").strip():
+        return AgentRunStatus.FAILED.value
+    return AgentRunStatus.COMPLETED.value
+
+
+def _seed_runtime_artifacts_from_request(req: Any) -> list[dict[str, Any]]:
+    manifest = list(getattr(req, "runtime_artifact_manifest", None) or [])
+    contents = dict(getattr(req, "runtime_artifact_contents", None) or {})
+    seeded: list[dict[str, Any]] = []
+    for entry in manifest:
+        if not isinstance(entry, Mapping):
+            continue
+        row = dict(entry)
+        artifact_id = str(row.get("artifact_id") or row.get("id") or "").strip()
+        if not artifact_id:
+            continue
+        row.setdefault("artifact_id", artifact_id)
+        row.setdefault("id", artifact_id)
+        if artifact_id in contents and row.get("content") is None:
+            row["content"] = contents[artifact_id]
+        seeded.append(row)
+    return seeded
+
+
 def _runtime_result(
     result: Dict[str, Any],
     *,
@@ -692,6 +720,7 @@ def build_router_rag_graph_input(
         "verified_claims": [],
         "contradiction_report": [],
         "answer_revision_count": 0,
+        "answer_revision_empty": False,
         "parallel_aggregator_id": parallel_aggregator_id,
         "dispatch_aggregator_id": parallel_aggregator_id,
         "worker_result_packets": [],
@@ -747,7 +776,7 @@ def build_router_rag_graph_input(
         "runtime_execution_mode": bool(getattr(req, "runtime_execution_mode", False)),
         "runtime_artifact_manifest": list(getattr(req, "runtime_artifact_manifest", None) or []),
         "runtime_artifact_contents": dict(getattr(req, "runtime_artifact_contents", None) or {}),
-        "runtime_artifacts": [],
+        "runtime_artifacts": _seed_runtime_artifacts_from_request(req),
         "task_incomplete_reasons": [],
         "task_pause_requested": False,
         "task_cancel_requested": False,
@@ -920,20 +949,13 @@ async def _handle_compiled_rag_chat(
             }
 
         result = _without_runtime_keys(result)
-        if result.get("clarification_options"):
-            payload = _runtime_result(
-                result,
-                status="clarification_required",
-                duration_ms=duration_ms,
-                agent_run_context=agent_run_context,
-            )
-        else:
-            payload = _runtime_result(
-                result,
-                status=AgentRunStatus.COMPLETED.value,
-                duration_ms=duration_ms,
-                agent_run_context=agent_run_context,
-            )
+        terminal_status = _terminal_run_status(result)
+        payload = _runtime_result(
+            result,
+            status=terminal_status,
+            duration_ms=duration_ms,
+            agent_run_context=agent_run_context,
+        )
 
         logger.info(
             "%s run completed | run_id=%s thread_id=%s route=%s status=%s elapsed_ms=%.1f document_sources=%s web_sources=%s used_chat_ids=%s node_events=%s tool_events=%s",
@@ -1255,21 +1277,12 @@ async def continue_compiled_rag_chat(
             **_public_agent_context(agent_run_context),
         }
     result = _without_runtime_keys(result)
-    question = str(result.get("question") or snapshot_values.get("question") or "")
-    if result.get("clarification_options"):
-        payload = _runtime_result(
-            result,
-            status="clarification_required",
-            duration_ms=duration_ms,
-            agent_run_context=agent_run_context,
-        )
-    else:
-        payload = _runtime_result(
-            result,
-            status=AgentRunStatus.COMPLETED.value,
-            duration_ms=duration_ms,
-            agent_run_context=agent_run_context,
-        )
+    payload = _runtime_result(
+        result,
+        status=_terminal_run_status(result),
+        duration_ms=duration_ms,
+        agent_run_context=agent_run_context,
+    )
     logger.info(
         "Checkpointed agent run continued | run_id=%s thread_id=%s status=%s elapsed_ms=%.1f",
         run.id,
@@ -1402,21 +1415,12 @@ async def resume_compiled_rag_chat(
         }
 
     result = _without_runtime_keys(result)
-    question = str(result.get("question") or snapshot_values.get("question") or "")
-    if result.get("clarification_options"):
-        payload = _runtime_result(
-            result,
-            status="clarification_required",
-            duration_ms=duration_ms,
-            agent_run_context=agent_run_context,
-        )
-    else:
-        payload = _runtime_result(
-            result,
-            status=AgentRunStatus.COMPLETED.value,
-            duration_ms=duration_ms,
-            agent_run_context=agent_run_context,
-        )
+    payload = _runtime_result(
+        result,
+        status=_terminal_run_status(result),
+        duration_ms=duration_ms,
+        agent_run_context=agent_run_context,
+    )
     logger.info(
         "Checkpointed agent run resumed | run_id=%s thread_id=%s route=%s status=%s elapsed_ms=%.1f",
         run.id,

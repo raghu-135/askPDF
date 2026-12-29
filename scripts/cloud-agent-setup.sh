@@ -20,6 +20,7 @@ SAMPLE_PDF="${REPO_ROOT}/rag_service/tests/01030000000000.pdf"
 mkdir -p "$LOG_DIR"
 PROXY_PID_FILE="${LOG_DIR}/openrouter-proxy.pid"
 DOCKERD_PID_FILE="${LOG_DIR}/dockerd.pid"
+STACK_COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.cloud-agent.override.yml)
 COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.cloud-agent.override.yml -f docker-compose.integration.yml)
 STACK_COMPOSE_PROFILES="${ASKPDF_STACK_COMPOSE_PROFILES:-hermes}"
 
@@ -170,6 +171,31 @@ write_env_file() {
   if [[ ! -f .env ]] || [[ "${ASKPDF_FORCE_REWRITE_ENV:-}" = "1" ]]; then
     cp .env.example .env
     log "created .env from .env.example"
+  elif [[ -f .env.example ]]; then
+    python3 - <<'PY'
+import re
+from pathlib import Path
+
+example = Path(".env.example").read_text().splitlines()
+env_path = Path(".env")
+existing = env_path.read_text() if env_path.exists() else ""
+keys = {m.group(1) for line in existing.splitlines() if (m := re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", line))}
+out = existing.splitlines(keepends=True)
+if out and not out[-1].endswith("\n"):
+    out[-1] = out[-1] + "\n"
+added = 0
+for line in example:
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    key = line.split("=", 1)[0].strip()
+    if key and key not in keys:
+        out.append(line if line.endswith("\n") else line + "\n")
+        keys.add(key)
+        added += 1
+if added:
+    env_path.write_text("".join(out))
+PY
+    log "merged missing keys from .env.example into .env"
   fi
 
   if [[ "$mode" = "tests" ]]; then
@@ -228,6 +254,16 @@ EOF
 
   if [[ -z "${OPENAI_API_KEY:-}" ]] && [[ -z "${OPENROUTER_API_KEY:-}" ]]; then
     log "warning: no OPENAI_API_KEY / OPENROUTER_API_KEY in host environment (LLM proxy will fail)"
+  fi
+  missing_auto=()
+  for key in AUTO_MAX_TOTAL_VISITS AUTO_MAX_INTERRUPTS_PER_RUN AUTO_MAX_DELEGATES_PER_TURN AUTO_REQUIRE_PLAN_APPROVAL_ON_COMPLEX AUTO_REQUIRE_PLAN_APPROVAL_ALL; do
+  if ! grep -q "^${key}=" .env; then
+      missing_auto+=("$key")
+    fi
+  done
+  if ((${#missing_auto[@]} > 0)); then
+    log "missing required AUTO_* keys in .env: ${missing_auto[*]}"
+    exit 1
   fi
 }
 
@@ -392,21 +428,53 @@ prefetch_docling_models() {
   normalize_hf_hub_cache_layout
 }
 
+verify_stack_images_match_checkout() {
+  log "verifying running containers match checkout..."
+  local failed=0
+  local bc
+  bc="$(compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" ps -q browser-capture 2>/dev/null | head -1)"
+  if [[ -z "$bc" ]] || ! docker_cli exec "$bc" grep -q BROWSER_CAPTURE_ALLOWED_RESOLVED_CIDRS /app/url_policy.py; then
+    log "browser-capture url_policy.py missing SSRF allowlist markers"
+    failed=1
+  fi
+  local rag_cid lg_cid
+  rag_cid="$(compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" ps -q rag-service 2>/dev/null | head -1)"
+  lg_cid="$(compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" ps -q langgraph-runtime 2>/dev/null | head -1)"
+  if [[ -z "$rag_cid" ]] || ! docker_cli exec "$rag_cid" test -f /opt/askpdf/docker_compose_rag_start.sh; then
+    log "rag-service missing checkout start script"
+    failed=1
+  fi
+  if [[ -z "$lg_cid" ]] || ! docker_cli exec "$lg_cid" test -f /opt/askpdf/docker_compose_langgraph_start.sh; then
+    log "langgraph-runtime missing checkout start script"
+    failed=1
+  fi
+  if [[ "$failed" -ne 0 ]]; then
+    log "stack image verification failed (stale images? re-run stack after compose build)"
+    exit 1
+  fi
+  log "stack images verified against checkout"
+}
+
 compose_up_stack() {
-  log "building and starting askPDF stack (host-gateway override)..."
-  COMPOSE_PROFILES="${STACK_COMPOSE_PROFILES}" compose_cmd --env-file .env "${COMPOSE_FILES[@]}" build \
-    --build-arg BUILDKIT_INLINE_CACHE=1
-  COMPOSE_PROFILES="${STACK_COMPOSE_PROFILES}" compose_cmd --env-file .env "${COMPOSE_FILES[@]}" up -d
+  log "building and starting askPDF stack (cloud-agent override)..."
+  local build_services=(frontend rag-service langgraph-runtime browser-capture)
+  if [[ "${STACK_COMPOSE_PROFILES}" == *hermes* ]]; then
+    build_services+=(hermes-config-init hermes-upstream hermes hermes-runtime)
+  fi
+  COMPOSE_PROFILES="${STACK_COMPOSE_PROFILES}" compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" build \
+    --build-arg BUILDKIT_INLINE_CACHE=1 "${build_services[@]}"
+  COMPOSE_PROFILES="${STACK_COMPOSE_PROFILES}" compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" up -d --force-recreate --remove-orphans
 
   for _ in $(seq 1 180); do
     if curl -sf http://127.0.0.1:8000/health >/dev/null 2>&1 && curl -sf http://127.0.0.1:3000 >/dev/null 2>&1; then
       log "stack ready: frontend http://127.0.0.1:3000 api http://127.0.0.1:8000"
+      verify_stack_images_match_checkout
       return 0
     fi
     sleep 2
   done
   log "stack health check timed out"
-  compose_cmd --env-file .env "${COMPOSE_FILES[@]}" ps || true
+  compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" ps || true
   exit 1
 }
 
