@@ -99,8 +99,9 @@ def test_non_terminal_todo_ids_helper():
     assert non_terminal_todo_ids([
         {"id": "a", "status": "completed"},
         {"id": "b", "status": "running"},
-        {"id": "c", "status": "queued"},
-    ]) == ["b", "c"]
+        {"id": "c", "status": "pending"},
+        {"id": "d", "status": "ready"},
+    ]) == ["b", "c", "d"]
 
 
 @pytest.mark.asyncio
