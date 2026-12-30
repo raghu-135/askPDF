@@ -7,10 +7,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
 _REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"Authorization:\s*Bearer\s+\S+", re.IGNORECASE), "Authorization: Bearer [REDACTED]"),
     (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"), "sk-[REDACTED]"),
     (
-        re.compile(r"(?i)((?:api[_-]?key|authorization)\s*[:=]\s*)(\S+)"),
+        re.compile(r"(?i)(api[_-]?key\s*[:=]\s*)(\S+)"),
         r"\1[REDACTED]",
     ),
 )

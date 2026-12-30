@@ -284,7 +284,7 @@ def _compose_services_for_profiles(active_profiles: set[str]) -> list[str]:
 
 def test_compose_service_counts_by_profile():
     assert len(_compose_services_for_profiles(set())) == 7
-    assert len(_compose_services_for_profiles({"hermes"})) == 11
+    assert len(_compose_services_for_profiles({"hermes"})) == 12
     assert len(_compose_services_for_profiles({"test"})) == 12
     assert len(_compose_services_for_profiles({"integration"})) == 18
 

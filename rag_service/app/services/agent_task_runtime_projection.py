@@ -1395,7 +1395,6 @@ async def apply_runtime_task_delta(
                         patched_result = dict(delta.result)
                         patched_result["status"] = "failed"
                         patched_result["error"] = incomplete_error
-                        delta.result = patched_result
                         result_envelope = patched_result
                         metadata = dict(run.run_metadata_json or {})
                         metadata["orchestration_result"] = translated_value(patched_result)
