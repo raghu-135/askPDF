@@ -335,12 +335,8 @@ async def invoke_tool_for_node(
             return ToolResult(
                 ok=False,
                 content=message,
-                sources=[],
-                artifacts={},
-                warnings=[],
-                error=ToolResultError(code=code, message=message, retryable=False),
-                metrics={},
-                trace={"tool_name": tool_name, "tool_call_id": tool_call_id},
+                error=ToolError(code=code, message=message, retryable=False),
+                trace=ToolTrace(tool_name=tool_name, tool_call_id=tool_call_id),
             ).to_payload()
         append_failed_node_event(
             state,

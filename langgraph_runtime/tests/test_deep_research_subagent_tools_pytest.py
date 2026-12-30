@@ -21,9 +21,13 @@ def test_subagent_action_decision_requires_tool_name_when_action_is_tool():
         DeepResearchSubagentActionDecision(action="tool")
 
 
-def test_subagent_action_accepts_tool_name_as_action():
+def test_subagent_action_requires_tool_action_envelope():
     decision = _parse_subagent_action(
-        {"action": "inspect_document", "document_id": "file-hash-1"},
+        {
+            "action": "tool",
+            "tool": "inspect_document",
+            "arguments": {"document_id": "file-hash-1"},
+        },
         ("inspect_document", "search_knowledge"),
     )
     assert decision.action == "tool"

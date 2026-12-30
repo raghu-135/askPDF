@@ -13,15 +13,17 @@ def test_safe_json_object_rejects_prose_wrapper():
 
 
 def test_parse_json_decision_ignores_reasoning_channel(monkeypatch):
-    from langgraph_runtime.agent import reasoning
+    from types import SimpleNamespace
+
+    from langgraph_runtime.workflows import decision_nodes
 
     monkeypatch.setattr(
-        reasoning,
+        decision_nodes,
         "normalize_ai_response",
         lambda _response: {"answer": "", "reasoning": '{"route":"planner"}'},
     )
     with pytest.raises(ValueError):
-        parse_json_decision(object())
+        parse_json_decision(SimpleNamespace(content=""))
 
 
 def test_normalize_runtime_task_result_rejects_aliases():
