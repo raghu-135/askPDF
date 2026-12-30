@@ -286,7 +286,7 @@ def test_compose_service_counts_by_profile():
     assert len(_compose_services_for_profiles(set())) == 7
     assert len(_compose_services_for_profiles({"hermes"})) == 12
     assert len(_compose_services_for_profiles({"test"})) == 12
-    assert len(_compose_services_for_profiles({"integration"})) == 18
+    assert len(_compose_services_for_profiles({"integration"})) == 19
 
 
 def test_rag_service_image_is_shared_across_compose_builds():
