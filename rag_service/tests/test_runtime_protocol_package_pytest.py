@@ -53,12 +53,12 @@ def test_runtime_task_result_rejects_oversized_text_without_normalization():
         RuntimeTaskResult(status=RuntimeTaskResultStatus.COMPLETED, text=oversized)
 
 
-def test_normalize_runtime_task_result_truncates_oversized_text_with_warning():
+def test_normalize_runtime_task_result_rejects_oversized_text():
+    from runtime_protocol.task_results import RuntimeTaskResultValidationError
+
     oversized = "y" * (RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT + 500)
-    result = normalize_runtime_task_result({"status": "completed", "text": oversized})
-    assert result.text == oversized[:RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT]
-    assert any(item.get("code") == "task_result_text_truncated" for item in result.warnings)
-    assert result.status is RuntimeTaskResultStatus.COMPLETED_WITH_WARNINGS
+    with pytest.raises(RuntimeTaskResultValidationError):
+        normalize_runtime_task_result({"status": "completed", "text": oversized})
 
 
 @pytest.mark.parametrize("case", ["missing", "nonexistent", "duplicate", "overlap"])

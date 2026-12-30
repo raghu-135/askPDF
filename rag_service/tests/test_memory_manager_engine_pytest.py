@@ -787,19 +787,16 @@ async def test_curator_malformed_model_output_becomes_clarification(
     llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content="not json")))
     monkeypatch.setattr(memory_manager_engine, "get_llm", lambda *_args, **_kwargs: llm)
 
-    response = await memory_manager_engine.respond_to_memory_manager(
-        MemoryManagerConversationRequest(
-            mode="create",
-            context=_context(),
-            messages=[MemoryManagerMessage(role="user", content="Remember something.")],
-            llm_model="chat-model",
-            context_window=8192,
+    with pytest.raises(ValueError):
+        await memory_manager_engine.respond_to_memory_manager(
+            MemoryManagerConversationRequest(
+                mode="create",
+                context=_context(),
+                messages=[MemoryManagerMessage(role="user", content="Remember something.")],
+                llm_model="chat-model",
+                context_window=8192,
+            )
         )
-    )
-
-    assert response["state"] == "clarification"
-    assert response["operations"] == []
-    assert response["choices"]
 
 
 @pytest.mark.asyncio
