@@ -10,7 +10,6 @@ from app.services.canvas_v2_text import normalize_canvas_title
 from app.services.canvas_v2_validator import CanvasValidationResult, validate_canvas_source
 
 RepairFn = Callable[..., Awaitable[str | None]]
-MdxFallbackFn = Callable[..., Awaitable[str | None]]
 
 
 @dataclass(frozen=True)
@@ -20,7 +19,6 @@ class CanvasPipelineResult:
     error_code: str | None = None
     error_message: str | None = None
     repaired: bool = False
-    fallback_format: CanvasAuthoringFormat | None = None
 
 
 async def compile_canvas_v2_source(
@@ -31,7 +29,6 @@ async def compile_canvas_v2_source(
     allowed_cite_ids: set[str],
     citation_catalog: Mapping[str, Any] | None,
     repair_fn: RepairFn | None = None,
-    mdx_fallback_fn: MdxFallbackFn | None = None,
 ) -> CanvasPipelineResult:
     title = normalize_canvas_title(title)
     catalog = normalize_citation_catalog(citation_catalog)
@@ -85,24 +82,6 @@ async def compile_canvas_v2_source(
                 return result
             if result.validation is not None:
                 last_validation = result.validation
-
-    if format == "tsx" and mdx_fallback_fn is not None:
-        mdx_body = await mdx_fallback_fn(
-            title=title,
-            tsx_source=source,
-            errors=last_validation.errors if last_validation else validation.errors,
-        )
-        if mdx_body:
-            mdx_result = await attempt("mdx", mdx_body)
-            if mdx_result.spec is not None:
-                return CanvasPipelineResult(
-                    spec=mdx_result.spec,
-                    validation=mdx_result.validation,
-                    repaired=mdx_result.repaired,
-                    fallback_format="mdx",
-                )
-            if mdx_result.validation is not None:
-                last_validation = mdx_result.validation
 
     errors = last_validation.errors if last_validation else validation.errors
     return CanvasPipelineResult(

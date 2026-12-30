@@ -491,6 +491,14 @@ async def command_agent_task(
                     resume_version=int(pending.get("resume_version") or 1),
                     expected_thread_id=thread_id,
                 )
+            if pending.get("status") == "pending" and pending.get("type") == "task_step_failure":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "task_step_failure_requires_run_resume",
+                        "message": "Use run.resume with retry or cancel for a research step failure.",
+                    },
+                )
         if action == "cancel" and not duplicate:
             run = existing_run or await repository.get_task_run(task.id)
             if task.status == "cancelled":

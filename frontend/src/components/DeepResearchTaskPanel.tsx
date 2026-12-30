@@ -46,6 +46,7 @@ import {
   type AgentRunResumeAction,
   type AgentDefinitionCatalogEntry,
 } from '../lib/api';
+import { AgentRunResumeAction as AgentRunResumeActionValue } from '../lib/enums';
 import {
   isRunOwnedBySelectedTask,
   isTerminalAgentTaskEvent,
@@ -1213,8 +1214,8 @@ export default function DeepResearchTaskPanel({
       ) : null}
       {pendingInterrupt.type === 'task_step_failure' ? (
         <Box sx={{ display: 'flex', gap: 1, mt: 1.5 }}>
-          <Button size="small" variant="contained" disabled={Boolean(decisionSubmitting)} onClick={() => void command('retry')}>Retry step</Button>
-          <Button size="small" variant="outlined" color="error" disabled={Boolean(decisionSubmitting)} onClick={() => void command('cancel')}>Cancel run</Button>
+          <Button size="small" variant="contained" disabled={Boolean(decisionSubmitting)} onClick={() => void decide(AgentRunResumeActionValue.Retry)}>Retry step</Button>
+          <Button size="small" variant="outlined" color="error" disabled={Boolean(decisionSubmitting)} onClick={() => void decide(AgentRunResumeActionValue.Cancel)}>Cancel run</Button>
         </Box>
       ) : null}
       {decisionError ? <Alert severity="error" sx={{ mt: 1 }}>{decisionError}</Alert> : null}

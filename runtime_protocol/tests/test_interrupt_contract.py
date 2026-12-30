@@ -11,6 +11,7 @@ LEGAL_PAIRS = [
     ("tool_approval", "run.resume"),
     ("tool_approval", "run.approval.respond"),
     ("task_pause", "run.resume"),
+    ("task_step_failure", "run.resume"),
     ("plan_review", "task.plan_review.respond"),
     ("budget_review", "task.budget_review.respond"),
     ("incomplete_result_review", "task.result_review.respond"),

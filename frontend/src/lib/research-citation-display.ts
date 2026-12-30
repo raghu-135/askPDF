@@ -43,14 +43,8 @@ export function buildCitationDisplayMap(sources: CitationDisplaySource[] | undef
   return map;
 }
 
-function docIdFallbackLabel(sourceId: string): string | null {
-  if (!sourceId.startsWith('doc:')) return null;
-  const parts = sourceId.split(':');
-  if (parts.length < 3) return null;
-  const locator = parts.slice(2).join(':');
-  if (/^\d+$/.test(locator)) return `document, page ${locator}`;
-  if (/^c-\d+$/i.test(locator)) return `document, section ${locator}`;
-  return `document, section ${locator}`;
+function unknownCitationLabel(sourceId: string): string {
+  return `[unknown citation: ${sourceId}]`;
 }
 
 const COMBINED_PAREN_CITATION_PATTERN = /\(([^)]+\.pdf,\s*page\s+\d+)\s+(doc:[^\s)]+)\)/gi;
@@ -60,7 +54,7 @@ export function rewriteDocCitationTokens(content: string, displayMap: Map<string
   let result = content;
   result = result.replace(COMBINED_PAREN_CITATION_PATTERN, (_match, humanLabel: string, sourceId: string) => {
     const id = String(sourceId || '').trim();
-    const label = (displayMap.size ? displayMap.get(id) : undefined) || String(humanLabel || '').trim();
+    const label = displayMap.get(id) ?? String(humanLabel || '').trim() || unknownCitationLabel(id);
     return `${label} (\`${id}\`)`;
   });
   displayMap.forEach((label, id) => {
@@ -71,16 +65,15 @@ export function rewriteDocCitationTokens(content: string, displayMap: Map<string
   });
   const docPattern = /doc:[^:\s`]+:[^\s`,.)]+/gi;
   result = result.replace(docPattern, (match) => {
-    if (displayMap.has(match)) return `${displayMap.get(match)!} (\`${match}\`)`;
-    const fallback = docIdFallbackLabel(match);
-    return fallback || match;
+    const label = displayMap.get(match) ?? unknownCitationLabel(match);
+    return `${label} (\`${match}\`)`;
   });
   const parenDocPattern = /\((doc:[^:\s)]+:[^\s),]+)\)/gi;
   result = result.replace(parenDocPattern, (match, sourceId: string) => {
     const id = String(sourceId || '').trim();
     if (!id) return match;
-    const label = displayMap.get(id) || docIdFallbackLabel(id);
-    return label ? `${label} (\`${id}\`)` : match;
+    const label = displayMap.get(id) ?? unknownCitationLabel(id);
+    return `${label} (\`${id}\`)`;
   });
   return result;
 }

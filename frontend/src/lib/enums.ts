@@ -46,6 +46,8 @@ export const AgentRunResumeAction = {
   Reject: 'reject',
   Edit: 'edit',
   ContinueWithout: 'continue_without',
+  Retry: 'retry',
+  Cancel: 'cancel',
 } as const;
 export type AgentRunResumeAction = typeof AgentRunResumeAction[keyof typeof AgentRunResumeAction];
 

@@ -69,14 +69,11 @@ async def test_pipeline_uses_llm_repair_then_succeeds():
 
 
 @pytest.mark.asyncio
-async def test_pipeline_tsx_falls_back_to_mdx_via_llm():
+async def test_pipeline_tsx_does_not_fallback_to_mdx():
     bad_tsx = _valid_tsx().replace("src_doc_a", "src_missing")
 
     async def repair(*, format, source, errors):
         return None
-
-    async def fallback(*, title, tsx_source, errors):
-        return _mdx_body()
 
     result = await compile_canvas_v2_source(
         title="T",
@@ -85,11 +82,9 @@ async def test_pipeline_tsx_falls_back_to_mdx_via_llm():
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
         repair_fn=repair,
-        mdx_fallback_fn=fallback,
     )
-    assert result.spec is not None
-    assert result.spec.format == "mdx"
-    assert result.fallback_format == "mdx"
+    assert result.spec is None
+    assert result.error_code == "invalid_canvas"
 
 
 @pytest.mark.asyncio

@@ -78,8 +78,10 @@ def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
             "source_refs": {"sources": [source]},
         },
     ]
+    from runtime_protocol.canvas_citation_catalog import cite_id_for_retrieval_source
+
     cite_ids = manifest_citation_id_set(manifest)
-    assert f"doc:{file_hash}:c-12" in cite_ids
+    assert cite_ids == {cite_id_for_retrieval_source(source).lower()}
 
 
 def test_citation_menu_rows_skip_non_citeable_artifact_ids():

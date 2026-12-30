@@ -402,6 +402,63 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             )
         self.state["task_todos"] = todos
 
+    def apply_step_failure_retry(self) -> dict[str, Any]:
+        """Reset one failed required todo after a human retry decision."""
+
+        retry = self.state.get("task_step_failure_retry")
+        if not isinstance(retry, Mapping):
+            return {}
+        todo_id = str(retry.get("todo_id") or "").strip()
+        if not todo_id:
+            raise AgentRuntimeError(
+                "step_failure_retry_invalid",
+                "Step failure retry is missing todo_id.",
+                retryable=False,
+            )
+        todos = self._task_todos_state()
+        limits = self.state.get("task_limits") if isinstance(self.state.get("task_limits"), Mapping) else {}
+        default_max = int(limits.get("max_attempts") or 2)
+        matched = False
+        next_attempt = 0
+        for todo in todos:
+            if str(todo.get("id")) != todo_id:
+                continue
+            matched = True
+            if todo.get("status") not in self._FAILED_STATUSES:
+                raise AgentRuntimeError(
+                    "step_failure_retry_invalid",
+                    "Step failure retry targets a todo that is not in a failed state.",
+                    details={"todo_id": todo_id, "status": todo.get("status")},
+                    retryable=False,
+                )
+            next_attempt = int(todo.get("attempt") or 1) + 1
+            max_attempts = int(todo.get("max_attempts") or default_max)
+            if next_attempt > max_attempts:
+                raise AgentRuntimeError(
+                    "step_failure_retry_exhausted",
+                    "This step has no remaining manual retries.",
+                    details={"todo_id": todo_id, "attempt": next_attempt},
+                    retryable=False,
+                )
+            todo["status"] = "ready"
+            todo["attempt"] = next_attempt
+            todo["progress"] = 0
+            todo["terminal_reason"] = None
+            todo["error"] = None
+            todo["result_summary"] = None
+            todo["current_subagent_run_id"] = None
+            todo["version"] = int(todo.get("version") or 0) + 1
+            break
+        if not matched:
+            raise AgentRuntimeError(
+                "step_failure_retry_unknown_todo",
+                "Step failure retry references an unknown todo.",
+                details={"todo_id": todo_id},
+                retryable=False,
+            )
+        self._write_task_todos(todos)
+        return {"todo_id": todo_id, "attempt": next_attempt}
+
     @classmethod
     def _validate_dependencies(cls, todos: list[dict[str, Any]]) -> dict[str, list[str]]:
         by_id = {str(todo["id"]): todo for todo in todos}

@@ -501,6 +501,37 @@ async def test_deep_coordinator_pauses_when_required_work_failed(monkeypatch):
     assert result.get("task_step_failure", {}).get("todo_id") == "todo-fail"
 
 
+def test_apply_step_failure_retry_resets_failed_todo():
+    state = {
+        "task_todos": [
+            {
+                "id": "todo-fail",
+                "status": "failed",
+                "attempt": 1,
+                "max_attempts": 3,
+                "version": 2,
+                "dependency_ids": [],
+            },
+        ],
+        "task_step_failure_retry": {"todo_id": "todo-fail"},
+        "task_limits": {"max_attempts": 3},
+    }
+    services = RuntimeExecutionServices(
+        todos=None,
+        artifacts=None,
+        budgets=None,
+        cancellation=Token(),
+        events=None,
+        memory=None,
+        state=state,
+    )
+    meta = services.apply_step_failure_retry()
+    assert meta["todo_id"] == "todo-fail"
+    assert meta["attempt"] == 2
+    assert state["task_todos"][0]["status"] == "ready"
+    assert state["task_todos"][0]["attempt"] == 2
+
+
 @pytest.mark.asyncio
 async def test_compiled_packet_consumption_survives_checkpoint_continuation():
     class State(TypedDict, total=False):

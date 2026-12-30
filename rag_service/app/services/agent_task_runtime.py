@@ -1345,7 +1345,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                     metrics_json=metrics,
                     debug_trace_json=debug_payload,
                 )
-                if pending.get("type") == "task_pause":
+                if pending.get("type") in {"task_pause", "task_step_failure"}:
                     task_status = AgentTaskStatus.PAUSED.value
                     phase = "checkpointed_interrupt"
                 elif pending.get("type") == "plan_review":

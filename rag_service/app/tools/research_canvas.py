@@ -22,7 +22,6 @@ from app.services.canvas_run_citation_catalog import resolve_research_canvas_cit
 from app.services.canvas_v2_pipeline import apply_str_replace, compile_canvas_v2_source
 from app.services.canvas_v2_repair import (
     canvas_repair_model_name,
-    regenerate_canvas_mdx_via_llm,
     repair_canvas_source_via_llm,
 )
 from app.tools.context import ToolInvocationContext
@@ -170,15 +169,6 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
                 allowed_cite_ids=merged_allowed,
             )
 
-        async def _mdx_fallback(*, title: str, tsx_source: str, errors: list[str]) -> str | None:
-            return await regenerate_canvas_mdx_via_llm(
-                title=title,
-                tsx_source=tsx_source,
-                errors=errors,
-                model_name=repair_model,
-                allowed_cite_ids=merged_allowed,
-            )
-
         pipeline = await compile_canvas_v2_source(
             title=title,
             format=canvas_format,
@@ -186,7 +176,6 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
             allowed_cite_ids=merged_allowed,
             citation_catalog=citation_catalog,
             repair_fn=_repair,
-            mdx_fallback_fn=_mdx_fallback,
         )
         if pipeline.spec is None:
             return make_tool_error_result(
@@ -241,7 +230,7 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
             content=f"Research canvas {created['id']}: {created.get('title') or title}",
             context=context,
             started=started,
-            artifacts={"canvas": created, "repaired": pipeline.repaired, "fallback_format": pipeline.fallback_format},
+            artifacts={"canvas": created, "repaired": pipeline.repaired},
         )
     except CanvasValidationError as exc:
         return make_tool_error_result(

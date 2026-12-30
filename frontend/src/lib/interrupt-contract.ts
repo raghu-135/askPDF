@@ -21,6 +21,7 @@ const INTERRUPT_KINDS = new Set<InterruptKind>(['approval', 'interrupt', 'pause'
 const TYPE_OPERATION_PAIRS: Record<string, ReadonlySet<RuntimeInterruptResponseOperation>> = {
   tool_approval: new Set(['run.resume', 'run.approval.respond']),
   task_pause: new Set(['run.resume']),
+  task_step_failure: new Set(['run.resume']),
   plan_review: new Set(['task.plan_review.respond']),
   budget_review: new Set(['task.budget_review.respond']),
   incomplete_result_review: new Set(['task.result_review.respond']),

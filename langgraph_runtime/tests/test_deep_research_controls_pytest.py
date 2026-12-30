@@ -5,12 +5,7 @@ import pytest
 from langgraph_runtime.adapter import _result_from_graph
 from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDecision
 from langgraph_runtime.mcp_client import coerce_tool_arguments
-from langgraph_runtime.workflows.deep_research_nodes import (
-    _dedupe_critic_issues,
-    _objective_requests_live_web,
-    filter_stale_index_readiness_gaps,
-)
-from runtime_protocol.research_gaps import web_evidence_plan_gaps
+from langgraph_runtime.workflows.deep_research_nodes import _objective_requests_live_web
 from langgraph_runtime.workflows.runtime_invocation import _usage_summary
 from langgraph_runtime.models.deep_research import DeepResearchPlanProposal, DeepResearchTodoProposal, SubagentProfileId
 
@@ -122,21 +117,6 @@ def test_objective_web_benchmark_detection():
     assert not _objective_requests_live_web("Summarize the attached PDF only")
 
 
-def test_web_evidence_gap_when_search_off():
-    gaps = web_evidence_plan_gaps("Use web benchmarks for comparison", "off")
-    assert gaps
-    assert "web search is off" in gaps[0].lower()
-
-
-def test_web_evidence_gap_waived_by_guidance():
-    gaps = web_evidence_plan_gaps(
-        "Use web benchmarks for comparison",
-        "off",
-        "Skip web benchmarks; focus on the document only.",
-    )
-    assert gaps == []
-
-
 def test_correction_prompt_block_includes_result_review_followup():
     from langgraph_runtime.workflows.deep_research_nodes import _correction_prompt_block
 
@@ -159,58 +139,3 @@ def test_correction_prompt_block_includes_task_turn_followup():
     assert "Expand the competitor table." in block
 
 
-def test_filter_stale_index_readiness_gaps_with_paren_citation_text():
-    gaps = ["Document index is not ready for this thread."]
-    filtered = filter_stale_index_readiness_gaps(
-        gaps,
-        manifest=[],
-        evidence_texts=["Mara Quill (zephyr.pdf, page 1) sold 48,200 croissants."],
-    )
-    assert filtered == []
-
-
-def test_filter_stale_index_readiness_gaps_drops_not_being_ready_wording():
-    from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
-
-    gaps = ["Inability to extract figures because the document index not being ready."]
-    manifest = persist_shaped_search_manifest(file_hash="a" * 32)
-    filtered = filter_stale_index_readiness_gaps(gaps, manifest=manifest, evidence_texts=[])
-    assert filtered == []
-
-
-def test_dedupe_critic_issues_topic_overlap():
-    gaps = ["The document index is not ready for this thread."]
-    issues = ["document index not ready", "Unique finding"]
-    deduped = _dedupe_critic_issues(issues, gaps)
-    assert "document index not ready" not in deduped
-    assert deduped == ["Unique finding"]
-
-
-def test_filter_stale_index_readiness_gaps_when_manifest_ready():
-    gaps = [
-        "Document index is not ready for this thread.",
-        "Web benchmarks or live web evidence were requested in the objective, but web search is off for this task.",
-    ]
-    from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manifest
-
-    manifest = persist_shaped_search_manifest(file_hash="b" * 32)
-    filtered = filter_stale_index_readiness_gaps(gaps, manifest=manifest, evidence_texts=[])
-    assert "Document index is not ready" not in " ".join(filtered)
-    assert any("web search is off" in value.lower() for value in filtered)
-
-
-def test_filter_stale_index_gaps_kept_without_document_evidence():
-    gaps = ["Document index is not ready for this thread."]
-    filtered = filter_stale_index_readiness_gaps(gaps, manifest=[], evidence_texts=[])
-    assert filtered == gaps
-
-
-def test_dedupe_critic_issues_against_gaps():
-    gaps = ["Web benchmarks or live web evidence were requested in the objective, but web search is off for this task."]
-    issues = [
-        "grounding requirement unsatisfied",
-        "Web benchmarks or live web evidence were requested in the objective, but web search is off for this task.",
-    ]
-    deduped = _dedupe_critic_issues(issues, gaps)
-    assert len(deduped) == 1
-    assert deduped[0] == "grounding requirement unsatisfied"

@@ -86,17 +86,26 @@ def citation_aliases_for_manifest_entry(entry: Mapping[str, Any]) -> set[str]:
 
 
 def manifest_citation_id_set(manifest: Any) -> set[str]:
-    """Lowercase cite ids for grounding, critic prompts, and canvas publish checks."""
+    """Exact canonical cite ids (lowercase) for grounding and validation — no alias expansion."""
 
     ids: set[str] = set()
     if not isinstance(manifest, list):
         return ids
+    entries: list[Mapping[str, Any]] = []
     for entry in manifest:
         if isinstance(entry, Mapping):
-            ids |= citation_aliases_for_manifest_entry(entry)
+            entries.append(entry)
     for entry in manifest_entries_for_grounding(manifest):
-        if isinstance(entry, Mapping):
-            ids |= citation_aliases_for_manifest_entry(entry)
+        if isinstance(entry, Mapping) and entry not in entries:
+            entries.append(entry)
+    for entry in entries:
+        kind = str(entry.get("kind") or "").strip()
+        if kind == "retrieval_source" or entry.get("chunk_id") is not None or entry.get("file_hash"):
+            cite_id = cite_id_for_retrieval_source(entry)
+        else:
+            cite_id = str(entry.get("source_id") or entry.get("canonical_source_id") or entry.get("id") or "").strip()
+        if cite_id:
+            ids.add(cite_id.lower())
     return ids
 
 
