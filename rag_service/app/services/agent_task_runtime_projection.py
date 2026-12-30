@@ -1387,17 +1387,20 @@ async def apply_runtime_task_delta(
                 metadata["projection"] = projection
                 replace_jsonb_field(run, "run_metadata_json", metadata)
 
-                result_status = str(delta.result.get("status") or "")
+                orchestration_result = dict(delta.result)
+                result_status = str(orchestration_result.get("status") or "")
                 if result_status in {"completed", "completed_with_warnings"}:
                     blocking_todos = _projection_non_terminal_todo_blocker(all_todos)
                     if blocking_todos:
                         incomplete_error = deep_research_incomplete_todos_payload(blocking_todos)
-                        patched_result = dict(delta.result)
-                        patched_result["status"] = "failed"
-                        patched_result["error"] = incomplete_error
-                        result_envelope = patched_result
+                        orchestration_result = {
+                            **orchestration_result,
+                            "status": "failed",
+                            "error": incomplete_error,
+                        }
+                        result_envelope = orchestration_result
                         metadata = dict(run.run_metadata_json or {})
-                        metadata["orchestration_result"] = translated_value(patched_result)
+                        metadata["orchestration_result"] = translated_value(orchestration_result)
                         replace_jsonb_field(run, "run_metadata_json", metadata)
                         if task_result:
                             task_result = {**task_result, "status": "failed", "error": incomplete_error}
