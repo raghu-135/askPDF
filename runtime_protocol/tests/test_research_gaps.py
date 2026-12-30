@@ -128,16 +128,15 @@ def test_strip_false_canvas_limitations_block_removes_retest_variant_wording():
     assert strip_false_canvas_limitations_block(text) == "Evidence summary."
 
 
-def test_finalize_canvas_answer_prose_never_returns_empty_when_published():
+def test_finalize_canvas_answer_prose_does_not_substitute_canned_text():
     from runtime_protocol.research_gaps import finalize_canvas_answer_prose
 
     limitations_only = (
         "Limitations: No draft answer content present for evaluation; "
         "No citations or document references are provided in the draft answer."
     )
-    cleaned = finalize_canvas_answer_prose(limitations_only, canvas_published=True)
-    assert cleaned
-    assert "Limitations" not in cleaned
+    assert finalize_canvas_answer_prose(limitations_only, canvas_published=True) == limitations_only
+    assert finalize_canvas_answer_prose("  grounded answer  ", canvas_published=False) == "grounded answer"
 
 
 def test_canvas_publish_outcome_reads_state_flags():
