@@ -16,7 +16,7 @@ def test_sanitized_exception_details_redacts_bearer_and_api_key_material():
     )
     assert "secret-token" not in details["message"]
     assert "sk-live" not in details["message"]
-    assert "Authorization: [REDACTED]" in details["message"]
+    assert "Bearer [REDACTED]" in details["message"]
     assert "api_key=[REDACTED]" in details["message"]
 
 
