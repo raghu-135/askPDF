@@ -390,10 +390,40 @@ def current_replan_count(state: Dict[str, Any]) -> int:
         return 0
 
 
+def evaluator_report_contract_errors(parsed: Dict[str, Any]) -> List[str]:
+    errors: List[str] = []
+    if not isinstance(parsed.get("sufficient"), bool):
+        errors.append("sufficient must be a boolean")
+    confidence = parsed.get("confidence")
+    if not isinstance(confidence, (int, float)):
+        errors.append("confidence must be a number from 0 to 1")
+    elif not 0 <= float(confidence) <= 1:
+        errors.append("confidence must be between 0 and 1")
+    for field in ("missing_evidence", "recommended_next_steps"):
+        value = parsed.get(field)
+        if not isinstance(value, list):
+            errors.append(f"{field} must be an array of strings with at most 5 items")
+        elif len(value) > 5:
+            errors.append(f"{field} must have at most 5 items")
+        elif any(not isinstance(item, str) for item in value):
+            errors.append(f"{field} items must be strings")
+    for field in ("citation_risk", "contradiction_risk"):
+        if parsed.get(field) not in {
+            PlannerRiskLevel.LOW.value,
+            PlannerRiskLevel.MEDIUM.value,
+            PlannerRiskLevel.HIGH.value,
+        }:
+            errors.append(f"{field} must be one of low, medium, or high")
+    if not isinstance(parsed.get("reason"), str):
+        errors.append("reason must be a string")
+    return errors
+
+
 def normalize_evaluator_report(parsed: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
+    del state
     sufficient = parsed.get("sufficient")
     if not isinstance(sufficient, bool):
-        sufficient = bool(state.get("evidence")) and bool(state.get("document_sources") or state.get("web_sources") or state.get("used_chat_ids"))
+        raise ValueError("sufficient must be a boolean")
     confidence = bounded_confidence(parsed.get("confidence"))
     missing_evidence = bounded_string_list(parsed.get("missing_evidence"))
     recommended_next_steps = bounded_string_list(parsed.get("recommended_next_steps"))

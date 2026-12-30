@@ -83,6 +83,7 @@ from langgraph_runtime.workflows.planning import (
     infer_required_plan_steps,
     normalize_clarification_options as _normalize_clarification_options,
     clarification_contract_errors,
+    evaluator_report_contract_errors,
     normalize_evaluator_report,
     normalize_execution_plan,
     normalize_replanner_execution_plan as _normalize_replanner_execution_plan,
@@ -1762,7 +1763,7 @@ class NodeRegistry:
         started = time.perf_counter()
         llm = get_llm(state["llm_model"], http_async_client=execution_model_client(config))
         prompt = build_evaluator_prompt(state)
-        response, parsed, prompt_details, retry_attempts = await invoke_json_decision_node(
+        response, parsed, prompt_details, retry_attempts, contract_repair = await invoke_validated_json_decision_node(
             state,
             config,
             started=started,
@@ -1780,6 +1781,7 @@ class NodeRegistry:
                     },
                 },
             ),
+            validate=evaluator_report_contract_errors,
             llm=llm,
             llm_retry_observer=_llm_retry_observer,
             prompt_summary=prompt_summary,
@@ -1835,6 +1837,7 @@ class NodeRegistry:
                 "parsed": bool(parsed),
                 "evaluator_route": next_route,
                 "evaluator_report": report,
+                "structured_contract_repair": contract_repair,
                 "llm": _llm_result_metadata(
                     response,
                     model_name=state.get("llm_model"),
