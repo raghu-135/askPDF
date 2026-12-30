@@ -227,9 +227,6 @@ def strip_false_canvas_limitations_block(text: str) -> str:
     return f"{prefix}\n\nLimitations: {'; '.join(kept)}".strip()
 
 
-_CANVAS_PUBLISH_CHAT_FALLBACK = "Published a research canvas with cited claims from your documents."
-
-
 def objective_requests_canvas_artifact(objective: str) -> bool:
     text = str(objective or "").lower()
     markers = (
@@ -415,13 +412,8 @@ def finalize_canvas_answer_prose(
     *,
     canvas_published: bool = False,
 ) -> str:
-    original = str(text or "").strip()
-    cleaned = strip_false_canvas_limitations_block(original)
-    if cleaned.strip():
-        return cleaned
-    if canvas_published:
-        return _CANVAS_PUBLISH_CHAT_FALLBACK
-    return original
+    del canvas_published
+    return str(text or "").strip()
 
 
 def manifest_source_id_set(manifest: Any) -> set[str]:

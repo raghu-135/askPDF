@@ -1611,10 +1611,7 @@ class NodeRegistry:
 
     async def answer_evaluator(self, state: RouterRagState, config: RunnableConfig) -> Dict[str, Any]:
         started = time.perf_counter()
-        from runtime_protocol.research_gaps import (
-            canvas_absence_limitations_suppressed,
-            filter_false_canvas_absence_limitations,
-        )
+        from runtime_protocol.research_gaps import canvas_absence_limitations_suppressed
         from langgraph_runtime.workflows.answer_numeric_grounding import answer_numeric_grounding_issues
 
         revision_count = max(0, int(state.get("answer_revision_count") or 0))
@@ -1730,8 +1727,6 @@ class NodeRegistry:
             for item in parsed.get("issues") or []
             if str(item).strip()
         ][:MAX_ANSWER_QUALITY_ISSUES]
-        if canvas_absence_limitations_suppressed(state):
-            issues = filter_false_canvas_absence_limitations(issues)
         report = {
             "passed": passed,
             "reason": compact_preview(parsed.get("reason"), limit=800),
