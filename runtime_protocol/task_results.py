@@ -21,6 +21,7 @@ _CONTROL = frozenset({
     "status", "warnings", "gaps", "uncovered_gaps", "error", "usage", "framework_details",
     "artifacts", "structured", "structured_output", "correction_outcomes", "text",
 })
+_FORBIDDEN_ALIASES = frozenset({"output", "content", "result", "message", "summary", "answer"})
 
 
 def _objects(value: Any) -> tuple[Mapping[str, Any], ...]:
@@ -64,6 +65,11 @@ def normalize_runtime_task_result(
 ) -> RuntimeTaskResult:
     data = dict(value) if isinstance(value, Mapping) else {}
     if isinstance(value, Mapping):
+        alias_hits = sorted(key for key in data if key in _FORBIDDEN_ALIASES)
+        if alias_hits:
+            raise RuntimeTaskResultValidationError(
+                f"runtime task result uses deprecated alias fields: {', '.join(alias_hits)}"
+            )
         try:
             validate_runtime_result_envelope({"status": value.get("status"), "task_result": value})
         except Exception as exc:
@@ -86,8 +92,8 @@ def normalize_runtime_task_result(
         raise RuntimeTaskResultValidationError(str(structured_validation_error)) from structured_validation_error
     if structured_output_requested and structured is None:
         raise RuntimeTaskResultValidationError("structured_output was required but missing")
-    if text is not None and len(text) > 0 and len(text) > 1_000_000:
-        raise RuntimeTaskResultValidationError("task result text exceeds protocol limit")
+    if text is not None and len(text) > RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT:
+        raise RuntimeTaskResultValidationError("text exceeds the runtime task result limit")
     error = dict(data["error"]) if isinstance(data.get("error"), Mapping) else None
     if not (text or structured or artifacts):
         status = RuntimeTaskResultStatus.FAILED

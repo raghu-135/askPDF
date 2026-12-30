@@ -12,6 +12,8 @@ from langgraph.errors import GraphBubbleUp
 
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id, validate_tool_call_allowed
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+from runtime_protocol.tool_contract import ToolError, ToolResult, ToolTrace
 from langgraph_runtime.workflows.enums import NodeEventStatus
 from langgraph_runtime.workflows.cancellation import ChatRunCancellationRequested, raise_if_chat_run_cancelled
 from langgraph_runtime.workflows.corrective_contracts import CORRECTIVE_WORKFLOW_ID, corrective_memory_recall_allowed
@@ -326,16 +328,20 @@ async def invoke_tool_for_node(
             "error": failure,
         })
         if is_tool_argument_validation_error(exc):
-            return normalize_tool_result(
-                {
-                    "ok": False,
-                    "content": str(failure.get("message") or exc),
-                    "error": {**failure, "code": failure.get("code") or "invalid_tool_arguments"},
-                    "trace": {"tool_name": tool_name, "tool_call_id": tool_call_id},
-                },
-                tool_name=tool_name,
-                config=config,
+            code = str(getattr(exc, "code", None) or failure.get("code") or "invalid_tool_arguments")
+            message = str(
+                getattr(exc, "safe_message", None) or failure.get("message") or exc
             )
+            return ToolResult(
+                ok=False,
+                content=message,
+                sources=[],
+                artifacts={},
+                warnings=[],
+                error=ToolResultError(code=code, message=message, retryable=False),
+                metrics={},
+                trace={"tool_name": tool_name, "tool_call_id": tool_call_id},
+            ).to_payload()
         append_failed_node_event(
             state,
             config,
