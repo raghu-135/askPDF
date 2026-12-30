@@ -1,3 +1,5 @@
+import pytest
+
 from runtime_protocol.evidence import tool_result_evidence
 from runtime_protocol.evidence_manifest import (
     SUBAGENT_RESULT_SUMMARY_MAX_CHARS,
@@ -53,9 +55,12 @@ def test_canvas_draft_grounded_v2_source_cites():
     assert canvas_draft_grounded_in_manifest(ungrounded, manifest) is False
 
 
-def test_truncate_subagent_summary_keeps_bound():
+def test_truncate_subagent_summary_raises_when_over_limit():
+    from runtime_protocol.evidence_manifest import SubagentSummaryTooLarge
+
     text = "x" * (SUBAGENT_RESULT_SUMMARY_MAX_CHARS + 500)
-    assert len(truncate_subagent_summary(text)) == SUBAGENT_RESULT_SUMMARY_MAX_CHARS
+    with pytest.raises(SubagentSummaryTooLarge):
+        truncate_subagent_summary(text)
 
 
 def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():

@@ -1197,8 +1197,26 @@ export default function DeepResearchTaskPanel({
     </>}
     transcript={reviewPanelOpen ? undefined : timelineTranscript}
     decision={invalidInterruptContract ? <Alert severity="error" sx={{ m: 2 }}>This human-input request has an invalid runtime response contract.</Alert> : !decisionVisible ? undefined : pendingInterrupt && isTaskPauseInterrupt(pendingInterrupt) ? <Box sx={{ p: 2 }}>
-      <Typography variant="subtitle2">Deep research paused</Typography>
-      <Typography variant="body2" color="text.secondary">The task is paused at a durable checkpoint. Use Resume to continue or Cancel to stop the task.</Typography>
+      <Typography variant="subtitle2">
+        {pendingInterrupt.type === 'task_step_failure' ? 'Research step failed' : 'Deep research paused'}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {pendingInterrupt.type === 'task_step_failure'
+          ? 'A required step failed after exhausting model-output retries. Retry the step with a fresh budget or cancel the run.'
+          : 'The task is paused at a durable checkpoint. Use Resume to continue or Cancel to stop the task.'}
+      </Typography>
+      {pendingInterrupt.type === 'task_step_failure' && pendingInterrupt.step_failure ? (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {(pendingInterrupt.step_failure as { error_code?: string; error_message?: string }).error_code}:{' '}
+          {(pendingInterrupt.step_failure as { error_message?: string }).error_message}
+        </Alert>
+      ) : null}
+      {pendingInterrupt.type === 'task_step_failure' ? (
+        <Box sx={{ display: 'flex', gap: 1, mt: 1.5 }}>
+          <Button size="small" variant="contained" disabled={Boolean(decisionSubmitting)} onClick={() => void command('retry')}>Retry step</Button>
+          <Button size="small" variant="outlined" color="error" disabled={Boolean(decisionSubmitting)} onClick={() => void command('cancel')}>Cancel run</Button>
+        </Box>
+      ) : null}
       {decisionError ? <Alert severity="error" sx={{ mt: 1 }}>{decisionError}</Alert> : null}
     </Box> : pendingInterrupt && isBudgetReview ? <ResizableDecisionPanel
       title={pendingInterrupt.title || 'Research budget reached'}

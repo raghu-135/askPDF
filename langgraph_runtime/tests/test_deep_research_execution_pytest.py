@@ -472,7 +472,7 @@ async def test_compiled_deep_coordinator_keeps_retry_attempts_distinct(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_deep_coordinator_synthesizes_when_replan_budget_exhausted_with_partial_work(monkeypatch):
+async def test_deep_coordinator_pauses_when_required_work_failed(monkeypatch):
     services_by_state = {}
 
     def services_factory(_config, state):
@@ -496,8 +496,9 @@ async def test_deep_coordinator_synthesizes_when_replan_budget_exhausted_with_pa
         {"configurable": {}},
     )
 
-    assert result["task_controller_route"] == "synthesize"
-    assert result["task_controller_reason"] == "replan_budget_exhausted"
+    assert result["task_controller_route"] == "pause"
+    assert result["task_controller_reason"] == "step_failure"
+    assert result.get("task_step_failure", {}).get("todo_id") == "todo-fail"
 
 
 @pytest.mark.asyncio

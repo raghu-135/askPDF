@@ -290,6 +290,41 @@ class NodeRegistry:
         if node_type == "task_pause_gate" or node_id == "task_pause_gate":
             async def _task_pause_gate(state: RouterRagState, config: RunnableConfig, runtime: Runtime | None = None) -> Dict[str, Any]:
                 del runtime
+                step_failure = state.get("task_step_failure") if isinstance(state.get("task_step_failure"), Mapping) else None
+                if step_failure:
+                    decision = interrupt({
+                        "gate_id": "task_pause_gate",
+                        "node_id": "task_pause_gate",
+                        "type": "task_step_failure",
+                        "kind": "pause",
+                        "status": "pending",
+                        "response_operation": "run.resume",
+                        "allowed_actions": ["retry", "cancel"],
+                        "resume_version": 1,
+                        "default_action": "retry",
+                        "checkpoint_resume": True,
+                        "step_failure": dict(step_failure),
+                    })
+                    action = str((decision or {}).get("action") if isinstance(decision, dict) else decision or "")
+                    if action == "cancel":
+                        pause_update = {
+                            "task_step_failure": None,
+                            "task_cancel_requested": True,
+                            "hitl_gate_route": "reject",
+                        }
+                    elif action == "retry":
+                        pause_update = {
+                            "task_step_failure": None,
+                            "task_step_failure_retry": dict(step_failure),
+                            "hitl_gate_route": "approve",
+                        }
+                    else:
+                        raise AgentRuntimeError(
+                            "runtime_interrupt_mismatch",
+                            "A step failure pause accepts only retry or cancel",
+                        )
+                    enforce_node_return(pause_update, node_id=node_id, node_type=node_type)
+                    return pause_update
                 configurable = (config or {}).get("configurable") or {}
                 checker = configurable.get("pause_checker")
                 if checker is None or not await checker():

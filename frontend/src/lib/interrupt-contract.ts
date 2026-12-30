@@ -90,7 +90,7 @@ export function deepResearchInterruptPanel(
 ): DeepResearchInterruptPanel {
   const contract = classifyPendingInterrupt(pending);
   if (!contract.valid) return 'invalid';
-  if (pending?.type === 'task_pause') return 'task_pause';
+  if (pending?.type === 'task_pause' || pending?.type === 'task_step_failure') return 'task_pause';
   if (contract.responseOperation === 'task.plan_review.respond') return 'plan_review';
   if (contract.responseOperation === 'task.budget_review.respond') return 'budget_review';
   if (contract.responseOperation === 'task.result_review.respond') return 'result_review';

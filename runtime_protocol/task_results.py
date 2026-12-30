@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from runtime_protocol.contracts import (
-    RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT,
     RuntimeArtifact,
     RuntimeCourseCorrectionOutcome,
     RuntimeTaskResult,
@@ -17,43 +16,10 @@ from runtime_protocol.validation import validate_runtime_result_envelope
 class RuntimeTaskResultValidationError(ValueError):
     """A runtime task result violates the neutral result contract."""
 
-_CANONICAL = ("text", "summary", "answer")
-_ALIASES = ("output", "content", "result", "message")
-_NON_ANSWER = frozenset({"reasoning", "thinking", "tool_use", "tool_call"})
-_CONTROL = frozenset({"status", "warnings", "gaps", "uncovered_gaps", "error", "usage", "framework_details", "artifacts", "structured", "structured_output", "correction_outcomes", *_CANONICAL})
-
-
-def _text(value: Any, depth: int = 0) -> str | None:
-    if depth > 3:
-        return None
-    if isinstance(value, str):
-        value = value.strip()
-        return value if value and value not in {"{}", "[]", "null"} else None
-    if isinstance(value, Mapping):
-        if str(value.get("type") or "").lower() in _NON_ANSWER:
-            return None
-        for key in (*_CANONICAL, *_ALIASES):
-            if key in value:
-                found = _text(value[key], depth + 1)
-                if found:
-                    return found
-    if isinstance(value, (list, tuple)):
-        values = [_text(item, depth + 1) for item in value]
-        values = [item for item in values if item]
-        return "\n\n".join(values).strip() or None
-    return None
-
-
-def _structured(value: Any, depth: int = 0) -> bool:
-    if depth > 4 or value in (None, "", [], {}):
-        return False
-    if isinstance(value, Mapping):
-        if str(value.get("type") or "").lower() in _NON_ANSWER:
-            return False
-        return any(_structured(item, depth + 1) for key, item in value.items() if key != "type")
-    if isinstance(value, (list, tuple)):
-        return any(_structured(item, depth + 1) for item in value)
-    return True
+_CONTROL = frozenset({
+    "status", "warnings", "gaps", "uncovered_gaps", "error", "usage", "framework_details",
+    "artifacts", "structured", "structured_output", "correction_outcomes", "text",
+})
 
 
 def _objects(value: Any) -> tuple[Mapping[str, Any], ...]:
@@ -86,7 +52,15 @@ def _strings(value: Any) -> tuple[str, ...]:
     return ()
 
 
-def normalize_runtime_task_result(value: Any, *, artifacts: tuple[RuntimeArtifact, ...] = (), usage: Mapping[str, Any] | None = None, framework_details: Mapping[str, Any] | None = None, structured_output_requested: bool = False, structured_validation_error: Exception | None = None) -> RuntimeTaskResult:
+def normalize_runtime_task_result(
+    value: Any,
+    *,
+    artifacts: tuple[RuntimeArtifact, ...] = (),
+    usage: Mapping[str, Any] | None = None,
+    framework_details: Mapping[str, Any] | None = None,
+    structured_output_requested: bool = False,
+    structured_validation_error: Exception | None = None,
+) -> RuntimeTaskResult:
     data = dict(value) if isinstance(value, Mapping) else {}
     if isinstance(value, Mapping):
         try:
@@ -95,37 +69,24 @@ def normalize_runtime_task_result(value: Any, *, artifacts: tuple[RuntimeArtifac
             raise RuntimeTaskResultValidationError(str(exc)) from exc
         status = RuntimeTaskResultStatus(str(data["status"]))
     else:
-        # Raw strings are internal model projections, not wire envelopes.
-        status = RuntimeTaskResultStatus.COMPLETED
-    selected = next((data[key] for key in _CANONICAL if data.get(key) is not None), value if isinstance(value, str) else None)
-    text = _text(selected)
-    if text is None:
-        for key in _ALIASES:
-            text = _text(data.get(key))
-            if text:
-                break
+        raise RuntimeTaskResultValidationError("runtime task results must be envelope objects, not raw strings")
+    text = data.get("text")
+    if text is not None and not isinstance(text, str):
+        raise RuntimeTaskResultValidationError("text must be a string when present")
+    text = str(text).strip() if isinstance(text, str) else None
     structured = data.get("structured_output")
     if structured is None and isinstance(data.get("structured"), Mapping):
         structured = data["structured"]
+    if structured is not None and not isinstance(structured, Mapping):
+        raise RuntimeTaskResultValidationError("structured_output must be an object when present")
     warnings = list(_objects(data.get("warnings")))
     gaps = _strings(data.get("gaps", data.get("uncovered_gaps")))
-    if structured is None and text is None:
-        extensions = {key: item for key, item in data.items() if key not in _CONTROL and _structured(item)}
-        if extensions:
-            structured = extensions
     if structured_validation_error is not None:
-        warnings.append({"code": "structured_output_invalid", "message": "Structured output could not be normalized; usable text was preserved."})
-        structured = None
-    elif structured_output_requested and structured is None:
-        warnings.append({"code": "structured_output_missing", "message": "The requested structured output was not returned; usable text was preserved."})
-    if text is not None and len(text) > RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT:
-        original_len = len(text)
-        text = text[:RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT]
-        warnings.append({
-            "code": "task_result_text_truncated",
-            "message": "Task result text exceeded the runtime protocol limit and was truncated before persistence.",
-            "details": {"original_char_count": original_len, "limit": RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT},
-        })
+        raise RuntimeTaskResultValidationError(str(structured_validation_error)) from structured_validation_error
+    if structured_output_requested and structured is None:
+        raise RuntimeTaskResultValidationError("structured_output was required but missing")
+    if text is not None and len(text) > 0 and len(text) > 1_000_000:
+        raise RuntimeTaskResultValidationError("task result text exceeds protocol limit")
     error = dict(data["error"]) if isinstance(data.get("error"), Mapping) else None
     if not (text or structured or artifacts):
         status = RuntimeTaskResultStatus.FAILED
@@ -137,14 +98,19 @@ def normalize_runtime_task_result(value: Any, *, artifacts: tuple[RuntimeArtifac
     }:
         status = RuntimeTaskResultStatus.COMPLETED_WITH_WARNINGS
     return RuntimeTaskResult(
-        status=status, text=text,
+        status=status,
+        text=text,
         structured_output=dict(structured) if isinstance(structured, Mapping) else None,
-        artifacts=artifacts, warnings=tuple(warnings), gaps=gaps,
-        usage=dict(usage or data.get("usage") or {}), error=error,
+        artifacts=artifacts,
+        warnings=tuple(warnings),
+        gaps=gaps,
+        usage=dict(usage or data.get("usage") or {}),
+        error=error,
         framework_details=dict(framework_details or data.get("framework_details") or {}),
         correction_outcomes=tuple(
             RuntimeCourseCorrectionOutcome(
-                correction_id=str(item.get("correction_id") or ""), operation_id=str(item.get("operation_id") or ""),
+                correction_id=str(item.get("correction_id") or ""),
+                operation_id=str(item.get("operation_id") or ""),
                 state=str(item.get("state") or "unresolved"),
                 runtime_plan_revision=int(item["runtime_plan_revision"]) if item.get("runtime_plan_revision") else None,
                 linked_run_id=str(item["linked_run_id"]) if item.get("linked_run_id") else None,
@@ -152,7 +118,9 @@ def normalize_runtime_task_result(value: Any, *, artifacts: tuple[RuntimeArtifac
                 artifact_ids=tuple(str(item) for item in item.get("artifact_ids") or []),
                 explanation=str(item["explanation"]) if item.get("explanation") is not None else None,
                 unresolved_reason=str(item["unresolved_reason"]) if item.get("unresolved_reason") is not None else None,
-            ) for item in data.get("correction_outcomes") or [] if isinstance(item, Mapping)
+            )
+            for item in data.get("correction_outcomes") or []
+            if isinstance(item, Mapping)
         ),
     )
 
@@ -183,7 +151,8 @@ def runtime_task_result_summary(result: RuntimeTaskResult) -> dict[str, Any]:
     return {
         "outcome": result.status.value,
         "output_shape": "structured" if result.structured_output is not None else "text" if result.text else "artifacts" if result.artifacts else "empty",
-        "warning_count": len(result.warnings), "gap_count": len(result.gaps),
+        "warning_count": len(result.warnings),
+        "gap_count": len(result.gaps),
         "artifact_ids": [item.artifact_id for item in result.artifacts if item.artifact_id],
         "usage": dict(result.usage),
     }

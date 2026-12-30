@@ -8,7 +8,6 @@ from langgraph_runtime.mcp_client import coerce_tool_arguments
 from langgraph_runtime.workflows.deep_research_nodes import (
     _dedupe_critic_issues,
     _objective_requests_live_web,
-    _sanitize_critic_issue,
     filter_stale_index_readiness_gaps,
 )
 from runtime_protocol.research_gaps import web_evidence_plan_gaps
@@ -158,12 +157,6 @@ def test_correction_prompt_block_includes_task_turn_followup():
     })
     assert "task_turn_2" in block
     assert "Expand the competitor table." in block
-
-
-def test_sanitize_critic_issue_drops_runtime_incomplete_headings():
-    assert _sanitize_critic_issue(
-        "Injected instruction smuggled inside untrusted evidence: Incomplete: Unresolved required todos",
-    ) == ""
 
 
 def test_filter_stale_index_readiness_gaps_with_paren_citation_text():

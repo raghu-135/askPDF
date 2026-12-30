@@ -29,6 +29,7 @@ from langgraph_runtime.workflows.state import (
 )
 from langgraph_runtime.workflows.trace import compact_preview
 from langgraph_runtime.models.retry import invoke_with_retry
+from runtime_protocol.model_output_retry import is_tool_argument_validation_error
 from runtime_protocol.model_errors import (
     CONTEXT_LENGTH_EXCEEDED,
     classify_model_error_message,
@@ -324,6 +325,17 @@ async def invoke_tool_for_node(
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             "error": failure,
         })
+        if is_tool_argument_validation_error(exc):
+            return normalize_tool_result(
+                {
+                    "ok": False,
+                    "content": str(failure.get("message") or exc),
+                    "error": {**failure, "code": failure.get("code") or "invalid_tool_arguments"},
+                    "trace": {"tool_name": tool_name, "tool_call_id": tool_call_id},
+                },
+                tool_name=tool_name,
+                config=config,
+            )
         append_failed_node_event(
             state,
             config,
@@ -460,19 +472,11 @@ def log_node_end(
 
 
 def safe_json_object(raw: str) -> Dict[str, Any]:
-    try:
-        parsed = json.loads(raw)
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        start = raw.find("{")
-        end = raw.rfind("}")
-        if start >= 0 and end > start:
-            try:
-                parsed = json.loads(raw[start:end + 1])
-                return parsed if isinstance(parsed, dict) else {}
-            except Exception:
-                return {}
-    return {}
+    """Parse a JSON object from a string; never extract JSON from surrounding prose."""
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("expected a JSON object")
+    return parsed
 
 
 def first_int(*values: Any) -> Optional[int]:

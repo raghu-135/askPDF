@@ -1434,6 +1434,13 @@ export interface AgentRunPendingInterrupt {
   provisional_answer?: string | null;
   approval_scope?: { todo_ids?: string[] };
   approval_scope_kind?: string;
+  step_failure?: {
+    todo_id?: string;
+    step_id?: string;
+    error_code?: string;
+    error_message?: string;
+    attempts?: unknown[];
+  };
 }
 
 export interface AgentRunDetails {

@@ -176,7 +176,6 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         },
         "prompt_summary": prompt_details,
     }
-    previous_answer = str(state.get("final_answer") or "").strip()
     published = await synthesize_with_canvas_publish(
         llm,
         [
@@ -189,24 +188,6 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         started=started,
         failure_data=failure_data,
     )
-    if node_name in {
-        WorkflowNodeType.SYNTHESIZER.value,
-        WorkflowNodeType.ANSWER_REVISER.value,
-        WorkflowNodeType.DIRECT_ANSWER.value,
-    } and not str(published.get("answer") or "").strip():
-        published = await synthesize_with_canvas_publish(
-            llm,
-            [
-                SystemMessage(content=messages["system"]),
-                HumanMessage(content=messages["human"]),
-            ],
-            state=state,
-            config=config,
-            node=node_name,
-            started=started,
-            failure_data=failure_data,
-            bind_publish_tools=False,
-        )
     response = published["response"]
     answer_revision_empty = False
     answer_text_raw = str(published.get("answer") or "").strip()
@@ -216,16 +197,12 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         WorkflowNodeType.DIRECT_ANSWER.value,
     }:
         if not answer_text_raw:
-            if previous_answer:
-                published = {**published, "answer": previous_answer}
-                answer_revision_empty = node_name == WorkflowNodeType.ANSWER_REVISER.value
-            else:
-                raise AgentRuntimeError(
-                    "answer_empty",
-                    "The answer synthesizer returned no user-facing content.",
-                    retryable=True,
-                    details={"node": node_name},
-                )
+            raise AgentRuntimeError(
+                "answer_empty",
+                "The answer synthesizer returned no user-facing content.",
+                retryable=True,
+                details={"node": node_name},
+            )
     data = {
         "status": NodeEventStatus.COMPLETED.value,
         "input_refs": state_evidence_refs(state) or prefetch_refs(state.get("pre_fetch_bundle") or {}),

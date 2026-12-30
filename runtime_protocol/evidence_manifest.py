@@ -18,8 +18,17 @@ READ_CONTEXT_TOKEN_BUDGET_MAX = 8_000
 CONTENT_MANIFEST_KINDS = frozenset({"tool_output", "context_summary"})
 
 
+class SubagentSummaryTooLarge(ValueError):
+    """Subagent summary exceeded the protocol limit."""
+
+
 def truncate_subagent_summary(text: str) -> str:
-    return str(text or "")[:SUBAGENT_RESULT_SUMMARY_MAX_CHARS]
+    value = str(text or "")
+    if len(value) > SUBAGENT_RESULT_SUMMARY_MAX_CHARS:
+        raise SubagentSummaryTooLarge(
+            f"subagent summary exceeds {SUBAGENT_RESULT_SUMMARY_MAX_CHARS} characters"
+        )
+    return value
 
 
 def citation_aliases_for_source(source: Mapping[str, Any]) -> set[str]:
