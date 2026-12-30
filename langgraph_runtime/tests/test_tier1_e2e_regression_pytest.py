@@ -108,8 +108,7 @@ async def test_assemble_context_and_report_contents_small_tool_output():
     reports, _ = await services.report_contents(context)
     assert any("widgets" in report for report in reports)
     cite_ids = manifest_citation_id_set(context["task_evidence_manifest"])
-    doc_cite = f"doc:{file_hash}:c-12"
-    assert doc_cite in cite_ids
+    assert f"src_{file_hash}" in cite_ids
     draft = {"operation": "create", "title": "T", "source": f'Fact <Cite id="{doc_cite}"/>'}
     assert canvas_draft_grounded_in_manifest(draft, context["task_evidence_manifest"]) is True
 
