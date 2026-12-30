@@ -54,7 +54,7 @@ def test_alembic_graph_retains_applied_memory_compatibility_revisions():
     config.set_main_option("script_location", str(service_root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert set(scripts.get_heads()) == {"a1d3e8f6b2c4"}
+    assert set(scripts.get_heads()) == {"c1a9f3e7b2d8"}
     assert scripts.get_revision("b2d8e4f6a1c3").down_revision == "a9c7e1f3b5d2"
     assert scripts.get_revision("a9c7e1f3b5d2").down_revision == "a8d3f1c6e4b2"
     assert scripts.get_revision("a8d3f1c6e4b2").down_revision == "e7c4a1b9d2f6"
@@ -76,6 +76,7 @@ def test_alembic_graph_retains_applied_memory_compatibility_revisions():
     assert scripts.get_revision("b4e1c8a7d2f0").down_revision == "f9a3c7e1b5d2"
     assert scripts.get_revision("c7f2a9d4e1b8").down_revision == "b4e1c8a7d2f0"
     assert scripts.get_revision("a1d3e8f6b2c4").down_revision == "c7f2a9d4e1b8"
+    assert scripts.get_revision("c1a9f3e7b2d8").down_revision == "a1d3e8f6b2c4"
 
 
 def test_project_files_has_composite_key_and_cascading_foreign_keys():
