@@ -7,7 +7,6 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import ValidationError
 
 from langgraph_runtime.mcp_client import _ResearchCanvasArguments, create_mcp_langchain_tool
-from runtime_protocol.research_gaps import _CANVAS_PUBLISH_CHAT_FALLBACK
 _CANVAS_SYNTHESIS_STATE = {
     "question": "Compare these papers in an evidence matrix canvas",
 }
@@ -77,37 +76,18 @@ def test_strip_prose_research_canvas_removes_fake_calls():
     assert "Findings." in strip_prose_publish_canvas(text)
 
 
-def test_strip_false_canvas_absence_prose_removes_denials_when_draft_exists():
+def test_strip_false_canvas_absence_prose_passthrough():
     text = (
         "Summary of findings.\n\n"
         "No research canvas content provided.\n"
-        "No document citations.\n"
         "Transformer BLEU is 28.4."
     )
-    cleaned = strip_false_canvas_absence_prose(text)
-    assert "no research canvas" not in cleaned.casefold()
-    assert "no document citations" not in cleaned.casefold()
-    assert "28.4" in cleaned
-
-
-def test_strip_false_canvas_absence_prose_uses_fallback_when_only_false_denials_and_published():
-    text = (
+    assert strip_false_canvas_absence_prose(text) == text
+    limitations_only = (
         "Limitations: No draft answer content present for evaluation; "
         "No citations or document references are provided in the draft answer."
     )
-    cleaned = strip_false_canvas_absence_prose(text, canvas_published=True)
-    assert cleaned
-    assert "Limitations" not in cleaned
-
-
-def test_strip_false_canvas_absence_prose_removes_limitations_block_exact_retest_wording():
-    text = (
-        "Evidence summary.\n\n"
-        "Limitations: No research canvas content provided; No document citations for claims; "
-        "Does not follow instruction to use publish canvas tool"
-    )
-    cleaned = strip_false_canvas_absence_prose(text)
-    assert cleaned == "Evidence summary."
+    assert strip_false_canvas_absence_prose(limitations_only, canvas_published=True) == limitations_only
 
 
 def test_strip_unpublished_canvas_claims_removes_false_publish_narration():
@@ -262,7 +242,7 @@ async def test_helper_invokes_research_canvas_once_with_draft(monkeypatch):
         started=0.0,
     )
     assert result["published"] is True
-    assert result["answer"] == _CANVAS_PUBLISH_CHAT_FALLBACK
+    assert result["answer"] == ""
     assert tool_calls == [
         (
             "research_canvas",
