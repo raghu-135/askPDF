@@ -8,6 +8,78 @@ from fastapi.responses import StreamingResponse
 
 app = FastAPI()
 
+_BUILTIN_WORKER_IDS = (
+    "retrieval_worker",
+    "thread_conversation_history_worker",
+    "durable_memory_worker",
+    "thread_events_worker",
+    "web_worker",
+)
+
+
+def _skipped_worker_decisions() -> list[dict]:
+    return [
+        {
+            "worker_node_id": worker_id,
+            "selected": False,
+            "query": None,
+            "reason": "Deterministic smoke: worker not selected.",
+        }
+        for worker_id in _BUILTIN_WORKER_IDS
+    ]
+
+
+def _planner_direct_json() -> str:
+    return json.dumps(
+        {
+            "route": "direct",
+            "reason": "Deterministic planner direct route for external runtime smoke.",
+            "worker_decisions": _skipped_worker_decisions(),
+        }
+    )
+
+
+def _evidence_evaluator_json() -> str:
+    return json.dumps(
+        {
+            "sufficient": True,
+            "confidence": 0.9,
+            "missing_evidence": [],
+            "citation_risk": "low",
+            "contradiction_risk": "low",
+            "recommended_next_steps": [],
+            "reason": "Deterministic evidence evaluation for external runtime smoke.",
+        }
+    )
+
+
+def _replanner_json() -> str:
+    decisions = [
+        {
+            "worker_node_id": "retrieval_worker",
+            "selected": True,
+            "query": "Summarize the available evidence.",
+            "reason": "Retrieve document evidence for smoke replan.",
+        }
+    ]
+    for worker_id in _BUILTIN_WORKER_IDS:
+        if worker_id == "retrieval_worker":
+            continue
+        decisions.append(
+            {
+                "worker_node_id": worker_id,
+                "selected": False,
+                "query": None,
+                "reason": "Deterministic smoke: worker not selected.",
+            }
+        )
+    return json.dumps(
+        {
+            "reason": "Deterministic replan for external runtime smoke.",
+            "worker_decisions": decisions,
+        }
+    )
+
 
 @app.get("/v1/models")
 async def models():
@@ -49,6 +121,12 @@ async def completions(payload: dict):
     content = "Deterministic evidence summary: the fake provider confirms the requested document evidence."
     if "strict router for a rag workflow" in prompt:
         content = '{"route":"direct","reason":"Deterministic boundary smoke route."}'
+    elif "strict planner for a scoped rag workflow" in prompt:
+        content = _planner_direct_json()
+    elif "strict evidence evaluator for a bounded rag workflow" in prompt:
+        content = _evidence_evaluator_json()
+    elif "strict replanner for a bounded rag workflow" in prompt:
+        content = _replanner_json()
     elif "strict answer-quality evaluator" in prompt:
         content = '{"pass":true,"reason":"Deterministic answer accepted.","issues":[]}'
     elif "clarif" in question.lower():
