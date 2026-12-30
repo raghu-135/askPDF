@@ -126,10 +126,6 @@ async def test_research_canvas_repair_receives_merged_allowed_from_catalog_only(
     repair = AsyncMock(return_value=_mdx(SRC_ID))
     monkeypatch.setattr("app.tools.research_canvas.repair_canvas_source_via_llm", repair)
     monkeypatch.setattr(
-        "app.tools.research_canvas.regenerate_canvas_mdx_via_llm",
-        AsyncMock(return_value=None),
-    )
-    monkeypatch.setattr(
         "app.tools.research_canvas._thread_canvas_format",
         AsyncMock(return_value="mdx"),
     )

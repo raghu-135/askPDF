@@ -39,7 +39,7 @@ def test_tool_result_evidence_excludes_failed_navigation_unless_explicit_gap():
 
 def test_canvas_draft_grounded_v2_source_cites():
     file_hash = "b" * 32
-    source_id = f"doc:{file_hash}:c-real"
+    source_id = f"src_{file_hash}"
     manifest = persist_shaped_search_manifest(file_hash=file_hash, chunk_id="c-real")
     grounded = {
         "operation": "create",

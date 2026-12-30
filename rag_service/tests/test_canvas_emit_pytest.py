@@ -45,10 +45,6 @@ async def test_research_canvas_rejects_forbidden_fetch(monkeypatch):
         "app.tools.research_canvas.repair_canvas_source_via_llm",
         AsyncMock(return_value=None),
     )
-    monkeypatch.setattr(
-        "app.tools.research_canvas.regenerate_canvas_mdx_via_llm",
-        AsyncMock(return_value=None),
-    )
     result = await invoke_research_canvas(
         ResearchCanvasRequest(
             operation="create",
@@ -84,10 +80,6 @@ async def test_research_canvas_supersedes_quoted_canvas(monkeypatch):
     )
     monkeypatch.setattr(
         "app.tools.research_canvas.repair_canvas_source_via_llm",
-        AsyncMock(return_value=None),
-    )
-    monkeypatch.setattr(
-        "app.tools.research_canvas.regenerate_canvas_mdx_via_llm",
         AsyncMock(return_value=None),
     )
 

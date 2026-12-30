@@ -99,13 +99,38 @@ def manifest_citation_id_set(manifest: Any) -> set[str]:
         if isinstance(entry, Mapping) and entry not in entries:
             entries.append(entry)
     for entry in entries:
-        kind = str(entry.get("kind") or "").strip()
-        if kind == "retrieval_source" or entry.get("chunk_id") is not None or entry.get("file_hash"):
-            cite_id = cite_id_for_retrieval_source(entry)
-        else:
-            cite_id = str(entry.get("source_id") or entry.get("canonical_source_id") or entry.get("id") or "").strip()
+        ids |= _exact_cite_ids_for_manifest_entry(entry)
+    return ids
+
+
+def _exact_cite_ids_for_manifest_entry(entry: Mapping[str, Any]) -> set[str]:
+    ids: set[str] = set()
+    kind = str(entry.get("kind") or "").strip()
+    if kind == "retrieval_source":
+        cite_id = cite_id_for_retrieval_source(entry)
         if cite_id:
             ids.add(cite_id.lower())
+        return ids
+    sources: list[Any] = []
+    source_refs = entry.get("source_refs")
+    if isinstance(source_refs, Mapping):
+        sources = list(source_refs.get("sources") or [])
+    elif isinstance(entry.get("sources"), list):
+        sources = list(entry.get("sources") or [])
+    for source in sources:
+        if isinstance(source, Mapping):
+            cite_id = cite_id_for_retrieval_source(source)
+            if cite_id:
+                ids.add(cite_id.lower())
+    if not sources and (entry.get("source_id") or entry.get("file_hash") or entry.get("chunk_id")):
+        cite_id = cite_id_for_retrieval_source(entry)
+        if cite_id:
+            ids.add(cite_id.lower())
+    elif not sources:
+        for key in ("source_id", "canonical_source_id"):
+            raw = str(entry.get(key) or "").strip()
+            if raw:
+                ids.add(raw.lower())
     return ids
 
 
