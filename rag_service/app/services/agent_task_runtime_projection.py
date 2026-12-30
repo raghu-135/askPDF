@@ -1197,14 +1197,14 @@ async def apply_runtime_task_delta(
                     )
                     session.add(subagent)
                     await session.flush()
-                    if status in {"queued", "running"} and todos[todo_id].status in {"pending", "ready"}:
-                        todos[todo_id].status = status
+                    if status == "running" and todos[todo_id].status in {"pending", "ready"}:
+                        todos[todo_id].status = "running"
                     await tasks._append_event(session, task, f"subagent.{subagent.status}", agent_run_id=agent_run_id, todo_id=todo_id, subagent_run_id=subagent.id, payload={"attempt": attempt})
                 elif subagent.status not in terminal_subagent_statuses:
                     changed = subagent.status != status
                     subagent.status = status
-                    if status in {"queued", "running"} and todos[todo_id].status in {"pending", "ready"}:
-                        todos[todo_id].status = status
+                    if status == "running" and todos[todo_id].status in {"pending", "ready"}:
+                        todos[todo_id].status = "running"
                     replace_jsonb_field(subagent, "usage_json", dict(packet.get("usage") or subagent.usage_json or {}))
                     replace_jsonb_field(subagent, "output_artifact_ids_json", translated_artifacts(packet.get("artifact_ids")))
                     subagent.error_json = dict(packet["error"]) if isinstance(packet.get("error"), Mapping) else None
@@ -1212,17 +1212,7 @@ async def apply_runtime_task_delta(
                     if changed:
                         await tasks._append_event(session, task, f"subagent.{status}", agent_run_id=agent_run_id, todo_id=todo_id, subagent_run_id=subagent.id, payload={"attempt": attempt})
 
-            allowed_statuses = {
-                "pending",
-                "ready",
-                "queued",
-                "running",
-                "blocked",
-                "completed",
-                "failed",
-                "skipped",
-                "cancelled",
-            }
+            allowed_statuses = {"pending", "ready", "running", "blocked", "completed", "failed", "skipped", "cancelled"}
             for change in delta.todo_changes:
                 todo_id = str(change.get("id") or "")
                 todo = todos.get(todo_id)

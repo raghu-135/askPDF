@@ -649,10 +649,7 @@ class AgentTaskTodo(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utc_now, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()))
 
     __table_args__ = (
-        CheckConstraint(
-            "status in ('pending','ready','queued','running','blocked','completed','failed','skipped','cancelled')",
-            name="ck_agent_task_todos_status",
-        ),
+        CheckConstraint("status in ('pending','ready','running','blocked','completed','failed','skipped','cancelled')", name="ck_agent_task_todos_status"),
         CheckConstraint("priority between 0 and 100 and progress between 0 and 100", name="ck_agent_task_todos_ranges"),
         CheckConstraint("attempt >= 0 and max_attempts between 1 and 10", name="ck_agent_task_todos_attempts"),
         CheckConstraint("version >= 1 and created_revision >= 1 and updated_revision >= created_revision", name="ck_agent_task_todos_versions"),
