@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from runtime_protocol.contracts import (
+    RUNTIME_TASK_RESULT_TEXT_CHAR_LIMIT,
     RuntimeArtifact,
     RuntimeCourseCorrectionOutcome,
     RuntimeTaskResult,
