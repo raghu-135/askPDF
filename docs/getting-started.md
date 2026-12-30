@@ -67,6 +67,11 @@ prefixes or tokenizers, and remove entries you do not want prefetched in the ima
 
 ## Start askPDF
 
+When `COMPOSE_PROFILES` includes `hermes` (the default in `.env.example`), materialize
+the pinned Hermes upstream checkout before the first build:
+
+    bash scripts/ensure_hermes_upstream_clone.sh
+
     docker compose up --build
 
 Open http://localhost:3000.

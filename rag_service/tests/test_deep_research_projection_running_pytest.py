@@ -3,12 +3,11 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.future import select
 
-from app.db.models_sqlmodel import AgentTaskTodo
+from app.db.models_sqlmodel import AgentRun, AgentTaskTodo
 from app.services import agent_task_repository as repository
-from app.services.agent_task_runtime_projection import (
-    RuntimeTaskProjectionConflict,
-    apply_runtime_task_delta,
-)
+from app.db.enums import AgentRunStatus
+from app.models.deep_research import AgentTaskStatus
+from app.services.agent_task_runtime_projection import apply_runtime_task_delta
 from runtime_protocol.contracts import TaskOrchestrationDelta
 
 
@@ -112,5 +111,11 @@ async def test_projection_blocks_clean_completion_while_todo_running(test_sessio
             AgentTaskTodo.id == "evidence-a",
         ))).scalar_one()
         assert todo_row.status == "running"
-    with pytest.raises(RuntimeTaskProjectionConflict, match="non-terminal"):
-        await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=complete)
+    await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=complete)
+    task = await repository.get_task(task.id)
+    assert task.status == AgentTaskStatus.FAILED.value
+    async with test_session_maker() as session:
+        stored_run = await session.get(AgentRun, run.id)
+    assert stored_run is not None
+    assert stored_run.status == AgentRunStatus.FAILED.value
+    assert stored_run.error_json.get("code") == "deep_research_incomplete_todos"

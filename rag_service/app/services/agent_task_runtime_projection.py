@@ -33,6 +33,7 @@ from app.runtime.behavior import continuation_is_linked
 from app.services.content_store import get_content_store, task_artifact_content_key
 from app.time_utils import utc_now
 from runtime_protocol.contracts import RuntimeUsageSnapshot, TaskOrchestrationDelta
+from runtime_protocol.deep_research_errors import deep_research_incomplete_todos_payload
 from runtime_protocol.deep_research_todo import NON_TERMINAL_TODO_STATUSES, non_terminal_todo_ids
 from runtime_protocol.research_gaps import (
     canvas_gap_blocks_result_acceptance,
@@ -1390,9 +1391,18 @@ async def apply_runtime_task_delta(
                 if result_status in {"completed", "completed_with_warnings"}:
                     blocking_todos = _projection_non_terminal_todo_blocker(all_todos)
                     if blocking_todos:
-                        raise RuntimeTaskProjectionConflict(
-                            f"runtime completion blocked while todos are non-terminal: {sorted(blocking_todos)}"
-                        )
+                        incomplete_error = deep_research_incomplete_todos_payload(blocking_todos)
+                        patched_result = dict(delta.result)
+                        patched_result["status"] = "failed"
+                        patched_result["error"] = incomplete_error
+                        delta.result = patched_result
+                        result_envelope = patched_result
+                        metadata = dict(run.run_metadata_json or {})
+                        metadata["orchestration_result"] = translated_value(patched_result)
+                        replace_jsonb_field(run, "run_metadata_json", metadata)
+                        if task_result:
+                            task_result = {**task_result, "status": "failed", "error": incomplete_error}
+                        result_status = "failed"
                 if result_status in {"completed", "completed_with_warnings"} and task_result:
                     warnings = [dict(value) for value in task_result.get("warnings") or [] if isinstance(value, Mapping)]
                     provisional_text = str(task_result.get("text") or "")

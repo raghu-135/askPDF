@@ -785,7 +785,7 @@ def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -
     merged = {**arguments}
     for key in (
         "document_id", "source_id", "section_id", "page_start", "page_end", "char_budget",
-        "query", "level", "expansion", "max_results", "token_budget", "cursor",
+        "query", "url", "level", "expansion", "max_results", "token_budget", "cursor",
     ):
         if key in raw and key not in merged:
             merged[key] = raw[key]
@@ -802,7 +802,7 @@ def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -
         merged["query"] = raw.get("query")
     return DeepResearchSubagentActionDecision(action="tool", tool=tool_name, **{
         key: merged.get(key) for key in (
-            "document_id", "source_id", "section_id", "query", "level",
+            "document_id", "source_id", "section_id", "query", "url", "level",
             "expansion", "max_results", "token_budget", "cursor",
         ) if merged.get(key) is not None
     })
@@ -820,6 +820,21 @@ def _build_subagent_tool_input(
             end = payload.pop("page_end", start)
             payload["pages"] = f"{start}-{end}"
         payload.pop("char_budget", None)
+    if tool_name == "browser_navigate":
+        url = str(payload.get("url") or "").strip()
+        if not url:
+            raise AgentRuntimeError(
+                "browser_invalid_url",
+                "A non-empty http(s) URL is required.",
+                retryable=False,
+            )
+        if not url.lower().startswith(("http://", "https://")):
+            raise AgentRuntimeError(
+                "browser_invalid_url",
+                "Only http:// and https:// URLs are allowed.",
+                retryable=False,
+            )
+        return coerce_tool_arguments(tool_name, {"url": url})
     if tool_name not in {"inspect_document", "read_context"} and "query" not in payload:
         payload["query"] = str(payload.get("query") or default_query)
     return coerce_tool_arguments(tool_name, payload)
@@ -855,6 +870,8 @@ def _subagent_tool_input_or_observation(
                         "trace": {"tool_name": tool_name},
                     }
         return _build_subagent_tool_input(decision, tool_name, default_query), None
+    except AgentRuntimeError:
+        raise
     except Exception as exc:
         return None, {
             "ok": False,
@@ -2332,7 +2349,7 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
         route = "pause"
         reason = "task_pause_requested"
     elif budget_boundary:
-        route = "synthesize"
+        route = "pause"
         reason = "budget_boundary"
     elif course_corrections:
         route = "replan"

@@ -11,6 +11,7 @@ from langgraph_runtime.adapter import _plan_review_resume_channel_update
 from langgraph_runtime.router_runtime import _resume_command
 from langgraph_runtime.runtime_adapter import RuntimeExecutionContext  # noqa: F401 — adapter channel helper expects this shape
 from langgraph_runtime.workflows.deep_research_nodes import deep_task_planner_route
+from langgraph_runtime.workflows.state import TASK_TODOS_REPLACE_KEY, merge_task_todos
 from runtime_protocol.contracts import RuntimeTaskContext
 
 
@@ -89,8 +90,13 @@ def test_plan_review_resume_channel_update_reflects_edited_product_todos():
         ),
     )
     update = _plan_review_resume_channel_update(interrupt, context)
-    assert update["task_todos"] == [edited_todo]
-    assert update["task_plan_revision"] == 4
+    replace_payload = update["task_todos"]
+    assert replace_payload[TASK_TODOS_REPLACE_KEY] is True
+    assert replace_payload["task_plan_revision"] == 4
+    assert merge_task_todos(
+        [{"id": "todo-removed", "status": "failed", "plan_revision": 4}],
+        replace_payload,
+    ) == [{**edited_todo, "plan_revision": 4}]
     assert update["task_plan_revise_guidance"] == ""
 
 

@@ -64,6 +64,26 @@ def test_subagent_history_preserves_running_status():
     assert _normalize_subagent_history_status("running") == "running"
 
 
+def test_merge_task_todos_running_to_ready_enables_retry_dispatch():
+    merged = merge_task_todos(
+        [{"id": "todo-1", "status": "running", "progress": 10, "plan_revision": 1}],
+        [{"id": "todo-1", "status": "ready", "progress": 10, "attempt": 1, "plan_revision": 1}],
+    )
+    assert merged[0]["status"] == "ready"
+
+
+def test_merge_task_todos_ignores_stale_plan_revision_rows_on_plain_list_merge():
+    merged = merge_task_todos(
+        [
+            {"id": "todo-1", "status": "completed", "plan_revision": 2},
+        ],
+        [
+            {"id": "todo-2", "status": "failed", "plan_revision": 1},
+        ],
+    )
+    assert {row["id"] for row in merged} == {"todo-1"}
+
+
 def test_merge_task_todos_prefers_running_over_pending():
     merged = merge_task_todos(
         [{"id": "todo-1", "status": "pending", "progress": 0, "plan_revision": 1}],
@@ -196,6 +216,46 @@ async def test_subagent_browser_invalid_url_fails_without_second_model_turn(monk
         )
     assert error.value.code == "browser_invalid_url"
     assert model_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_coordinator_routes_budget_boundary_to_pause(monkeypatch):
+    class _Services:
+        events = None
+
+        class _Cancellation:
+            async def requested(self):
+                return False
+
+        cancellation = _Cancellation()
+
+        async def pause_requested(self):
+            return False
+
+        async def budget_boundary(self):
+            return {"status": "requested", "dimensions": ["model_calls"]}
+
+        async def pending_course_corrections(self):
+            return []
+
+        async def budget_snapshot(self):
+            return {}
+
+    async def fake_record(_state, _config):
+        return [{"id": "todo-1", "status": "running", "required": True}]
+
+    async def fake_context(_state, _config):
+        return {}
+
+    monkeypatch.setattr(deep_research_nodes, "services_from_config", lambda _config, _state: _Services())
+    monkeypatch.setattr(deep_research_nodes, "_record_result_packets", fake_record)
+    monkeypatch.setattr(deep_research_nodes, "assemble_artifact_context", fake_context)
+    update = await deep_research_nodes.deep_coordinator(
+        {"task_work_items": [], "task_result_packets": [], "question": "Research"},
+        {"configurable": {}},
+    )
+    assert update["task_controller_route"] == "pause"
+    assert update["task_controller_reason"] == "budget_boundary"
 
 
 @pytest.mark.asyncio

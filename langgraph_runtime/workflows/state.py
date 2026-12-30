@@ -146,17 +146,52 @@ def merge_task_subagent_history(left: List[Any], right: List[Any]) -> List[Any]:
     return list(merged.values())
 
 
-_TODO_STATUS_PRECEDENCE = {
-    "running": 80,
-    "ready": 70,
-    "pending": 60,
-    "completed": 100,
-    "skipped": 100,
-    "failed": 100,
-    "blocked": 100,
-    "cancelled": 100,
-    "timed_out": 100,
-}
+_TERMINAL_TODO_STATUSES = frozenset({
+    "completed",
+    "skipped",
+    "failed",
+    "blocked",
+    "cancelled",
+    "timed_out",
+})
+
+_LEGAL_TODO_STATUS_TRANSITIONS = frozenset({
+    ("pending", "ready"),
+    ("pending", "running"),
+    ("ready", "running"),
+    ("running", "ready"),
+    ("running", "completed"),
+    ("running", "failed"),
+    ("running", "skipped"),
+    ("running", "blocked"),
+    ("running", "cancelled"),
+    ("running", "timed_out"),
+    ("ready", "failed"),
+    ("ready", "blocked"),
+    ("ready", "cancelled"),
+    ("pending", "failed"),
+    ("pending", "blocked"),
+    ("pending", "cancelled"),
+    ("pending", "skipped"),
+})
+
+
+def _resolve_todo_status_merge(left_status: str, right_status: str) -> str:
+    left_status = str(left_status or "pending")
+    right_status = str(right_status or "pending")
+    if left_status == right_status:
+        return left_status
+    left_terminal = left_status in _TERMINAL_TODO_STATUSES
+    right_terminal = right_status in _TERMINAL_TODO_STATUSES
+    if left_terminal and not right_terminal:
+        return left_status
+    if right_terminal and not left_terminal:
+        return right_status
+    if (left_status, right_status) in _LEGAL_TODO_STATUS_TRANSITIONS:
+        return right_status
+    if (right_status, left_status) in _LEGAL_TODO_STATUS_TRANSITIONS:
+        return left_status
+    return right_status
 
 
 def task_todos_stored_plan_revision(todos: List[Any] | None) -> int:
@@ -190,16 +225,10 @@ def _merge_task_todo_row(left: Mapping[str, Any], right: Mapping[str, Any]) -> d
     merged = dict(left)
     for key, value in right.items():
         if key == "status":
-            left_status = str(left.get("status") or "pending")
-            right_status = str(value or "pending")
-            left_prec = _TODO_STATUS_PRECEDENCE.get(left_status, 0)
-            right_prec = _TODO_STATUS_PRECEDENCE.get(right_status, 0)
-            if left_prec >= 100 and right_prec < 100:
-                merged["status"] = left_status
-            elif right_prec >= 100 and left_prec < 100:
-                merged["status"] = right_status
-            else:
-                merged["status"] = left_status if left_prec >= right_prec else right_status
+            merged["status"] = _resolve_todo_status_merge(
+                str(left.get("status") or "pending"),
+                str(value or "pending"),
+            )
         elif key == "progress":
             merged["progress"] = max(int(left.get("progress") or 0), int(value or 0))
         elif key == "attempt":
@@ -222,13 +251,17 @@ def merge_task_todos(left: List[Any], right: Any) -> List[Any]:
     if not isinstance(right, list):
         return [dict(item) for item in (left or []) if isinstance(item, Mapping)]
 
+    stored_revision = task_todos_stored_plan_revision(left if isinstance(left, list) else None)
     by_id: dict[str, dict[str, Any]] = {}
-    for source in (left or [], right):
+    for source_index, source in enumerate((left or [], right)):
         for item in source:
             if not isinstance(item, Mapping) or not item.get("id"):
                 continue
-            todo_id = str(item["id"])
             row = dict(item)
+            row_revision = int(row.get("plan_revision") or 0)
+            if source_index == 1 and row_revision and row_revision < stored_revision:
+                continue
+            todo_id = str(item["id"])
             if todo_id in by_id:
                 by_id[todo_id] = _merge_task_todo_row(by_id[todo_id], row)
             else:
