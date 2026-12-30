@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Dict, List, Literal, Optional, TypedDict
+from typing import Annotated, Any, Dict, List, Literal, Mapping, Optional, TypedDict
 
 from langchain_core.runnables import RunnableConfig
 
@@ -14,6 +14,7 @@ from langgraph_runtime.workflows.node_catalog import (
 
 NODE_RUNTIME_CONFIG_KEY = "agent_workflow_node_runtime"
 TASK_RESULT_PACKET_CONSUME_KEY = "__consume_task_result_packets__"
+TASK_TODOS_REPLACE_KEY = "__task_todos_replace__"
 
 
 class WorkflowBudgetExceeded(RuntimeError):
@@ -143,6 +144,129 @@ def merge_task_subagent_history(left: List[Any], right: List[Any]) -> List[Any]:
             continue
         merged[task_subagent_history_identity(item)] = dict(item)
     return list(merged.values())
+
+
+_TERMINAL_TODO_STATUSES = frozenset({
+    "completed",
+    "skipped",
+    "failed",
+    "blocked",
+    "cancelled",
+    "timed_out",
+})
+
+_LEGAL_TODO_STATUS_TRANSITIONS = frozenset({
+    ("pending", "ready"),
+    ("pending", "running"),
+    ("ready", "running"),
+    ("running", "ready"),
+    ("running", "completed"),
+    ("running", "failed"),
+    ("running", "skipped"),
+    ("running", "blocked"),
+    ("running", "cancelled"),
+    ("running", "timed_out"),
+    ("ready", "failed"),
+    ("ready", "blocked"),
+    ("ready", "cancelled"),
+    ("pending", "failed"),
+    ("pending", "blocked"),
+    ("pending", "cancelled"),
+    ("pending", "skipped"),
+})
+
+
+def _resolve_todo_status_merge(left_status: str, right_status: str) -> str:
+    left_status = str(left_status or "pending")
+    right_status = str(right_status or "pending")
+    if left_status == right_status:
+        return left_status
+    left_terminal = left_status in _TERMINAL_TODO_STATUSES
+    right_terminal = right_status in _TERMINAL_TODO_STATUSES
+    if left_terminal and not right_terminal:
+        return left_status
+    if right_terminal and not left_terminal:
+        return right_status
+    if (left_status, right_status) in _LEGAL_TODO_STATUS_TRANSITIONS:
+        return right_status
+    if (right_status, left_status) in _LEGAL_TODO_STATUS_TRANSITIONS:
+        return left_status
+    return right_status
+
+
+def task_todos_stored_plan_revision(todos: List[Any] | None) -> int:
+    if not isinstance(todos, list):
+        return 0
+    revisions = [
+        int(item.get("plan_revision") or 0)
+        for item in todos
+        if isinstance(item, Mapping) and item.get("plan_revision") is not None
+    ]
+    return max(revisions) if revisions else 0
+
+
+def task_todos_replace(plan_revision: int, todos: List[Any]) -> dict[str, Any]:
+    """Authoritative task_todos update for a new or refreshed plan revision."""
+
+    revision = int(plan_revision)
+    rows = [
+        {**dict(item), "plan_revision": revision}
+        for item in todos
+        if isinstance(item, Mapping)
+    ]
+    return {
+        TASK_TODOS_REPLACE_KEY: True,
+        "task_plan_revision": revision,
+        "todos": rows,
+    }
+
+
+def _merge_task_todo_row(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
+    merged = dict(left)
+    for key, value in right.items():
+        if key == "status":
+            merged["status"] = _resolve_todo_status_merge(
+                str(left.get("status") or "pending"),
+                str(value or "pending"),
+            )
+        elif key == "progress":
+            merged["progress"] = max(int(left.get("progress") or 0), int(value or 0))
+        elif key == "attempt":
+            merged["attempt"] = max(int(left.get("attempt") or 0), int(value or 0))
+        else:
+            merged[key] = value
+    return merged
+
+
+def merge_task_todos(left: List[Any], right: Any) -> List[Any]:
+    """Merge same-revision todo rows by id; newer plan revisions replace the list."""
+
+    if isinstance(right, dict) and right.get(TASK_TODOS_REPLACE_KEY):
+        replace_revision = int(right.get("task_plan_revision") or 0)
+        left_revision = task_todos_stored_plan_revision(left if isinstance(left, list) else None)
+        if replace_revision < left_revision:
+            return [dict(item) for item in (left or []) if isinstance(item, Mapping)]
+        return [dict(item) for item in (right.get("todos") or []) if isinstance(item, Mapping)]
+
+    if not isinstance(right, list):
+        return [dict(item) for item in (left or []) if isinstance(item, Mapping)]
+
+    stored_revision = task_todos_stored_plan_revision(left if isinstance(left, list) else None)
+    by_id: dict[str, dict[str, Any]] = {}
+    for source_index, source in enumerate((left or [], right)):
+        for item in source:
+            if not isinstance(item, Mapping) or not item.get("id"):
+                continue
+            row = dict(item)
+            row_revision = int(row.get("plan_revision") or 0)
+            if source_index == 1 and row_revision and row_revision < stored_revision:
+                continue
+            todo_id = str(item["id"])
+            if todo_id in by_id:
+                by_id[todo_id] = _merge_task_todo_row(by_id[todo_id], row)
+            else:
+                by_id[todo_id] = row
+    return list(by_id.values())
 
 
 def merge_task_result_packets(left: List[Any], right: Any) -> List[Any]:
@@ -349,7 +473,7 @@ class RouterRagState(TypedDict, total=False):
     task_plan_changes: List[Dict[str, Any]]
     task_plan_revise_guidance: str
     task_identical_replan_skipped: bool
-    task_todos: List[Dict[str, Any]]
+    task_todos: Annotated[List[Dict[str, Any]], merge_task_todos]
     task_work_item: Dict[str, Any]
     task_work_items: List[Dict[str, Any]]
     task_result_packets: Annotated[List[Dict[str, Any]], merge_task_result_packets]

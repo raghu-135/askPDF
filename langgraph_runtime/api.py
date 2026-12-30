@@ -1089,7 +1089,13 @@ def create_app(*, execution_store: ExecutionStore | None = None, require_auth: b
             await finalize(result, error=exc.to_dict())
         except Exception as exc:
             logger.exception("LangGraph runtime execution failed | run_id=%s", run_id)
-            error = RuntimeError.from_exception(exc, code="runtime_execution_failed", retryable=False, safe_message="Agent runtime execution failed")
+            error = RuntimeError.from_exception(
+                exc,
+                code="runtime_execution_failed",
+                retryable=False,
+                safe_message="Agent runtime execution failed",
+                operation_id=operation_id,
+            )
             result = _terminal_result(
                 request, context, status="failed", error=error.to_dict(), operation_id=operation_id,
                 attempt_id=attempt_id, boundary_event_id=boundary_event_id,

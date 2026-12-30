@@ -260,16 +260,29 @@ class DeepResearchSubagentActionDecision(BaseModel):
     page_end: Optional[int] = Field(default=None, ge=1, le=10_000)
     char_budget: Optional[int] = Field(default=None, ge=1_000, le=48_000)
     query: Optional[str] = Field(default=None, max_length=4000)
+    url: Optional[str] = Field(default=None, max_length=4000)
     level: Optional[str] = Field(default=None, max_length=32)
     expansion: Optional[str] = Field(default=None, max_length=32)
     max_results: Optional[int] = Field(default=None, ge=1, le=30)
     token_budget: Optional[int] = Field(default=None, ge=1, le=8000)
     cursor: Optional[str] = Field(default=None, max_length=512)
 
+    @field_validator("url", mode="before")
+    @classmethod
+    def _normalize_url(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        stripped = str(value).strip()
+        return stripped or None
+
     @model_validator(mode="after")
     def _require_tool_when_action_is_tool(self) -> "DeepResearchSubagentActionDecision":
         if self.action == "tool" and not str(self.tool or "").strip():
             raise ValueError("tool is required when action is tool")
+        if self.action == "tool" and self.tool == "browser_navigate":
+            url = str(self.url or "").strip()
+            if url and not re.match(r"^https?://", url, flags=re.IGNORECASE):
+                raise ValueError("url must be a full http:// or https:// URL")
         return self
 
     def tool_arguments(self) -> Dict[str, Any]:
@@ -282,6 +295,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
             "page_end",
             "char_budget",
             "query",
+            "url",
             "level",
             "expansion",
             "max_results",

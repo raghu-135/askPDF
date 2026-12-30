@@ -33,6 +33,8 @@ from app.runtime.behavior import continuation_is_linked
 from app.services.content_store import get_content_store, task_artifact_content_key
 from app.time_utils import utc_now
 from runtime_protocol.contracts import RuntimeUsageSnapshot, TaskOrchestrationDelta
+from runtime_protocol.deep_research_errors import deep_research_incomplete_todos_payload
+from runtime_protocol.deep_research_todo import NON_TERMINAL_TODO_STATUSES, non_terminal_todo_ids
 from runtime_protocol.research_gaps import (
     canvas_gap_blocks_result_acceptance,
     dedupe_critic_issues,
@@ -605,6 +607,10 @@ def _incomplete_disposition(run: AgentRun, task_result: Mapping[str, Any]) -> tu
     return policy, max_rounds, max(1, int(run.task_attempt or 1))
 
 
+def _projection_non_terminal_todo_blocker(todos: Iterable[AgentTaskTodo]) -> list[str]:
+    return [row.id for row in todos if row.status in NON_TERMINAL_TODO_STATUSES]
+
+
 def _runtime_error_payload(*candidates: Any) -> dict[str, Any]:
     for candidate in candidates:
         if isinstance(candidate, Mapping) and any(candidate.get(key) for key in ("code", "safe_message", "message")):
@@ -805,6 +811,14 @@ async def apply_neutral_task_completion(
             elif runtime_status in {"completed", "completed_with_warnings"}:
                 policy, max_rounds, review_round = _incomplete_disposition(run, task_result)
                 needs_review = bool(warnings or gaps or task_result.get("status") == "completed_with_warnings")
+                all_todos = list(
+                    (await session.execute(select(AgentTaskTodo).where(AgentTaskTodo.task_id == task_id))).scalars().all()
+                )
+                blocking = _projection_non_terminal_todo_blocker(all_todos)
+                if blocking:
+                    raise RuntimeTaskProjectionConflict(
+                        f"runtime completion blocked while todos are non-terminal: {sorted(blocking)}"
+                    )
                 if needs_review and policy == "review" and review_round <= max_rounds:
                     final_artifact_id = await _ensure_final_report_artifact(
                         session=session,
@@ -1184,10 +1198,14 @@ async def apply_runtime_task_delta(
                     )
                     session.add(subagent)
                     await session.flush()
+                    if status == "running" and todos[todo_id].status in {"pending", "ready"}:
+                        todos[todo_id].status = "running"
                     await tasks._append_event(session, task, f"subagent.{subagent.status}", agent_run_id=agent_run_id, todo_id=todo_id, subagent_run_id=subagent.id, payload={"attempt": attempt})
                 elif subagent.status not in terminal_subagent_statuses:
                     changed = subagent.status != status
                     subagent.status = status
+                    if status == "running" and todos[todo_id].status in {"pending", "ready"}:
+                        todos[todo_id].status = "running"
                     replace_jsonb_field(subagent, "usage_json", dict(packet.get("usage") or subagent.usage_json or {}))
                     replace_jsonb_field(subagent, "output_artifact_ids_json", translated_artifacts(packet.get("artifact_ids")))
                     subagent.error_json = dict(packet["error"]) if isinstance(packet.get("error"), Mapping) else None
@@ -1369,7 +1387,24 @@ async def apply_runtime_task_delta(
                 metadata["projection"] = projection
                 replace_jsonb_field(run, "run_metadata_json", metadata)
 
-                result_status = str(delta.result.get("status") or "")
+                orchestration_result = dict(delta.result)
+                result_status = str(orchestration_result.get("status") or "")
+                if result_status in {"completed", "completed_with_warnings"}:
+                    blocking_todos = _projection_non_terminal_todo_blocker(all_todos)
+                    if blocking_todos:
+                        incomplete_error = deep_research_incomplete_todos_payload(blocking_todos)
+                        orchestration_result = {
+                            **orchestration_result,
+                            "status": "failed",
+                            "error": incomplete_error,
+                        }
+                        result_envelope = orchestration_result
+                        metadata = dict(run.run_metadata_json or {})
+                        metadata["orchestration_result"] = translated_value(orchestration_result)
+                        replace_jsonb_field(run, "run_metadata_json", metadata)
+                        if task_result:
+                            task_result = {**task_result, "status": "failed", "error": incomplete_error}
+                        result_status = "failed"
                 if result_status in {"completed", "completed_with_warnings"} and task_result:
                     warnings = [dict(value) for value in task_result.get("warnings") or [] if isinstance(value, Mapping)]
                     provisional_text = str(task_result.get("text") or "")

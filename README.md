@@ -27,6 +27,7 @@ Set up the environment and start the stack:
 
     cp .env.example .env
     # Edit .env: LLM_API_URL, and OPENAI_API_KEY when the server requires it.
+    bash scripts/ensure_hermes_upstream_clone.sh
     docker compose up --build
 
 Open http://localhost:3000.

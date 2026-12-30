@@ -11,6 +11,10 @@ from types import SimpleNamespace
 from typing import Any, Dict, Mapping, Optional
 
 from langgraph_runtime.runtime_adapter import AgentRuntimeAdapter, RuntimeExecutionContext
+from runtime_protocol.deep_research_errors import deep_research_incomplete_todos_payload
+from runtime_protocol.deep_research_todo import non_terminal_todo_ids, task_todos_include_non_terminal
+from langgraph_runtime.workflows.state import task_todos_replace
+
 from runtime_protocol.contracts import (
     AgentDefinition,
     AgentRuntimeEvent,
@@ -45,9 +49,9 @@ def _plan_review_resume_channel_update(
     metadata = dict(task.metadata or {})
     decision = interrupt.get("decision") if isinstance(interrupt.get("decision"), Mapping) else {}
     action = str(decision.get("action") or "")
+    plan_revision = int(metadata.get("plan_revision") or 0)
     update: Dict[str, Any] = {
-        "task_todos": [dict(todo) for todo in task.todos],
-        "task_plan_revision": int(metadata.get("plan_revision") or 0),
+        "task_todos": task_todos_replace(plan_revision, [dict(todo) for todo in task.todos]),
     }
     if action == "revise":
         update["task_plan_revise_guidance"] = str(metadata.get("plan_revise_guidance") or "").strip()
@@ -255,6 +259,13 @@ def _result_from_graph(
         boundary_event_id = boundary_event_id or f"{attempt_id}:operation:{operation_id}:result"
     final_text = result.get("final_answer") or result.get("answer")
     task_result = None
+    if status == "completed" and task_todos_include_non_terminal(result.get("task_todos")):
+        status = "failed"
+        non_terminal = non_terminal_todo_ids(result.get("task_todos"))
+        result = {
+            **dict(result),
+            "agent_error": deep_research_incomplete_todos_payload(non_terminal),
+        }
     if status == "completed" and (final_text or result.get("runtime_artifacts")):
         usage = _canonical_usage(
             result,

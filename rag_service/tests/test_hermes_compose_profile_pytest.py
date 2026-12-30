@@ -29,6 +29,13 @@ def _compose(name: str) -> dict:
     return doc
 
 
+def test_getting_started_and_readme_document_hermes_vendor_clone():
+    getting_started = (REPOSITORY_ROOT / "docs/getting-started.md").read_text()
+    readme = (REPOSITORY_ROOT / "README.md").read_text()
+    assert "ensure_hermes_upstream_clone.sh" in getting_started
+    assert "ensure_hermes_upstream_clone.sh" in readme
+
+
 def test_example_environment_enables_hermes_with_distinct_placeholder_tokens():
     values = {}
     for line in (REPOSITORY_ROOT / ".env.example").read_text().splitlines():
@@ -89,9 +96,11 @@ def test_main_compose_keeps_pinned_real_hermes_opt_in():
     assert services["hermes-config-init"]["profiles"] == ["hermes"]
     assert hermes["build"]["dockerfile"] == "hermes_runtime/Dockerfile.gateway"
     assert hermes["build"]["additional_contexts"]["hermes-upstream"] == "service:hermes-upstream"
+    vendor_check = services["hermes-vendor-check"]
+    assert "hermes_upstream_vendor_gate.sh" in " ".join(vendor_check["entrypoint"])
     upstream = services["hermes-upstream"]
-    assert upstream["build"]["context"].startswith("https://github.com/NousResearch/hermes-agent.git#")
-    assert "${HERMES_UPSTREAM_REVISION:?" in upstream["build"]["context"]
+    assert upstream["build"]["context"] == ".vendor/hermes-agent"
+    assert upstream["depends_on"]["hermes-vendor-check"]["condition"] == "service_completed_successfully"
     assert upstream["entrypoint"] == ["/bin/true"]
     assert hermes["depends_on"]["hermes-upstream"]["condition"] == "service_completed_successfully"
     assert hermes["healthcheck"]["test"][-1].endswith("/health")
@@ -275,9 +284,9 @@ def _compose_services_for_profiles(active_profiles: set[str]) -> list[str]:
 
 def test_compose_service_counts_by_profile():
     assert len(_compose_services_for_profiles(set())) == 7
-    assert len(_compose_services_for_profiles({"hermes"})) == 11
+    assert len(_compose_services_for_profiles({"hermes"})) == 12
     assert len(_compose_services_for_profiles({"test"})) == 12
-    assert len(_compose_services_for_profiles({"integration"})) == 18
+    assert len(_compose_services_for_profiles({"integration"})) == 19
 
 
 def test_rag_service_image_is_shared_across_compose_builds():

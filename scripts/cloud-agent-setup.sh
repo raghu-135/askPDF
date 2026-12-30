@@ -455,10 +455,19 @@ verify_stack_images_match_checkout() {
   log "stack images verified against checkout"
 }
 
+ensure_hermes_upstream_clone() {
+  if [[ "${STACK_COMPOSE_PROFILES}" != *hermes* ]] && [[ "${STACK_COMPOSE_PROFILES}" != *integration* ]]; then
+    return 0
+  fi
+  log "ensuring pinned hermes-agent checkout for Docker build context..."
+  bash "${REPO_ROOT}/scripts/ensure_hermes_upstream_clone.sh"
+}
+
 compose_up_stack() {
   log "building and starting askPDF stack (cloud-agent override)..."
   local build_services=(frontend rag-service langgraph-runtime browser-capture)
   if [[ "${STACK_COMPOSE_PROFILES}" == *hermes* ]]; then
+    ensure_hermes_upstream_clone
     build_services+=(hermes-config-init hermes-upstream hermes hermes-runtime)
   fi
   COMPOSE_PROFILES="${STACK_COMPOSE_PROFILES}" compose_cmd --env-file .env "${STACK_COMPOSE_FILES[@]}" build \

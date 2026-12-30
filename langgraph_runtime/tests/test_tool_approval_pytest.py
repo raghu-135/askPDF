@@ -67,6 +67,45 @@ async def test_approve_once_resumes_when_langgraph_step_changes_on_replay(monkey
 
 
 @pytest.mark.asyncio
+async def test_browser_navigate_ask_mode_interrupts_before_mcp_executes(monkeypatch):
+    """browser_navigate in ask mode must pause for approval before any successful transport."""
+    transport_calls: list[str] = []
+
+    async def transport(name, arguments, config):
+        transport_calls.append(name)
+        invocation_id = arguments["_askpdf_invocation_id"]
+        request = tool_approval_request(
+            name,
+            {"url": arguments["url"]},
+            policy=ToolApprovalPolicy(ApprovalMode.ASK),
+            caller="browser_researcher",
+            response_operation="run.resume",
+        )
+        request["proposed_tool"]["invocation_id"] = invocation_id
+        return json.dumps({"artifacts": {"approval_request": request}})
+
+    monkeypatch.setattr(mcp_client, "_call_transport", transport)
+
+    async def browse(state, config):
+        payload = await mcp_client._call(
+            "browser_navigate",
+            {"url": "https://example.com/docs"},
+            config,
+        )
+        return {"result": payload}
+
+    graph = StateGraph(State)
+    graph.add_node("browse", browse)
+    graph.add_edge(START, "browse")
+    graph.add_edge("browse", END)
+    app = graph.compile(checkpointer=InMemorySaver())
+    config = {"configurable": {"thread_id": "browser-ask", "agent_run_id": "run-browser"}}
+    paused = await app.ainvoke({}, config)
+    assert paused["__interrupt__"]
+    assert transport_calls == ["browser_navigate"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("approved", [True, False])
 async def test_mcp_tool_approval_resumes_exact_invocation(monkeypatch, approved):
     calls = []

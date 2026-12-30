@@ -7,6 +7,8 @@ from langgraph_runtime.workflows.deep_research_nodes import (
 import pytest
 from pydantic import ValidationError
 
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
 from langgraph_runtime.models.deep_research import (
     DeepResearchPlanProposal,
     DeepResearchSubagentActionDecision,
@@ -29,6 +31,24 @@ def test_subagent_action_accepts_tool_name_as_action():
     tool_input = _build_subagent_tool_input(decision, "inspect_document", "fallback query")
     assert tool_input["document_id"] == "file-hash-1"
     assert "query" not in tool_input
+
+
+def test_browser_navigate_action_parse_and_tool_input_require_full_url():
+    decision = _parse_subagent_action(
+        {
+            "action": "tool",
+            "tool": "browser_navigate",
+            "arguments": {"url": "https://example.com/report"},
+        },
+        ("browser_navigate",),
+    )
+    assert decision.url == "https://example.com/report"
+    tool_input = _build_subagent_tool_input(decision, "browser_navigate", "default query must not apply")
+    assert tool_input == {"url": "https://example.com/report"}
+    with pytest.raises(AgentRuntimeError) as error:
+        missing = DeepResearchSubagentActionDecision(action="tool", tool="browser_navigate")
+        _build_subagent_tool_input(missing, "browser_navigate", "default query")
+    assert error.value.code == "browser_invalid_url"
 
 
 def test_subagent_action_builds_query_for_search_tools():

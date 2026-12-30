@@ -316,12 +316,13 @@ async def invoke_tool_for_node(
     except (ChatRunCancellationRequested, GraphBubbleUp):
         raise
     except Exception as exc:
+        failure = error_summary(exc, code=f"{tool_name}_failed")
         await _emit_progress_event(config, "tool.failed", {
             **progress,
             "status": "failed",
             "ok": False,
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-            "error": error_summary(exc, code=f"{tool_name}_failed"),
+            "error": failure,
         })
         append_failed_node_event(
             state,
@@ -329,7 +330,7 @@ async def invoke_tool_for_node(
             node,
             started,
             exc,
-            data={"input_preview": {"tool_input": tool_input}},
+            data={"input_preview": {"tool_name": tool_name}},
         )
         raise
 

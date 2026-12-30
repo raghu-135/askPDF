@@ -146,6 +146,32 @@ hermes_compose_images_ready() {
         && docker image inspect askpdf-hermes-runtime:ci >/dev/null 2>&1
 }
 
+hermes_upstream_image_tag() {
+    local revision="${HERMES_UPSTREAM_REVISION:-}"
+    if [ -z "$revision" ] && [ -f .env ]; then
+        revision="$(grep -E '^HERMES_UPSTREAM_REVISION=' .env | cut -d= -f2- | tr -d "'\"")"
+    fi
+    if [ -z "$revision" ] && [ -f .env.ci ]; then
+        revision="$(grep -E '^HERMES_UPSTREAM_REVISION=' .env.ci | cut -d= -f2- | tr -d "'\"")"
+    fi
+    if [ -z "$revision" ]; then
+        echo "HERMES_UPSTREAM_REVISION is not set (expected in .env or .env.ci)" >&2
+        return 1
+    fi
+    printf 'askpdf-hermes-upstream:%s' "$revision"
+}
+
+ensure_hermes_upstream_image() {
+    local upstream_image
+    upstream_image="$(hermes_upstream_image_tag)" || return 1
+    if docker image inspect "$upstream_image" >/dev/null 2>&1; then
+        return 0
+    fi
+    echo "Building ${upstream_image} (required even when skipping full runtime compose build)"
+    bash "$(dirname "$0")/scripts/ensure_hermes_upstream_clone.sh"
+    runtime_compose build hermes-upstream
+}
+
 ensure_runtime_compose_images() {
     if [ "${ASKPDF_SKIP_RUNTIME_COMPOSE_BUILD:-}" = "1" ]; then
         echo "Skipping runtime compose build (ASKPDF_SKIP_RUNTIME_COMPOSE_BUILD=1)"
@@ -160,12 +186,14 @@ ensure_runtime_compose_images() {
 
 ensure_hermes_compose_images() {
     if [ "${ASKPDF_SKIP_RUNTIME_COMPOSE_BUILD:-}" = "1" ]; then
+        ensure_hermes_upstream_image
         return 0
     fi
     if hermes_compose_images_ready; then
         echo "Hermes integration images already present; skipping compose build"
         return 0
     fi
+    bash "$(dirname "$0")/scripts/ensure_hermes_upstream_clone.sh"
     runtime_compose build hermes-upstream "$RT_HERMES" "$RT_HERMES_RUNTIME"
 }
 
