@@ -54,7 +54,7 @@ export function rewriteDocCitationTokens(content: string, displayMap: Map<string
   let result = content;
   result = result.replace(COMBINED_PAREN_CITATION_PATTERN, (_match, humanLabel: string, sourceId: string) => {
     const id = String(sourceId || '').trim();
-    const label = displayMap.get(id) ?? String(humanLabel || '').trim() || unknownCitationLabel(id);
+    const label = displayMap.get(id) ?? (String(humanLabel || '').trim() || unknownCitationLabel(id));
     return `${label} (\`${id}\`)`;
   });
   displayMap.forEach((label, id) => {
