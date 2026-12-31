@@ -13,17 +13,19 @@ from pydantic import ValidationError
 from langgraph_runtime.workflows.runtime_invocation import invoke_llm_for_node, llm_retry_observer
 from runtime_protocol.trace import compact_preview
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.model_output_retry import (
     ModelOutputAttempt,
     ModelOutputRetryTrace,
     format_validation_feedback,
+    is_model_output_validation_error,
     model_output_max_retries,
     retries_exhausted_details,
 )
 
 T = TypeVar("T")
 
-_MODEL_OUTPUT_PARSE_ERRORS = (JSONDecodeError, ValidationError)
+_MODEL_OUTPUT_PARSE_ERRORS = (ModelOutputInvalid, JSONDecodeError, ValidationError)
 
 
 def _raw_model_text(response: Any, parsed: Any = None) -> str:
@@ -91,41 +93,54 @@ async def invoke_with_model_output_validation(
     last_response: Any = None
     last_parsed: T | None = None
 
-    for attempt_index in range(budget + 1):
-        response = await invoke_llm_for_node(
-            invoke,
-            conversation,
-            state=state,
-            config=config,
-            node=node,
-            started=started,
-            retry_observer=transport_observer,
-            retry_attempts=transport_attempts,
-            model_name=model_name,
-            failure_data=failure_data,
+    def _record_parse_failure(exc: BaseException, *, response: Any, attempt_index: int) -> bool:
+        nonlocal conversation
+        if not is_model_output_validation_error(exc):
+            raise exc
+        errors = [str(exc)]
+        full_text = _raw_model_text(response)
+        trace.record(
+            ModelOutputAttempt(
+                attempt=attempt_index + 1,
+                validation_errors=tuple(errors),
+                output_preview=full_text,
+            )
         )
+        if attempt_index >= budget:
+            return False
+        assistant_reply = _assistant_reply_message(response)
+        feedback = HumanMessage(
+            content=feedback_prefix
+            + format_validation_feedback(errors)
+            + "\n\nReturn only the corrected output that satisfies the contract."
+        )
+        conversation = [*conversation, *([assistant_reply] if assistant_reply is not None else []), feedback]
+        return True
+
+    for attempt_index in range(budget + 1):
+        try:
+            response = await invoke_llm_for_node(
+                invoke,
+                conversation,
+                state=state,
+                config=config,
+                node=node,
+                started=started,
+                retry_observer=transport_observer,
+                retry_attempts=transport_attempts,
+                model_name=model_name,
+                failure_data=failure_data,
+            )
+        except ModelOutputInvalid as exc:
+            if not _record_parse_failure(exc, response=last_response or {}, attempt_index=attempt_index):
+                break
+            continue
         last_response = response
         try:
             parsed = parse(response)
         except _MODEL_OUTPUT_PARSE_ERRORS as exc:
-            errors = [f"parse_error: {exc}"]
-            full_text = _raw_model_text(response)
-            trace.record(
-                ModelOutputAttempt(
-                    attempt=attempt_index + 1,
-                    validation_errors=tuple(errors),
-                    output_preview=full_text,
-                )
-            )
-            if attempt_index >= budget:
+            if not _record_parse_failure(exc, response=response, attempt_index=attempt_index):
                 break
-            assistant_reply = _assistant_reply_message(response)
-            feedback = HumanMessage(
-                content=feedback_prefix
-                + format_validation_feedback(errors)
-                + "\n\nReturn only the corrected output that satisfies the contract."
-            )
-            conversation = [*conversation, *( [assistant_reply] if assistant_reply is not None else [] ), feedback]
             continue
 
         last_parsed = parsed

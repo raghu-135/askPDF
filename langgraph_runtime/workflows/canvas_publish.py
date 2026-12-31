@@ -25,8 +25,10 @@ from langgraph_runtime.agent.reasoning import normalize_ai_response
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
 from langgraph_runtime.mcp_client import create_mcp_langchain_tool
 from langgraph_runtime.workflows.cancellation import ChatRunCancellationRequested
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.canvas_reference import extract_canvas_references
 from langgraph_runtime.workflows.enums import ToolName
+from langgraph_runtime.workflows.model_output_loop import invoke_with_model_output_validation
 from langgraph_runtime.workflows.runtime_invocation import (
     append_tool_event_for_node,
     invoke_llm_for_node,
@@ -37,16 +39,10 @@ from langgraph_runtime.workflows.runtime_invocation import (
 )
 
 _PUBLISH_TOOL = ToolName.PUBLISH_CANVAS.value
-_MAX_ROUNDS = 2
 _DRAFT_ERROR_CODES = frozenset({
     "invalid_canvas",
     "research_canvas_invalid_request",
 })
-_DRAFT_COACHING = (
-    f"research_canvas failed. {RESEARCH_CANVAS_CREATE_HINT} "
-    "MDX must use kit components and <Cite id=\"src_…\"/> for each source. "
-    "Omit supersedes_id unless superseding a canvas id from Current canvases on this thread."
-)
 
 _CANVAS_ARTIFACT_ID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -75,7 +71,7 @@ def sanitize_supersedes_id_for_publish(value: Any) -> str | None:
     return raw
 
 
-class CanvasDraftNormalizeError(ValueError):
+class CanvasDraftNormalizeError(ModelOutputInvalid):
     """Raised when research_canvas create arguments are incomplete."""
 
     def __init__(self, message: str) -> None:
@@ -231,17 +227,14 @@ async def synthesize_with_canvas_publish(
 ) -> Dict[str, Any]:
     """Invoke the answer LLM, optionally binding publish_canvas for one persist."""
 
-    conversation = list(messages)
     retry_attempts, retry_observer = llm_retry_observer()
     tools_requested = canvas_publish_synthesis_enabled(state) if bind_publish_tools is None else bind_publish_tools
     emit_enabled = tools_requested and hasattr(llm, "bind_tools")
     published = False
-    failed_attempts = 0
     publish_calls = 0
     model_calls = 0
     model_tokens = 0
     last_publish_error: str | None = None
-    last_publish_error_code: str | None = None
     last_response: Any = None
     bound = llm.bind_tools([create_mcp_langchain_tool(_PUBLISH_TOOL)]) if emit_enabled else llm
 
@@ -252,11 +245,12 @@ async def synthesize_with_canvas_publish(
         if hasattr(result, "__await__"):
             await result
 
-    async def _invoke_model(model: Any) -> Any:
-        nonlocal last_response, model_calls, model_tokens
+    async def _invoke_turn(lc_messages: List[Any]) -> Dict[str, Any]:
+        nonlocal last_response, model_calls, model_tokens, publish_calls, published, last_publish_error
+        model = llm if (published or not emit_enabled) else bound
         last_response = await invoke_llm_for_node(
             model.ainvoke,
-            conversation,
+            lc_messages,
             state=state,
             config=config,
             node=node,
@@ -272,105 +266,100 @@ async def synthesize_with_canvas_publish(
         tokens = int(token_counts.get("total") or 0)
         model_tokens += tokens
         await _meter(model_calls=1, model_tokens=tokens)
-        return last_response
-
-    for _round in range(_MAX_ROUNDS):
-        model = llm if (published or not emit_enabled) else bound
-        await _invoke_model(model)
+        turn_publish_error: str | None = None
         calls = _tool_calls(last_response) if emit_enabled else []
-        if not calls or published:
-            break
-        conversation.append(last_response)
-        for call in calls:
-            call_id = str(call.get("id") or f"{node}:{_PUBLISH_TOOL}")
-            if published:
-                conversation.append(ToolMessage(content="Canvas already published for this run.", tool_call_id=call_id))
-                continue
-            args = _tool_call_args(call)
-            publish_calls += 1
-            await _meter(tool_calls=1)
-            tool_started = time.perf_counter()
-            tool_runtime = tool_config_for_node(
-                state, config, caller_node=node, tool_name=_PUBLISH_TOOL, started=tool_started
-            )
-            try:
-                tool_input = prepare_research_canvas_create_input(args, state=state)
-            except CanvasDraftNormalizeError as exc:
-                tool_call_id = str((tool_runtime.get("configurable") or {}).get("tool_call_id") or call_id)
-                last_publish_error = exc.message
-                last_publish_error_code = "research_canvas_invalid_request"
-                normalized = {
-                    "ok": False,
-                    "content": exc.message,
-                    "error": {"code": "research_canvas_invalid_request", "message": exc.message},
-                    "trace": {
-                        "tool_name": _PUBLISH_TOOL,
-                        "tool_call_id": tool_call_id,
-                        "caller_node": node,
-                    },
-                }
+        if emit_enabled and calls and not published:
+            for call in calls:
+                call_id = str(call.get("id") or f"{node}:{_PUBLISH_TOOL}")
+                args = _tool_call_args(call)
+                publish_calls += 1
+                await _meter(tool_calls=1)
+                tool_started = time.perf_counter()
+                tool_runtime = tool_config_for_node(
+                    state, config, caller_node=node, tool_name=_PUBLISH_TOOL, started=tool_started
+                )
+                try:
+                    tool_input = prepare_research_canvas_create_input(args, state=state)
+                except CanvasDraftNormalizeError as exc:
+                    raise ModelOutputInvalid(exc.message) from exc
+                apply_canvas_publish_identity(tool_input, state, args.get("supersedes_id"))
+                try:
+                    raw = await invoke_tool_for_node(
+                        _PUBLISH_TOOL,
+                        tool_input,
+                        state=state,
+                        config=tool_runtime,
+                        node=node,
+                        started=tool_started,
+                    )
+                    normalized_tool = normalize_tool_result(raw, tool_name=_PUBLISH_TOOL, config=tool_runtime)
+                except (ChatRunCancellationRequested, GraphBubbleUp):
+                    raise
+                except Exception as exc:
+                    raise ModelOutputInvalid(str(exc)) from exc
                 append_tool_event_for_node(
                     state,
-                    {**normalized, "tool_name": _PUBLISH_TOOL, "caller_node": node},
-                    tool_input=dict(args),
+                    {**normalized_tool, "tool_name": _PUBLISH_TOOL, "caller_node": node},
+                    tool_input=tool_input,
                     config=tool_runtime,
                 )
-                tool_body = f"{exc.message}\n{_DRAFT_COACHING}"
-                conversation.append(ToolMessage(content=tool_body, tool_call_id=call_id))
-                failed_attempts += 1
-                continue
-            apply_canvas_publish_identity(tool_input, state, args.get("supersedes_id"))
-            try:
-                raw = await invoke_tool_for_node(
-                    _PUBLISH_TOOL,
-                    tool_input,
-                    state=state,
-                    config=tool_runtime,
-                    node=node,
-                    started=tool_started,
+                if _tool_ok(normalized_tool):
+                    published = True
+                    break
+                error_code = str((normalized_tool.get("error") or {}).get("code") or "")
+                turn_publish_error = str(
+                    (normalized_tool.get("error") or {}).get("message")
+                    or normalized_tool.get("content")
+                    or _tool_message_body(normalized_tool)
                 )
-                normalized = normalize_tool_result(raw, tool_name=_PUBLISH_TOOL, config=tool_runtime)
-            except (ChatRunCancellationRequested, GraphBubbleUp):
-                raise
-            except Exception as exc:
-                tool_call_id = str((tool_runtime.get("configurable") or {}).get("tool_call_id") or call_id)
-                normalized = {
-                    "ok": False,
-                    "content": str(exc),
-                    "error": {"code": "publish_canvas_failed", "message": str(exc)},
-                    "trace": {
-                        "tool_name": _PUBLISH_TOOL,
-                        "tool_call_id": tool_call_id,
-                        "caller_node": node,
-                    },
-                }
-            append_tool_event_for_node(state, {**normalized, "tool_name": _PUBLISH_TOOL, "caller_node": node}, tool_input=tool_input, config=tool_runtime)
-            tool_body = _tool_message_body(normalized)
-            if not _tool_ok(normalized):
-                last_publish_error_code = str((normalized.get("error") or {}).get("code") or "") or None
-                last_publish_error = (
-                    str((normalized.get("error") or {}).get("message") or normalized.get("content") or tool_body)
-                )[:700]
-                tool_body = f"{tool_body}\n{_DRAFT_COACHING}"
-            conversation.append(ToolMessage(content=tool_body, tool_call_id=call_id))
-            if _tool_ok(normalized):
-                published = True
-            else:
-                failed_attempts += 1
-        if published:
-            break
-        if failed_attempts and last_publish_error_code in _DRAFT_ERROR_CODES:
-            break
-        if failed_attempts:
-            continue
-        break
+                last_publish_error = turn_publish_error
+                if error_code in _DRAFT_ERROR_CODES:
+                    raise ModelOutputInvalid(turn_publish_error or error_code)
+                raise ModelOutputInvalid(turn_publish_error or "research_canvas publish failed")
+        normalized_ai = normalize_ai_response(last_response)
+        return {
+            "response": last_response,
+            "published": published,
+            "publish_calls": publish_calls,
+            "publish_error": turn_publish_error or last_publish_error,
+            "normalized": normalized_ai,
+        }
 
-    normalized = normalize_ai_response(last_response)
+    def _parse_turn(result: Any) -> Dict[str, Any]:
+        if isinstance(result, Mapping):
+            return dict(result)
+        raise ModelOutputInvalid("canvas synthesis must return an object")
+
+    def _validate_turn(result: Mapping[str, Any]) -> list[str]:
+        if not emit_enabled:
+            return []
+        if int(result.get("publish_calls") or 0) > 0 and not result.get("published"):
+            message = str(result.get("publish_error") or "").strip()
+            return [message or "research_canvas publish did not succeed"]
+        return []
+
+    if emit_enabled:
+        bundle, last_response, retry_attempts, _trace = await invoke_with_model_output_validation(
+            state=state,
+            config=config,
+            node=node,
+            started=started,
+            messages=list(messages),
+            invoke=_invoke_turn,
+            parse=_parse_turn,
+            validate=_validate_turn,
+            model_name=state.get("llm_model"),
+            failure_data=failure_data,
+        )
+        normalized = bundle["normalized"]
+        published = bool(bundle.get("published"))
+        publish_calls = int(bundle.get("publish_calls") or 0)
+        last_publish_error = bundle.get("publish_error")
+    else:
+        bundle = await _invoke_turn(list(messages))
+        normalized = bundle["normalized"]
+
     answer = str(normalized["answer"] or "").strip()
-    if emit_enabled and publish_calls > 0 and not published and not str(answer or "").strip():
-        await _invoke_model(llm)
-        normalized = normalize_ai_response(last_response)
-        answer = str(normalized["answer"] or "").strip()
     if emit_enabled and publish_calls > 0 and not published:
         notice = "The research canvas could not be published for this answer."
         if last_publish_error:
@@ -456,10 +445,36 @@ async def synthesize_with_canvas_draft(
         for call in calls:
             call_id = str(call.get("id") or f"{node}:{_PUBLISH_TOOL}")
             args = _tool_call_args(call)
-            tool_input = prepare_research_canvas_create_input(args, state=state)
+            normalized_early = normalize_ai_response(last_response)
+            try:
+                tool_input = prepare_research_canvas_create_input(args, state=state)
+            except CanvasDraftNormalizeError as exc:
+                return {
+                    "answer": str(normalized_early["answer"] or "").strip(),
+                    "response": last_response,
+                    "canvas_draft": None,
+                    "draft_validation_errors": [exc.message],
+                    "reasoning": normalized_early["reasoning"],
+                    "reasoning_available": normalized_early["reasoning_available"],
+                    "reasoning_format": normalized_early["reasoning_format"],
+                    "retry_attempts": retry_attempts,
+                    "model_calls": model_calls,
+                    "model_tokens": model_tokens,
+                }
             draft_errors = validate_canvas_draft_tool_input(tool_input)
             if draft_errors:
-                raise CanvasDraftNormalizeError("; ".join(draft_errors))
+                return {
+                    "answer": str(normalized_early["answer"] or "").strip(),
+                    "response": last_response,
+                    "canvas_draft": None,
+                    "draft_validation_errors": list(draft_errors),
+                    "reasoning": normalized_early["reasoning"],
+                    "reasoning_available": normalized_early["reasoning_available"],
+                    "reasoning_format": normalized_early["reasoning_format"],
+                    "retry_attempts": retry_attempts,
+                    "model_calls": model_calls,
+                    "model_tokens": model_tokens,
+                }
             captured_draft = apply_canvas_publish_identity(
                 dict(tool_input),
                 state,

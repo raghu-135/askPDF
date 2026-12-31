@@ -10,6 +10,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph_runtime.agent.reasoning import normalize_ai_response
 from langgraph_runtime.workflows.enums import NodeEventStatus
 from langgraph_runtime.workflows.model_output_loop import invoke_with_model_output_validation
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 
 
 @dataclass(frozen=True)
@@ -26,10 +27,13 @@ def parse_json_decision(response: Any) -> Dict[str, Any]:
     normalized = normalize_ai_response(response)
     raw = str(normalized.get("answer") or "").strip()
     if not raw:
-        raise ValueError("model answer is empty")
-    parsed = json.loads(raw)
+        raise ModelOutputInvalid("model answer is empty")
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ModelOutputInvalid(str(exc)) from exc
     if not isinstance(parsed, dict):
-        raise ValueError("model answer must be a JSON object")
+        raise ModelOutputInvalid("model answer must be a JSON object")
     return parsed
 
 

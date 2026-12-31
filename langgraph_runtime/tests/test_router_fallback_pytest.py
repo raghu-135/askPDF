@@ -2,6 +2,15 @@ from langgraph_runtime.workflows.enums import PlannerRoute
 from langgraph_runtime.workflows.planning import execution_plan_contract_errors
 
 
+def test_execution_plan_contract_rejects_object_shaped_steps():
+    errors = execution_plan_contract_errors(
+        {"route": "execute", "execution_plan": [{"node": "retrieval_worker"}]},
+        use_web_search=False,
+        worker_nodes=[{"id": "retrieval_worker", "type": "retrieval_worker"}],
+    )
+    assert any("worker node id strings" in error for error in errors)
+
+
 def test_execution_plan_contract_rejects_legacy_steps_alias():
     errors = execution_plan_contract_errors(
         {"route": PlannerRoute.EXECUTE.value, "steps": ["retrieval_worker"]},

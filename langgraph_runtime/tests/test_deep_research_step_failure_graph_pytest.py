@@ -5,15 +5,17 @@ from pathlib import Path
 
 import pytest
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command
 
 from langgraph_runtime.compiler import WorkflowCompiler
 from langgraph_runtime.graph import NodeRegistry
-from langgraph_runtime.workflows.answer_nodes import finalizer_node
-from langgraph_runtime.workflows.deep_research_nodes import DEEP_NODE_PLANNER, deep_task_planner_route
-from langgraph_runtime.workflows.routes import hitl_gate_route_for
-from langgraph_runtime.workflows.state import RouterRagState
+from langgraph_runtime.workflows.deep_research_nodes import (
+    DEEP_NODE_CRITIC,
+    DEEP_NODE_PLANNER,
+    DEEP_NODE_SYNTHESIZER,
+    DEEP_NODE_COORDINATOR,
+    deep_task_planner_route,
+)
 from runtime_protocol.model_output_retry import (
     MODEL_OUTPUT_RETRIES_EXHAUSTED,
     step_failure_from_model_output_error,
@@ -28,21 +30,87 @@ _BUILTIN_SPEC = json.loads(
     ).read_text(encoding="utf-8"),
 )["spec_json"]
 
+_HITL_POLICY = _BUILTIN_SPEC["config"]["hitl_policy"]
 
-def _planner_step_failure_state() -> dict:
+
+def _upstream_stubs_for(target_node: str) -> dict:
+    from langgraph_runtime.workflows.deep_research_nodes import DEEP_NODE_SCHEDULER, DEEP_NODE_SUBAGENT
+
+    async def stub_planner(_state, _config):
+        return {
+            "task_plan_revision": 1,
+            "task_todos": [{"id": "t1", "status": "completed", "required": True, "dependency_ids": []}],
+            "task_identical_replan_skipped": False,
+        }
+
+    async def stub_scheduler(_state, _config):
+        return {}
+
+    async def stub_subagent(_state, _config):
+        return {"task_result_packets": []}
+
+    async def stub_coordinator(_state, _config):
+        route = "synthesize" if target_node == DEEP_NODE_SYNTHESIZER else "dispatch_more"
+        if target_node == DEEP_NODE_CRITIC:
+            route = "synthesize"
+        return {"task_controller_route": route, "task_todos": [{"id": "t1", "status": "completed", "required": True}]}
+
+    async def stub_synthesizer_pass(_state, _config):
+        return {"final_answer": "draft report", "task_canvas_publish_required": False}
+
+    stubs = {
+        DEEP_NODE_PLANNER: stub_planner,
+        DEEP_NODE_SCHEDULER: stub_scheduler,
+        DEEP_NODE_SUBAGENT: stub_subagent,
+        DEEP_NODE_COORDINATOR: stub_coordinator,
+    }
+    if target_node == DEEP_NODE_CRITIC:
+        stubs[DEEP_NODE_SYNTHESIZER] = stub_synthesizer_pass
+    return stubs
+
+
+def _model_step_failure(step_id: str) -> dict:
     exc = AgentRuntimeError(
         MODEL_OUTPUT_RETRIES_EXHAUSTED,
-        "invalid plan",
-        details={"model_output_retry": {"attempts": []}},
+        f"invalid {step_id}",
+        details={"model_output_retry": {"attempts": [{"attempt": 1, "validation_errors": ["invalid"]}]}},
     )
     return {
-        **step_failure_from_model_output_error(exc, step_id=DEEP_NODE_PLANNER),
+        **step_failure_from_model_output_error(exc, step_id=step_id),
         "task_identical_replan_skipped": False,
     }
 
 
+def _todo_step_failure(todo_id: str = "todo-fail") -> dict:
+    exc = AgentRuntimeError(
+        MODEL_OUTPUT_RETRIES_EXHAUSTED,
+        "todo failed",
+        details={"model_output_retry": {"attempts": []}},
+    )
+    return step_failure_from_model_output_error(exc, step_id=todo_id, todo_id=todo_id)
+
+
+def _compile_with_stubs(monkeypatch, *, stubs: dict[str, object]):
+    registry = NodeRegistry()
+    original_get = registry.get
+
+    async def stub_context_loader(state, config):
+        return {"pre_fetch_bundle": {}, "hitl_policy": _HITL_POLICY}
+
+    def patched_get(node_type: str):
+        if node_type == "context_loader":
+            return stub_context_loader
+        if node_type in stubs:
+            return stubs[node_type]
+        return original_get(node_type)
+
+    monkeypatch.setattr(registry, "get", patched_get)
+    compiler = WorkflowCompiler(registry=registry)
+    return compiler.compile(_BUILTIN_SPEC, checkpointer=MemorySaver())
+
+
 def test_deep_research_planner_route_pause_matches_compiled_workflow():
-    assert deep_task_planner_route(_planner_step_failure_state()) == "pause"
+    assert deep_task_planner_route(_model_step_failure(DEEP_NODE_PLANNER)) == "pause"
     routes = next(
         edge["routes"]
         for edge in _BUILTIN_SPEC["config"]["graph"]["edges"]
@@ -51,52 +119,105 @@ def test_deep_research_planner_route_pause_matches_compiled_workflow():
     assert routes.get("pause") == "task_pause_gate"
 
 
+@pytest.mark.parametrize(
+    "node_type,step_id,failure_factory",
+    [
+        (DEEP_NODE_PLANNER, DEEP_NODE_PLANNER, lambda: _model_step_failure(DEEP_NODE_PLANNER)),
+        (DEEP_NODE_SYNTHESIZER, DEEP_NODE_SYNTHESIZER, lambda: _model_step_failure(DEEP_NODE_SYNTHESIZER)),
+        (DEEP_NODE_CRITIC, DEEP_NODE_CRITIC, lambda: _model_step_failure(DEEP_NODE_CRITIC)),
+        ],
+)
 @pytest.mark.asyncio
-async def test_task_pause_gate_interrupt_cancel_reaches_finalizer(monkeypatch):
-    registry = NodeRegistry()
-    pause_impl = registry.get_for_spec({"id": "task_pause_gate", "type": "task_pause_gate"})
+async def test_compiled_workflow_step_failure_interrupt_cancel(
+    monkeypatch,
+    node_type: str,
+    step_id: str,
+    failure_factory,
+):
+    failure_state = failure_factory()
 
-    graph = StateGraph(RouterRagState)
-    graph.add_node("inject", lambda state: _planner_step_failure_state())
-    graph.add_node("task_pause_gate", pause_impl)
-    graph.add_node("finalizer", finalizer_node)
-    graph.add_edge(START, "inject")
-    graph.add_edge("inject", "task_pause_gate")
-    graph.add_conditional_edges(
-        "task_pause_gate",
-        hitl_gate_route_for("task_pause_gate"),
-        {"approve": END, "reject": "finalizer"},
-    )
-    graph.add_edge("finalizer", END)
-    app = graph.compile(checkpointer=MemorySaver())
-    config = {"configurable": {"thread_id": "step-failure-cancel"}}
-    paused = await app.ainvoke({"question": "test"}, config)
+    async def failing_node(state, config):
+        return failure_state
+
+    stubs = {node_type: failing_node}
+    if node_type != DEEP_NODE_PLANNER:
+        stubs.update(_upstream_stubs_for(node_type))
+
+    app = _compile_with_stubs(monkeypatch, stubs=stubs)
+    config = {"configurable": {"thread_id": f"cancel-{node_type}"}}
+    initial = {
+        "question": "research question",
+        "hitl_policy": _HITL_POLICY,
+        "task_enabled_profiles": ["document_researcher"],
+        "context_window": 128_000,
+    }
+    paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
     resumed = await app.ainvoke(Command(resume={"action": "cancel"}), config)
     assert resumed.get("status") == "cancelled"
+    assert resumed.get("task_cancel_requested") is True
     assert "__interrupt__" not in resumed
+    assert not resumed.get("task_step_failure")
+
+
+@pytest.mark.parametrize(
+    "node_type,failure_factory,retry_field",
+    [
+        (DEEP_NODE_PLANNER, lambda: _model_step_failure(DEEP_NODE_PLANNER), "task_retry_target_node"),
+        (DEEP_NODE_SYNTHESIZER, lambda: _model_step_failure(DEEP_NODE_SYNTHESIZER), "task_retry_target_node"),
+        (DEEP_NODE_CRITIC, lambda: _model_step_failure(DEEP_NODE_CRITIC), "task_retry_target_node"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_compiled_workflow_step_failure_interrupt_retry_reruns_node(
+    monkeypatch,
+    node_type: str,
+    failure_factory,
+    retry_field: str,
+):
+    calls = {"target": 0}
+    failure_state = failure_factory()
+
+    async def failing_node(state, config):
+        calls["target"] += 1
+        if calls["target"] == 1:
+            return failure_state
+        return {"task_controller_route": "fail", "agent_error": {"code": "test_done"}}
+
+    stubs = {node_type: failing_node}
+    if node_type != DEEP_NODE_PLANNER:
+        stubs.update(_upstream_stubs_for(node_type))
+
+    app = _compile_with_stubs(monkeypatch, stubs=stubs)
+    config = {"configurable": {"thread_id": f"retry-{node_type}"}}
+    initial = {
+        "question": "research question",
+        "hitl_policy": _HITL_POLICY,
+        "task_enabled_profiles": ["document_researcher"],
+        "context_window": 128_000,
+    }
+    paused = await app.ainvoke(initial, config)
+    assert paused.get("__interrupt__")
+    resumed = await app.ainvoke(Command(resume={"action": "retry"}), config)
+    assert calls["target"] >= 2
 
 
 @pytest.mark.asyncio
-async def test_compiled_deep_research_agent_includes_pause_routes(monkeypatch):
-    async def stub_context_loader(state, config):
-        return {"pre_fetch_bundle": {}}
+async def test_compiled_workflow_todo_failure_interrupt_cancel(monkeypatch):
+    async def coord_fail(_state, _config):
+        return _todo_step_failure()
 
-    async def stub_planner(state, config):
-        return _planner_step_failure_state()
-
-    registry = NodeRegistry()
-    monkeypatch.setattr(registry, "get_for_spec", registry.get_for_spec)
-    original_get = registry.get
-
-    def patched_get(node_type: str):
-        if node_type == "context_loader":
-            return stub_context_loader
-        if node_type == "deep_task_planner":
-            return stub_planner
-        return original_get(node_type)
-
-    monkeypatch.setattr(registry, "get", patched_get)
-    compiler = WorkflowCompiler(registry=registry)
-    app = compiler.compile(_BUILTIN_SPEC, checkpointer=MemorySaver())
-    assert app is not None
+    stubs = _upstream_stubs_for(DEEP_NODE_COORDINATOR)
+    stubs[DEEP_NODE_COORDINATOR] = coord_fail
+    app = _compile_with_stubs(monkeypatch, stubs=stubs)
+    config = {"configurable": {"thread_id": "cancel-todo"}}
+    initial = {
+        "question": "research question",
+        "hitl_policy": _HITL_POLICY,
+        "task_enabled_profiles": ["document_researcher"],
+        "context_window": 128_000,
+    }
+    paused = await app.ainvoke(initial, config)
+    assert paused.get("__interrupt__")
+    resumed = await app.ainvoke(Command(resume={"action": "cancel"}), config)
+    assert resumed.get("status") == "cancelled"

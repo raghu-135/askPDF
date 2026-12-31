@@ -6,7 +6,11 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
+from json import JSONDecodeError
+
 from pydantic import ValidationError
+
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 
 MODEL_OUTPUT_RETRIES_EXHAUSTED = "model_output_retries_exhausted"
 
@@ -123,6 +127,11 @@ def step_failure_from_model_output_error(
         "task_controller_reason": "step_failure",
         "task_step_failure": failure,
     }
+
+
+def is_model_output_validation_error(exc: BaseException) -> bool:
+    """Errors that should consume the shared model-output retry budget."""
+    return isinstance(exc, (ModelOutputInvalid, ValidationError, JSONDecodeError))
 
 
 def is_tool_argument_validation_error(exc: BaseException) -> bool:

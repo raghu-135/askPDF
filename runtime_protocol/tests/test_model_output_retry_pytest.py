@@ -20,8 +20,13 @@ def test_format_validation_feedback():
 def test_tool_argument_validation_classification():
     from pydantic import ValidationError
 
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+    from runtime_protocol.model_output_retry import is_model_output_validation_error
+
     assert is_tool_argument_validation_error(ValidationError.from_exception_data("x", [])) is True
     assert is_tool_argument_validation_error(ValueError("bad")) is False
+    assert is_model_output_validation_error(ModelOutputInvalid("bad")) is True
+    assert is_model_output_validation_error(ValueError("bad")) is False
     assert is_tool_argument_validation_error(
         AgentRuntimeError("browser_invalid_url", "nope", retryable=False)
     ) is False

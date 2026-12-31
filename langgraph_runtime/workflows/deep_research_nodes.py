@@ -797,11 +797,15 @@ def _guidance_texts_from_state(state: Mapping[str, Any]) -> list[str]:
 
 
 def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -> DeepResearchSubagentActionDecision:
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
     if isinstance(raw.get("arguments"), Mapping):
-        raise ValueError('subagent action must not use a nested "arguments" object; use top-level tool fields')
+        raise ModelOutputInvalid(
+            'subagent action must not use a nested "arguments" object; use top-level tool fields'
+        )
     decision = DeepResearchSubagentActionDecision.model_validate(dict(raw))
     if decision.action == "tool" and str(decision.tool or "") not in permitted:
-        raise ValueError("subagent tool is not permitted")
+        raise ModelOutputInvalid("subagent tool is not permitted")
     return decision
 
 
@@ -811,8 +815,10 @@ def _build_subagent_tool_input(
 ) -> dict[str, Any]:
     payload = dict(decision.tool_arguments())
     if tool_name == "read_context":
+        from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
         if payload.get("page_start") is not None or payload.get("page_end") is not None:
-            raise ValueError("read_context requires top-level pages (not page_start/page_end)")
+            raise ModelOutputInvalid("read_context requires top-level pages (not page_start/page_end)")
         payload.pop("char_budget", None)
     if tool_name == "browser_navigate":
         url = str(payload.get("url") or "").strip()
@@ -1771,9 +1777,14 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 text = str(response["content"])
             else:
                 text = _response_text(response)
-            parsed = json.loads(text)
+            from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ModelOutputInvalid(str(exc)) from exc
             if not isinstance(parsed, Mapping):
-                raise ValueError("subagent action must be a JSON object")
+                raise ModelOutputInvalid("subagent action must be a JSON object")
             return _parse_subagent_action(parsed, permitted_tuple)
 
         def _validate_selection(decision: DeepResearchSubagentActionDecision) -> list[str]:
@@ -2039,9 +2050,14 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
             raw_text = str(response.get("content") if isinstance(response, Mapping) else response or "")
             if isinstance(response, Mapping) and isinstance(response.get("metadata"), Mapping):
                 envelope_validation["metadata"] = dict(response["metadata"])
-            parsed = json.loads(raw_text)
+            from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+            try:
+                parsed = json.loads(raw_text)
+            except json.JSONDecodeError as exc:
+                raise ModelOutputInvalid(str(exc)) from exc
             if not isinstance(parsed, Mapping):
-                raise ValueError("subagent result must be a JSON object envelope")
+                raise ModelOutputInvalid("subagent result must be a JSON object envelope")
             return parsed
 
         def _validate_envelope(result_value: Mapping[str, Any]) -> list[str]:
@@ -2631,7 +2647,6 @@ Do not end the report with promises to continue extraction later; describe only 
             + "\nCall research_canvas with operation create (title, MDX/TSX source, <Cite id=\"…\"/> from the Citation menu). "
             "The draft is captured for publication after evidence review; do not write research_canvas(...) in the chat summary text."
         )
-    synthesis_error: Dict[str, Any] | None = None
     canvas_draft: dict[str, Any] | None = None
     metadata: Dict[str, Any] = {}
     text = ""
@@ -2674,16 +2689,20 @@ Do not end the report with promises to continue extraction later; describe only 
                     started=time.perf_counter(),
                     consume_usage=_consume_draft_usage,
                 )
-                return {
+                payload: dict[str, Any] = {
                     "text": str(drafted.get("answer") or ""),
                     "canvas_draft": drafted.get("canvas_draft"),
-                    "metadata": llm_result_metadata(
+                }
+                draft_errors = drafted.get("draft_validation_errors")
+                if isinstance(draft_errors, list):
+                    payload["draft_validation_errors"] = list(draft_errors)
+                payload["metadata"] = llm_result_metadata(
                         drafted["response"],
                         model_name=state.get("llm_model"),
                         normalized_response=drafted,
                         retry_attempts=drafted["retry_attempts"],
-                    ),
-                }
+                    )
+                return payload
             answer_text, answer_metadata = await _call_model(
                 state,
                 config,
@@ -2695,18 +2714,24 @@ Do not end the report with promises to continue extraction later; describe only 
             return {"text": answer_text, "canvas_draft": None, "metadata": answer_metadata}
 
         def _parse_synthesis(response: Any) -> dict[str, Any]:
+            from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
             if isinstance(response, Mapping):
                 return dict(response)
-            raise ValueError("synthesis response must be an object")
+            raise ModelOutputInvalid("synthesis response must be an object")
 
         def _validate_synthesis(response: Mapping[str, Any]) -> list[str]:
             draft = response.get("canvas_draft") if isinstance(response.get("canvas_draft"), Mapping) else None
-            return _synthesis_validation_errors(
+            errors = _synthesis_validation_errors(
                 text=str(response.get("text") or ""),
                 manifest_ids=manifest_ids,
                 canvas_required=canvas_required,
                 canvas_draft=draft,
             )
+            extra = response.get("draft_validation_errors")
+            if isinstance(extra, list):
+                errors.extend(str(item) for item in extra if str(item).strip())
+            return errors
 
         started_synthesis = time.perf_counter()
         try:
@@ -2739,8 +2764,8 @@ Do not end the report with promises to continue extraction later; describe only 
         metadata = synthesis_payload.get("metadata") if isinstance(synthesis_payload.get("metadata"), Mapping) else {}
     if provisional and services.events is not None:
         await services.events.emit(
-            "provisional_synthesis.completed" if synthesis_error is None else "provisional_synthesis.failed",
-            {"usable_output": bool(text.strip()), "error": synthesis_error},
+            "provisional_synthesis.completed",
+            {"usable_output": bool(text.strip()), "error": None},
         )
     bundle = state.get("pre_fetch_bundle") if isinstance(state.get("pre_fetch_bundle"), Mapping) else {}
     synthesis_warnings: list[dict[str, Any]] = []
@@ -2770,8 +2795,8 @@ Do not end the report with promises to continue extraction later; describe only 
         "task_result_gaps": result_gaps,
         "task_result_warnings": [
             dict(value) for value in state.get("task_result_warnings") or [] if isinstance(value, Mapping)
-        ] + ([synthesis_error] if synthesis_error else []) + synthesis_warnings,
-        "task_provisional_synthesis_failed": synthesis_error or {},
+        ] + synthesis_warnings,
+        "task_provisional_synthesis_failed": {},
     }
     if canvas_emit_enabled(state.get("allowed_tool_ids")) and not provisional:
         update.update(visual_prefetch_graph_update(state))
@@ -2900,9 +2925,14 @@ Report:\n{report_text}{draft_block}"""
             if isinstance(response, Mapping) and isinstance(response.get("metadata"), Mapping):
                 critic_metadata.update(dict(response["metadata"]))
             text = str(response.get("content") if isinstance(response, Mapping) else response or "")
-            parsed = json.loads(text)
+            from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ModelOutputInvalid(str(exc)) from exc
             if not isinstance(parsed, Mapping):
-                raise ValueError("critic output must be a JSON object")
+                raise ModelOutputInvalid("critic output must be a JSON object")
             return parsed
 
         def _validate_critic(parsed_review: Mapping[str, Any]) -> list[str]:
@@ -2936,7 +2966,7 @@ Report:\n{report_text}{draft_block}"""
     ] + [
         str(value) for value in state.get("task_incomplete_reasons") or [] if str(value).strip()
     ]
-    issues = [str(value).strip() for value in review.get("issues") or [] if str(value).strip()][:20]
+    issues = [str(value).strip() for value in review.get("issues") or [] if str(value).strip()]
     coverage_by_id = {
         str(value.get("correction_id")): dict(value)
         for value in review.get("correction_coverage") or []

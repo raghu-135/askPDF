@@ -206,29 +206,20 @@ def selected_worker_decisions(parsed: Dict[str, Any], *, worker_nodes: Any) -> L
         worker_id = decision.get("worker_node_id")
         if worker_id not in available or worker_id in seen:
             continue
-        seen.add(worker_id)
+        seen.add(str(worker_id))
         selected.append(decision)
     return selected
 
 
 def _resolve_worker_reference(value: Any, *, by_id: Dict[str, Dict[str, Any]], by_type: Dict[str, List[Dict[str, Any]]]) -> Optional[str]:
     del by_type
-    node = None
-    if isinstance(value, str):
-        node = value
-    elif isinstance(value, dict):
-        node = value.get("node") or value.get("worker") or value.get("id")
-    if not isinstance(node, str) or not node:
+    if isinstance(value, dict):
         return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    node = value.strip()
     if node in by_id:
         return node
-    return None
-
-
-def _resolve_required_worker_type(node_type: str, by_type: Dict[str, List[Dict[str, Any]]]) -> Optional[str]:
-    matches = by_type.get(node_type) or []
-    if len(matches) == 1:
-        return str(matches[0]["id"])
     return None
 
 
@@ -279,6 +270,23 @@ def execution_plan_contract_errors(
     if route == PlannerRoute.CLARIFY.value and bypass_clarification:
         errors.append("route clarify is not allowed when clarification is disabled")
     if isinstance(parsed.get("worker_decisions"), list):
+        errors.extend(
+            worker_decision_contract_errors(
+                parsed,
+                worker_nodes=worker_nodes,
+                use_web_search=use_web_search,
+                use_browser_access=use_browser_access,
+                require_route=False,
+            )
+        )
+        if route == PlannerRoute.EXECUTE.value and not any(
+            isinstance(item, dict) and item.get("selected") is True for item in (parsed.get("worker_decisions") or [])
+        ):
+            errors.append("execute route must select at least one worker")
+        if route in {PlannerRoute.DIRECT.value, PlannerRoute.CLARIFY.value} and any(
+            isinstance(item, dict) and item.get("selected") is True for item in (parsed.get("worker_decisions") or [])
+        ):
+            errors.append(f"{route} route must not select workers")
         return errors
     if "steps" in parsed and "execution_plan" not in parsed:
         errors.append("use execution_plan instead of the legacy steps field")
@@ -296,6 +304,9 @@ def execution_plan_contract_errors(
             )
             resolved: List[str] = []
             for step in raw_steps:
+                if isinstance(step, dict):
+                    errors.append("execution_plan entries must be worker node id strings, not objects")
+                    continue
                 node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
                 if not node_id:
                     errors.append(f"execution_plan entry {step!r} is not a known worker id")
