@@ -91,7 +91,7 @@ def test_subagent_action_rejects_invalid_read_context_expansion_enum():
 
 @pytest.mark.asyncio
 async def test_empty_answer_uses_model_output_retry(monkeypatch):
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import AIMessage, HumanMessage
     from langgraph_runtime.workflows.canvas_publish import synthesize_with_canvas_publish
     from runtime_protocol.model_output_retry import MODEL_OUTPUT_RETRIES_EXHAUSTED
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError
