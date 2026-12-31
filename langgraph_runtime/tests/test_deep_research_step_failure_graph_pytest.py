@@ -33,37 +33,74 @@ _BUILTIN_SPEC = json.loads(
 _HITL_POLICY = _BUILTIN_SPEC["config"]["hitl_policy"]
 
 
-def _upstream_stubs_for(target_node: str) -> dict:
+_COMPLETED_TODO = [{"id": "t1", "status": "completed", "required": True, "dependency_ids": [], "attempt": 1}]
+
+
+def _default_workflow_stubs() -> dict:
     from langgraph_runtime.workflows.deep_research_nodes import DEEP_NODE_SCHEDULER, DEEP_NODE_SUBAGENT
 
     async def stub_planner(_state, _config):
         return {
             "task_plan_revision": 1,
-            "task_todos": [{"id": "t1", "status": "completed", "required": True, "dependency_ids": []}],
-            "task_identical_replan_skipped": False,
+            "task_todos": list(_COMPLETED_TODO),
+            "task_identical_replan_skipped": True,
         }
 
-    async def stub_scheduler(_state, _config):
-        return {}
+    async def stub_scheduler(state, _config):
+        todos = state.get("task_todos") if isinstance(state.get("task_todos"), list) else list(_COMPLETED_TODO)
+        return {
+            "task_todos": todos,
+            "task_work_items": [],
+            "task_controller_route": "control",
+            "task_scheduler_idle_passes": 0,
+        }
 
     async def stub_subagent(_state, _config):
         return {"task_result_packets": []}
 
-    async def stub_coordinator(_state, _config):
-        route = "synthesize" if target_node == DEEP_NODE_SYNTHESIZER else "dispatch_more"
-        if target_node == DEEP_NODE_CRITIC:
-            route = "synthesize"
-        return {"task_controller_route": route, "task_todos": [{"id": "t1", "status": "completed", "required": True}]}
+    async def stub_coordinator(state, _config):
+        if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
+            return {"task_controller_route": "cancel"}
+        retry = str(state.get("task_retry_target_node") or "").strip()
+        if retry == DEEP_NODE_PLANNER:
+            return {"task_controller_route": "replan", "task_todos": list(_COMPLETED_TODO)}
+        if retry in {DEEP_NODE_SYNTHESIZER, DEEP_NODE_CRITIC}:
+            return {"task_controller_route": "synthesize", "task_todos": list(_COMPLETED_TODO)}
+        return {"task_controller_route": "fail", "task_controller_reason": "test_path_complete", "final_answer": ""}
 
-    async def stub_synthesizer_pass(_state, _config):
-        return {"final_answer": "draft report", "task_canvas_publish_required": False}
-
-    stubs = {
+    return {
         DEEP_NODE_PLANNER: stub_planner,
         DEEP_NODE_SCHEDULER: stub_scheduler,
         DEEP_NODE_SUBAGENT: stub_subagent,
         DEEP_NODE_COORDINATOR: stub_coordinator,
     }
+
+
+def _upstream_stubs_for(target_node: str) -> dict:
+    async def stub_planner(_state, _config):
+        return {
+            "task_plan_revision": 1,
+            "task_todos": list(_COMPLETED_TODO),
+            "task_identical_replan_skipped": True,
+        }
+
+    async def stub_coordinator(state, _config):
+        if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
+            return {"task_controller_route": "cancel"}
+        retry = str(state.get("task_retry_target_node") or "").strip()
+        if retry == DEEP_NODE_PLANNER:
+            return {"task_controller_route": "replan", "task_todos": list(_COMPLETED_TODO)}
+        if retry in {DEEP_NODE_SYNTHESIZER, DEEP_NODE_CRITIC}:
+            return {"task_controller_route": "synthesize", "task_todos": list(_COMPLETED_TODO)}
+        if target_node in {DEEP_NODE_SYNTHESIZER, DEEP_NODE_CRITIC}:
+            return {"task_controller_route": "synthesize", "task_todos": list(_COMPLETED_TODO)}
+        return {"task_controller_route": "fail", "task_controller_reason": "test_path_complete", "final_answer": ""}
+
+    async def stub_synthesizer_pass(_state, _config):
+        return {"final_answer": "draft report", "task_canvas_publish_required": False}
+
+    stubs = {**_default_workflow_stubs(), DEEP_NODE_PLANNER: stub_planner, DEEP_NODE_COORDINATOR: stub_coordinator}
+
     async def stub_critic_passthrough(_state, _config):
         return {}
 
@@ -98,6 +135,7 @@ def _todo_step_failure(todo_id: str = "todo-fail") -> dict:
 def _compile_with_stubs(monkeypatch, *, stubs: dict[str, object]):
     registry = NodeRegistry()
     original_get = registry.get
+    merged_stubs = {**_default_workflow_stubs(), **stubs}
 
     async def stub_context_loader(state, config):
         return {"pre_fetch_bundle": {}, "hitl_policy": _HITL_POLICY}
@@ -105,8 +143,8 @@ def _compile_with_stubs(monkeypatch, *, stubs: dict[str, object]):
     def patched_get(node_type: str):
         if node_type == "context_loader":
             return stub_context_loader
-        if node_type in stubs:
-            return stubs[node_type]
+        if node_type in merged_stubs:
+            return merged_stubs[node_type]
         return original_get(node_type)
 
     monkeypatch.setattr(registry, "get", patched_get)
