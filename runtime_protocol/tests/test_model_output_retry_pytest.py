@@ -1,4 +1,4 @@
-from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID, TOOL_RESULT_SIZE_EXCEEDED
 from runtime_protocol.model_output_retry import (
     format_validation_feedback,
     is_tool_argument_validation_error,
@@ -33,6 +33,9 @@ def test_tool_argument_validation_classification():
     ) is False
     assert is_tool_argument_validation_error(
         AgentRuntimeError(TOOL_ARGUMENTS_INVALID, "nope", retryable=True)
+    ) is True
+    assert is_tool_argument_validation_error(
+        AgentRuntimeError(TOOL_RESULT_SIZE_EXCEEDED, "too large", retryable=True)
     ) is True
     assert is_tool_argument_validation_error(
         AgentRuntimeError("invalid_tool_arguments", "nope", retryable=True)

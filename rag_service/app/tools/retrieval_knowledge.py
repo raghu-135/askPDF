@@ -8,7 +8,7 @@ import logging
 import re
 from collections import defaultdict
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from runtime_protocol.evidence_contract import evidence_segment
 from app.agent.tool_contract import ToolWarningCode, make_tool_error_result, make_tool_result, tool_started
@@ -31,9 +31,37 @@ from runtime_protocol.read_context_pages import (
     printed_page_labels,
 )
 
-from runtime_protocol.tool_contract import ToolErrorCode, ToolResult, validate_tool_result_payload
+from runtime_protocol.tool_contract import (
+    ToolErrorCode,
+    ToolMetrics,
+    ToolResult,
+    ToolTrace,
+    validate_tool_result_payload,
+)
 
 logger = logging.getLogger(__name__)
+
+
+_WORST_CASE_CONTINUATION_CURSOR = "A" * 512
+
+
+def _read_context_continuation_notice(
+    *,
+    token_budget: int,
+    next_cursor: str,
+    read_mode: Literal["pages", "source"],
+) -> str:
+    if read_mode == "pages":
+        return (
+            f"\n\n[Response truncated at {token_budget} tokens. "
+            f"Call read_context again with the same document_id, pages, "
+            f"and cursor={next_cursor!r} to continue.]"
+        )
+    return (
+        f"\n\n[Response truncated at {token_budget} tokens or transport limits. "
+        f"Call read_context again with the same source_id, expansion, "
+        f"and cursor={next_cursor!r} to continue.]"
+    )
 
 
 def _read_context_transport_fits(
@@ -43,13 +71,35 @@ def _read_context_transport_fits(
     warnings: list[str],
     artifacts: dict[str, Any],
     tool_name: str,
+    token_budget: int,
+    read_mode: Literal["pages", "source"],
+    assume_truncated: bool,
 ) -> bool:
+    body = str(content or "")
+    final_artifacts = dict(artifacts)
+    final_warnings = list(warnings)
+    if assume_truncated:
+        cursor = str(final_artifacts.get("continuation") or _WORST_CASE_CONTINUATION_CURSOR)
+        final_artifacts["continuation"] = cursor
+        final_artifacts["truncated"] = True
+        if ToolWarningCode.RESPONSE_TRUNCATED.value not in final_warnings:
+            final_warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
+        body += _read_context_continuation_notice(
+            token_budget=token_budget,
+            next_cursor=cursor,
+            read_mode=read_mode,
+        )
     payload = ToolResult(
-        content=content,
-        sources=sources,
-        artifacts=artifacts,
-        warnings=warnings,
-        trace={"tool_name": tool_name},
+        content=body,
+        sources=sources[:200],
+        artifacts=final_artifacts,
+        warnings=final_warnings,
+        metrics=ToolMetrics(
+            result_chars=len(body),
+            source_count=min(len(sources), 200),
+            warning_count=len(final_warnings),
+        ),
+        trace=ToolTrace(tool_name=tool_name),
     ).model_dump(mode="json", exclude_none=False)
     try:
         validate_tool_result_payload(payload)
@@ -814,16 +864,40 @@ async def _read_context_for_pages(
                         document_lookup=lookup,
                     )
                 )
+        assume_truncated = _index < len(segments) - 1
+        pages_unread_worst = sorted(
+            page
+            for page in requested_pages
+            if page not in pages_included and page not in pages_missing
+        )
+        coverage_preview = {
+            "document_id": document_id,
+            "requested_pages": requested_pages,
+            "pages_with_text": pages_with_text,
+            "pages_missing": pages_missing,
+            "pages_partial": [],
+            "printed_page_labels": printed,
+            "pages_unread": pages_unread_worst,
+        }
+        gap_lines_preview = page_coverage_gap_lines(coverage_preview)
+        preview_artifacts: dict[str, Any] = {
+            "readiness": "ready",
+            "read_mode": "pages",
+            "token_count": counter.count(candidate),
+            "continuation": _WORST_CASE_CONTINUATION_CURSOR if assume_truncated else None,
+            "page_coverage": coverage_preview,
+        }
+        if gap_lines_preview:
+            preview_artifacts["coverage_gaps"] = gap_lines_preview
         if not _read_context_transport_fits(
             content=candidate,
             sources=provisional_sources[:200],
-            warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if parts else [],
-            artifacts={
-                "readiness": "ready",
-                "read_mode": "pages",
-                "token_count": counter.count(candidate),
-            },
+            warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if assume_truncated else [],
+            artifacts=preview_artifacts,
             tool_name=tool_name,
+            token_budget=token_budget,
+            read_mode="pages",
+            assume_truncated=assume_truncated,
         ):
             if not parts:
                 return make_tool_error_result(
@@ -1109,17 +1183,23 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                     document_lookup=lookup,
                 ),
             ]
-            truncated_flag = offset + consumed < total_segments or bool(parts)
+            assume_truncated = index < len(segments) - 1
             if not _read_context_transport_fits(
                 content=candidate,
                 sources=provisional_sources,
-                warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if truncated_flag else [],
+                warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if assume_truncated else [],
                 artifacts={
                     "expansion": request.expansion,
                     "readiness": "ready",
                     "token_count": counter.count(candidate),
+                    "truncated": assume_truncated,
+                    "continuation": _WORST_CASE_CONTINUATION_CURSOR if assume_truncated else None,
+                    "original_evidence_source_id": request.source_id,
                 },
                 tool_name=tool_name,
+                token_budget=token_budget,
+                read_mode="source",
+                assume_truncated=assume_truncated,
             ):
                 if not parts:
                     return make_tool_error_result(

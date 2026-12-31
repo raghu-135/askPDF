@@ -11,7 +11,10 @@ from json import JSONDecodeError
 from pydantic import ValidationError
 
 from runtime_protocol.model_output_invalid import ModelOutputInvalid
-from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID, is_tool_argument_error_code
+from runtime_protocol.mcp_tool_errors import (
+    TOOL_ARGUMENTS_INVALID,
+    is_model_fixable_tool_error_code,
+)
 
 MODEL_OUTPUT_RETRIES_EXHAUSTED = "model_output_retries_exhausted"
 
@@ -153,7 +156,7 @@ def is_tool_argument_validation_error(exc: BaseException) -> bool:
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
     if isinstance(exc, AgentRuntimeError):
-        return is_tool_argument_error_code(str(exc.code or ""))
+        return is_model_fixable_tool_error_code(str(exc.code or ""))
     return False
 
 

@@ -26,8 +26,7 @@ from runtime_protocol.tool_approval import stable_invocation_id
 from runtime_protocol.mcp_media import extract_mcp_transport_content_blocks
 from runtime_protocol.tool_contract import normalize_tool_result
 from runtime_protocol.mcp_tool_errors import (
-    TOOL_ARGUMENTS_INVALID,
-    is_tool_argument_error_code,
+    is_model_fixable_tool_error_code,
     structured_tool_argument_error,
 )
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
@@ -100,7 +99,7 @@ def _decode_result(name: str, result: Any, text: str) -> dict[str, Any]:
         raise ValueError(f"MCP tool {name!r} returned contradictory success/error envelope")
     error_block = structured.get("error") if isinstance(structured.get("error"), dict) else {}
     error_code = str(error_block.get("code") or "")
-    if not structured["ok"] and is_tool_argument_error_code(error_code):
+    if not structured["ok"] and is_model_fixable_tool_error_code(error_code):
         return normalize_tool_result(structured, tool_name=name)
     if not isinstance(structured["content"], str):
         raise ValueError(f"MCP tool {name!r} returned malformed content")

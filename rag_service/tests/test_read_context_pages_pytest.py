@@ -203,6 +203,9 @@ async def test_read_context_page_mode_continuation_cursor(monkeypatch):
         context,
     )
     first_payload = normalize_tool_result(first.to_json(), tool_name="read_context")
+    from runtime_protocol.tool_contract import validate_tool_result_payload
+
+    validate_tool_result_payload(first_payload)
     assert first_payload["artifacts"]["truncated"] is True
     cursor = first_payload["artifacts"]["continuation"]
     assert cursor

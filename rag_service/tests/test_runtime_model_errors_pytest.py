@@ -20,3 +20,16 @@ def test_user_facing_model_error_uses_safe_message_without_raw_secrets():
 def test_classify_provider_rejection_without_leaking_user_id():
     classified = classify_model_error_message('Error 401: {"user_id":"acct-1"}')
     assert classified["code"] == "provider_request_rejected"
+
+
+def test_classify_transport_exception_detects_httpx_read_timeout_by_type(monkeypatch):
+    import httpx
+
+    from runtime_protocol.model_errors import classify_transport_exception
+
+    monkeypatch.setenv("HTTP_CLIENT_TIMEOUT_SECONDS", "120")
+    exc = httpx.ReadTimeout("read timed out", request=httpx.Request("POST", "http://example/v1/chat"))
+    classified = classify_transport_exception(exc)
+    assert classified is not None
+    assert classified["code"] == "llm_request_timeout"
+    assert classified["timeout_seconds"] == 120

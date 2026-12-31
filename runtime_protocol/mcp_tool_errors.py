@@ -7,6 +7,8 @@ from typing import Any
 from pydantic import ValidationError
 
 TOOL_ARGUMENTS_INVALID = "tool_arguments_invalid"
+TOOL_RESULT_SIZE_EXCEEDED = "tool_result_size_exceeded"
+SUBAGENT_TOOL_INPUT_INVALID = "invalid_tool_arguments"
 
 
 def format_pydantic_validation_message(exc: ValidationError) -> str:
@@ -23,6 +25,11 @@ def format_pydantic_validation_message(exc: ValidationError) -> str:
 
 def is_tool_argument_error_code(code: str | None) -> bool:
     return str(code or "").strip() == TOOL_ARGUMENTS_INVALID
+
+
+def is_model_fixable_tool_error_code(code: str | None) -> bool:
+    normalized = str(code or "").strip()
+    return normalized in {TOOL_ARGUMENTS_INVALID, TOOL_RESULT_SIZE_EXCEEDED}
 
 
 def structured_tool_argument_error(
@@ -59,7 +66,5 @@ def structured_tool_argument_error(
     }
 
 
-def tool_argument_validation_message(exc: BaseException) -> str:
-    if isinstance(exc, ValidationError):
-        return format_pydantic_validation_message(exc)
-    return str(exc)
+def json_safe_validation_errors(exc: ValidationError) -> list[dict[str, Any]]:
+    return list(exc.errors(include_context=False))

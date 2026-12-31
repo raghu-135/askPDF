@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import os
 import re
 from typing import Any, Mapping, Optional
 
@@ -54,27 +56,54 @@ def redact_provider_error_text(message: str) -> str:
     return text
 
 
-def classify_transport_exception(exc: BaseException) -> Mapping[str, Any] | None:
-    name = type(exc).__name__
-    timeout = False
-    if "ReadTimeout" in name or "WriteTimeout" in name or "ConnectTimeout" in name:
-        timeout = True
-    else:
-        text = str(exc)
-        if "timed out" in text.casefold():
-            timeout = True
-    if not timeout:
+def _configured_llm_request_timeout_seconds() -> float | None:
+    raw = os.getenv("HTTP_CLIENT_TIMEOUT_SECONDS", "").strip()
+    if not raw:
         return None
-    seconds: int | None = None
-    request = getattr(exc, "request", None)
-    timeout_cfg = getattr(exc, "timeout", None)
-    for candidate in (timeout_cfg, getattr(request, "extensions", None) and request.extensions.get("timeout")):
-        if candidate is not None:
-            try:
-                seconds = int(float(candidate))
-                break
-            except (TypeError, ValueError):
-                continue
+    try:
+        seconds = float(raw)
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
+
+
+def _timeout_seconds_from_httpx_config(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        return int(seconds) if math.isfinite(seconds) and seconds > 0 else None
+    read = getattr(value, "read", None)
+    if read is not None:
+        try:
+            seconds = float(read)
+        except (TypeError, ValueError):
+            return None
+        return int(seconds) if math.isfinite(seconds) and seconds > 0 else None
+    if isinstance(value, Mapping):
+        for key in ("read", "pool", "connect", "write"):
+            nested = _timeout_seconds_from_httpx_config(value.get(key))
+            if nested is not None:
+                return nested
+    return None
+
+
+def classify_transport_exception(
+    exc: BaseException,
+    *,
+    configured_timeout_seconds: float | None = None,
+) -> Mapping[str, Any] | None:
+    try:
+        import httpx
+    except ImportError:
+        return None
+    if not isinstance(exc, httpx.TimeoutException):
+        return None
+    seconds = _timeout_seconds_from_httpx_config(getattr(exc, "timeout", None))
+    if seconds is None and configured_timeout_seconds is not None:
+        seconds = _timeout_seconds_from_httpx_config(configured_timeout_seconds)
+    if seconds is None:
+        seconds = _timeout_seconds_from_httpx_config(_configured_llm_request_timeout_seconds())
     return {"code": "llm_request_timeout", "retryable": True, "timeout_seconds": seconds}
 
 
@@ -83,6 +112,7 @@ def user_facing_model_error(
     classified: Mapping[str, Any] | None = None,
     *,
     exc: BaseException | None = None,
+    configured_timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     runtime_metadata: Mapping[str, Any] | None = None
     if exc is not None:
@@ -93,7 +123,7 @@ def user_facing_model_error(
     metadata = dict(
         classified
         or runtime_metadata
-        or classify_transport_exception(exc)
+        or classify_transport_exception(exc, configured_timeout_seconds=configured_timeout_seconds)
         or classify_model_error_message(message)
     )
     code = str(metadata.get("code") or "model_call_failed")

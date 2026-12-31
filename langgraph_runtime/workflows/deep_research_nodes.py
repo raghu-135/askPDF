@@ -63,7 +63,10 @@ from langgraph_runtime.models.deep_research import (
     SubagentProfileId,
 )
 from langgraph_runtime.models.llm import execution_model_client, get_llm
-from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+from runtime_protocol.mcp_tool_errors import (
+    SUBAGENT_TOOL_INPUT_INVALID,
+    is_model_fixable_tool_error_code,
+)
 from runtime_protocol.model_output_retry import (
     MODEL_OUTPUT_RETRIES_EXHAUSTED,
     STEP_KIND_MODEL,
@@ -732,6 +735,11 @@ def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, 
             "property_names": contract.get("property_names") or [],
             "enums": contract.get("enums") or {},
         }
+        if tool_name == "read_context":
+            entry["notes"] = (
+                "Provide exactly one of source_id or pages (not both). "
+                "Use token_budget (not char_budget). document_id is required when pages is set."
+            )
         if tool_name == "browser_navigate":
             entry["notes"] = (
                 "url must be a full http:// or https:// URL. Never pass a search query or page title."
@@ -796,7 +804,8 @@ def _build_subagent_tool_input(
 
         if payload.get("page_start") is not None or payload.get("page_end") is not None:
             raise ModelOutputInvalid("read_context requires top-level pages (not page_start/page_end)")
-        payload.pop("char_budget", None)
+        if payload.get("char_budget") is not None:
+            raise ModelOutputInvalid("read_context does not accept char_budget; use token_budget")
     if tool_name == "browser_navigate":
         url = str(payload.get("url") or "").strip()
         if not url:
@@ -814,7 +823,7 @@ def _build_subagent_tool_input(
         return coerce_tool_arguments(tool_name, {"url": url})
     if tool_name not in {"inspect_document", "read_context", "browser_navigate"} and not str(payload.get("query") or "").strip():
         raise AgentRuntimeError(
-            "invalid_tool_arguments",
+            SUBAGENT_TOOL_INPUT_INVALID,
             "A non-empty query is required for this tool.",
             retryable=True,
         )
@@ -1679,6 +1688,22 @@ async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, i
         clear_mcp_images_for_tool_calls(run_id, tool_call_ids)
 
 
+def _subagent_tool_observations(outputs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    observations: list[dict[str, Any]] = []
+    for value in outputs:
+        artifacts = value.get("artifacts") if isinstance(value.get("artifacts"), Mapping) else {}
+        entry: dict[str, Any] = {
+            "tool": value.get("trace", {}).get("tool_name") if isinstance(value.get("trace"), Mapping) else None,
+            "content": str(value.get("content") or "")[:4_000],
+            "warnings": list(value.get("warnings") or []),
+        }
+        continuation = artifacts.get("continuation")
+        if continuation not in (None, ""):
+            entry["continuation"] = continuation
+        observations.append(entry)
+    return observations
+
+
 async def _invoke_profile_tools_loop(
     state: Dict[str, Any],
     config: RunnableConfig,
@@ -1704,14 +1729,7 @@ async def _invoke_profile_tools_loop(
     tool_argument_retries = 0
     while len(used_tools) < max_actions and decisions < max_actions + 1:
         decisions += 1
-        observations = [
-            {
-                "tool": value.get("trace", {}).get("tool_name"),
-                "content": str(value.get("content") or "")[:4_000],
-                "warnings": list(value.get("warnings") or []),
-            }
-            for value in outputs
-        ]
+        observations = _subagent_tool_observations(outputs)
         attached_documents = _attached_documents_for_subagent(state)
         tool_hints = _subagent_tool_argument_hints(permitted)
         selection_prompt = f"""Choose the next action needed for this work item.
@@ -1821,7 +1839,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 error_code or "tool_execution_failed",
                 str(normalized.get("content") or error.get("message") or ""),
             )
-            if error_code == TOOL_ARGUMENTS_INVALID:
+            if is_model_fixable_tool_error_code(error_code):
                 tool_argument_retries += 1
                 if tool_argument_retries > model_output_retry_budget:
                     raise AgentRuntimeError(
