@@ -437,3 +437,4 @@ async def delegate_synthesizer_node(state: RouterRagState, config: RunnableConfi
         "debug_trace": debug_trace,
         "node_events": append_event(state, "delegate_synthesizer", data, started=started, config=config),
     }
+

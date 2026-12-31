@@ -34,3 +34,4 @@ test('rewriteDocCitationTokens normalizes combined pdf page and doc id parenthes
   assert.match(rewritten, /`doc:abc:c-0`/);
   assert.doesNotMatch(rewritten, /\(zephyr\.pdf, page 1 doc:/);
 });
+

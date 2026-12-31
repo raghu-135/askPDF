@@ -3197,3 +3197,4 @@ export async function getThreadIndexStatus(threadId: string): Promise<{
     embeddingModelReady: raw.embedding_model_ready,
   };
 }
+

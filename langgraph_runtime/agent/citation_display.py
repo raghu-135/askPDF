@@ -57,3 +57,4 @@ def build_citation_display_map(manifest: Any) -> dict[str, str]:
             if raw:
                 result[raw] = label
     return result
+

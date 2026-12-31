@@ -25,3 +25,4 @@ async def search_thread_conversation_history(request: DocumentSearchRequest, con
         return make_tool_result(tool_name=tool_name, content=bounded, context=context, started=started, artifacts={"used_chat_ids": used_ids, "evidence_segments": [s for item in refs if (s := evidence_segment(kind="conversation", content=str(item.get("content") or "")[:1000], source=item, raw_score=item.get("rerank_score", item.get("score"))))]}, warnings=[ToolWarningCode.RESPONSE_TRUNCATED] if truncated else [])
     except Exception as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=f"Error retrieving chat memory: {exc}")
+

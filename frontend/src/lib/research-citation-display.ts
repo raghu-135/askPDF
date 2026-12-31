@@ -109,3 +109,4 @@ export function citationSourcesFromTimelineItems(
   });
   return mapped;
 }
+

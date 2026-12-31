@@ -568,3 +568,4 @@ class RuntimeTransportConnector:
         if terminal is None:
             raise RuntimeError("runtime_protocol_error", "Agent runtime stream ended without a terminal result")
         return terminal
+

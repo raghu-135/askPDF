@@ -887,3 +887,4 @@ class LangGraphRuntimeAdapter(AgentRuntimeAdapter):
             _event_from_graph(event, run_id=run_id, sequence=index)
             for index, event in enumerate(events, start=1)
         ]
+

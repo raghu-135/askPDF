@@ -20,3 +20,4 @@ def test_parse_document_source_locator_never_crosses_prefixes():
     assert parse_document_source_locator("c-src-1") == ("chunk", "src-1")
     assert parse_document_source_locator("s-64") == ("sentence", "64")
     assert parse_document_source_locator("64") == ("legacy", "64")
+

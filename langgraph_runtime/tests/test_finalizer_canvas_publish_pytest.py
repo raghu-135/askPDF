@@ -75,3 +75,4 @@ async def test_finalizer_blocks_ungrounded_canvas_when_publish_required():
         result = await finalizer_node(state, {"configurable": {}})
 
     assert result.get("task_canvas_publish_failed", {}).get("code") == "publish_canvas_ungrounded"
+

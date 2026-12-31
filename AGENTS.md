@@ -129,3 +129,4 @@ debug port (`control_backend: cdp` in `/health`). Pelorus / Pixelflux Computer U
 **deferred** on the current X11 + Brave image (`PELORUS=false` in Compose); do not add
 Pelorus-only paths in feature PRs unless the image gains a supported desktop-control
 stack again.
+

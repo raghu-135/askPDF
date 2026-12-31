@@ -515,3 +515,4 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
         **({"final_answer": final_answer} if canvas_update.get("task_canvas_published") else {}),
         "node_events": append_event(state, WorkflowNodeType.FINALIZER.value, data, started=started, config=config),
     }
+

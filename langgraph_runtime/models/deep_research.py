@@ -349,3 +349,4 @@ class DeepResearchSubagentResult(BaseModel):
             except (TypeError, ValueError):
                 continue
         return normalized
+

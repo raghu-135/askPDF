@@ -4049,3 +4049,4 @@ async def expire_stale_tasks(*, limit: int = 100) -> int:
                         })
                 await _append_event(session, task, "task.expired", agent_run_id=task.active_run_id, payload={"reason": task.terminal_reason})
             return len(rows)
+

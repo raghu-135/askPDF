@@ -584,3 +584,4 @@ def skipped_worker_update(
     }
     log_node_end(state, worker_node, started, data)
     return {"node_events": append_event(state, worker_node, data, started=started, config=config)}
+

@@ -50,3 +50,4 @@ async def race_with_cancellation(
             if not task.done():
                 task.cancel()
         await asyncio.gather(work, cancellation, return_exceptions=True)
+

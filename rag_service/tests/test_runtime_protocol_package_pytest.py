@@ -82,3 +82,4 @@ def test_test_inventory_rejects_invalid_ownership(tmp_path, monkeypatch, case):
         monkeypatch.setattr(runner, "HERMES_TEST_FILES", ["test_owned.py"])
     with pytest.raises(SystemExit, match="ownership|inventory"):
         runner._validate_test_inventory()
+

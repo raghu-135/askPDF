@@ -321,3 +321,4 @@ async def run_tool_worker(
         "node_events": append_event(state, node_id, data, started=started, config=config),
         "tool_events": append_tool_event(state, payload, tool_input=tool_input, config=config),
     }
+

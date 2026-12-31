@@ -594,3 +594,4 @@ def state_evidence_refs(state: Dict[str, Any]) -> Dict[str, Any]:
             "memories": [{"memory_id": item} for item in state.get("used_memory_ids", []) if item],
         }
     )
+

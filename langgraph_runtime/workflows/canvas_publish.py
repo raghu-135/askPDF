@@ -550,3 +550,4 @@ async def publish_deep_research_canvas_draft(
         return {"id": str(canvas["id"]), "title": str(canvas.get("title") or tool_input.get("title") or "Research canvas")}
     content = str(normalized.get("content") or "")
     return {"id": "", "title": str(tool_input.get("title") or "Research canvas"), "content": content}
+

@@ -1560,3 +1560,4 @@ async def run_task_worker(
             with suppress(Exception):
                 await run_task_maintenance()
             next_maintenance = time.monotonic() + task_maintenance_interval_seconds()
+

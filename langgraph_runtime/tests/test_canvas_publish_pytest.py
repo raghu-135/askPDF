@@ -420,3 +420,4 @@ def test_sanitize_supersedes_id_drops_file_hash_and_garbage():
     canvas_id = "41a7cdc2-1234-5678-9abc-def012345678"
     assert sanitize_supersedes_id_for_publish(canvas_id) == canvas_id
 
+

@@ -135,3 +135,4 @@ def test_correction_prompt_block_includes_task_turn_followup():
     assert "Expand the competitor table." in block
 
 
+

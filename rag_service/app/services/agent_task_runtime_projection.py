@@ -1626,3 +1626,4 @@ async def apply_runtime_task_delta(
                 applied_runtime_plan_revision=applied_runtime_plan_revision,
             ))
     return artifact_ids
+

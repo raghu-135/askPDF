@@ -106,3 +106,4 @@ def test_required_work_signature_detects_identical_replan():
         ],
     )
     assert _proposal_work_signature(proposal) == _required_work_signature(prior)
+

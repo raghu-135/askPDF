@@ -315,3 +315,4 @@ ToolMetrics = _CanonicalToolMetrics
 ToolTrace = _CanonicalToolTrace
 ToolResult = _CanonicalToolResult
 normalize_tool_result = _canonical_normalize_tool_result
+

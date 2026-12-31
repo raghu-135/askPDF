@@ -2995,3 +2995,4 @@ Report:\n{report_text}{draft_block}"""
 def budget_review_route(state: Dict[str, Any]) -> str:
     route = str(state.get("task_budget_review_route") or "accept_partial")
     return route if route in {"continue", "steer", "accept_partial"} else "accept_partial"
+

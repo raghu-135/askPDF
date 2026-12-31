@@ -99,3 +99,4 @@ for fmt, source in _samples.items():
     assert compiled.compiled_script and 'renderComponent' in compiled.compiled_script
 print('rag_service_canvas_v2_runtime_smoke: ok')
 "
+

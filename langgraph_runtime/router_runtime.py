@@ -1430,3 +1430,4 @@ async def resume_compiled_rag_chat(
         duration_ms,
     )
     return payload
+

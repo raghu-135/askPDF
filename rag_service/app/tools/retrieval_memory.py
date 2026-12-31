@@ -69,3 +69,4 @@ async def search_durable_memory(request: DocumentSearchRequest, context: ToolInv
         return make_tool_result(tool_name=tool_name, content="\n".join(lines), context=context, started=started, artifacts={"memory_refs": refs, "memory_scopes": scopes, "memory_scope_policy": policy, "memory_retrieval_debug": result.get("retrieval_debug", {}), "evidence_segments": segments})
     except Exception as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=f"Error retrieving long-term memory: {exc}")
+

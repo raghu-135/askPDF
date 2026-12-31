@@ -40,3 +40,4 @@ def test_build_citation_display_map_persist_shaped_tool_output():
     ])
     assert mapping
     assert any("paper.pdf" in label for label in mapping.values())
+

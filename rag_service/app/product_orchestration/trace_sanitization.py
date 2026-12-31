@@ -112,3 +112,4 @@ def _set_attributes(span: Any, attributes: Mapping[str, Any]) -> None:
         otel_value = _otel_attr_value(value)
         if otel_value is not None:
             span.set_attribute(key, otel_value)
+

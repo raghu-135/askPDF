@@ -62,3 +62,4 @@ async def search_web(request: QueryRequest, context: ToolInvocationContext, *, s
             code=ToolWarningCode.WEB_SEARCH_FAILED.value,
             evidence_gap=True,
         )
+

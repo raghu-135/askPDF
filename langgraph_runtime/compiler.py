@@ -434,3 +434,4 @@ class WorkflowCompiler(WorkflowMaterializer):
             workflow.add_edge(source_ref, target_ref)
 
         return workflow.compile(checkpointer=checkpointer)
+

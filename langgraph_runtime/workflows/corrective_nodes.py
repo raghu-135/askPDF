@@ -416,3 +416,4 @@ def grounded_route_for_report(report: Mapping[str, Any], state: Mapping[str, Any
     if correction_route == CorrectiveRetrievalRoute.CORRECT.value and (report.get("unresolved_gaps") or not report.get("verified_claims")):
         return GroundedAnswerRoute.CORRECT.value, ""
     return GroundedAnswerRoute.FINALIZE_CAUTIOUS.value, reason or "grounding_failed"
+

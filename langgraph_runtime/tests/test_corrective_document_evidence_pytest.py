@@ -309,3 +309,4 @@ async def test_finalizer_declines_out_of_scope_corrective_questions():
     }
     result = await finalizer_node(state, {"configurable": {"langgraph_node": "finalizer"}})
     assert result["final_answer"] == DOCUMENT_SCOPE_DECLINE_ANSWER
+

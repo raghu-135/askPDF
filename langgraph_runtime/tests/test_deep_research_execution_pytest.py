@@ -779,3 +779,4 @@ async def test_call_model_gemini_skips_provider_json_schema_on_first_attempt(mon
     )
     assert '"objective":"planned"' in text
     model.ainvoke.assert_awaited()
+

@@ -181,3 +181,4 @@ async def completions(payload: dict):
         yield f"data: {json.dumps(final)}\n\ndata: [DONE]\n\n"
 
     return StreamingResponse(chunks(), media_type="text/event-stream")
+

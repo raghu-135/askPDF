@@ -179,3 +179,4 @@ def collect_config_errors(config: Dict[str, Any], workflow_id: Any) -> list[str]
                 f"{', '.join(sorted(CONTEXT_EVIDENCE_COMPRESSION_MODES))}"
             )
     return errors
+

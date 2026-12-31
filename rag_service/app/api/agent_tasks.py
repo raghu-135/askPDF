@@ -1387,3 +1387,4 @@ async def stream_agent_task_events(
             await asyncio.sleep(poll_interval)
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+

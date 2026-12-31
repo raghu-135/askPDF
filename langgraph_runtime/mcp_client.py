@@ -366,3 +366,4 @@ def classify_mcp_failure(exc: BaseException) -> tuple[str, bool]:
     if isinstance(exc, httpx.TransportError) or isinstance(exc, (OSError, ConnectionError)):
         return "connection", True
     return "protocol", False
+

@@ -1500,3 +1500,4 @@ async def test_curator_can_remove_existing_override_when_user_explicitly_request
 
     assert response["state"] == "proposal"
     assert response["operations"][0]["override_targets"] == []
+

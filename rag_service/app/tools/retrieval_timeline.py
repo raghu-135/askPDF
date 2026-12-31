@@ -80,3 +80,4 @@ async def search_thread_events(request: TimelineRequest, context: ToolInvocation
         return make_tool_result(tool_name=tool_name, content=content, context=context, started=started, sources=bounded_events, artifacts={"timeline_events": bounded_events, "evidence_segments": [s for event in bounded_events if (s := evidence_segment(kind="timeline", content=event.get("excerpt"), source=event, raw_score=event.get("score")))]}, warnings=([ToolWarningCode.RESPONSE_TRUNCATED] if len(bounded_events) < len(events) else []) + ([] if events else [ToolWarningCode.NO_TIMELINE_EVENTS]))
     except Exception as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=f"Error searching thread timeline: {exc}")
+

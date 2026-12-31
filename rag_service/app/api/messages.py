@@ -349,3 +349,4 @@ def _chat_sse(event: dict[str, Any], sequence: int) -> str:
     name = str(event.get("event") or "message")
     payload = {"id": sequence, "event": name, "data": event.get("data") or {}}
     return f"id: {sequence}\nevent: {name}\ndata: {json.dumps(payload, default=str)}\n\n"
+

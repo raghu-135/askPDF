@@ -360,3 +360,4 @@ async def hitl_gate_node(
         **update,
         "node_events": append_event(state, node_id, data, started=started, config=config),
     }
+
