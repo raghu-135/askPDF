@@ -44,7 +44,7 @@ def test_subagent_action_requires_tool_action_envelope():
     )
     assert decision.action == "tool"
     assert decision.tool == "inspect_document"
-    tool_input = _build_subagent_tool_input(decision, "inspect_document", "fallback query")
+    tool_input = _build_subagent_tool_input(decision, "inspect_document")
     assert tool_input["document_id"] == "file-hash-1"
     assert "query" not in tool_input
 
@@ -59,11 +59,11 @@ def test_browser_navigate_action_parse_and_tool_input_require_full_url():
         ("browser_navigate",),
     )
     assert decision.url == "https://example.com/report"
-    tool_input = _build_subagent_tool_input(decision, "browser_navigate", "default query must not apply")
+    tool_input = _build_subagent_tool_input(decision, "browser_navigate")
     assert tool_input == {"url": "https://example.com/report"}
     with pytest.raises(AgentRuntimeError) as error:
         missing = DeepResearchSubagentActionDecision(action="tool", tool="browser_navigate")
-        _build_subagent_tool_input(missing, "browser_navigate", "default query")
+        _build_subagent_tool_input(missing, "browser_navigate")
     assert error.value.code == "browser_invalid_url"
 
 
@@ -72,8 +72,15 @@ def test_subagent_action_builds_query_for_search_tools():
         {"action": "tool", "tool": "search_knowledge", "arguments": {"query": "transformer layers"}},
         ("search_knowledge",),
     )
-    tool_input = _build_subagent_tool_input(decision, "search_knowledge", "fallback")
+    tool_input = _build_subagent_tool_input(decision, "search_knowledge")
     assert tool_input["query"] == "transformer layers"
+
+
+def test_subagent_search_tool_requires_query_from_model():
+    missing = DeepResearchSubagentActionDecision(action="tool", tool="search_knowledge")
+    with pytest.raises(AgentRuntimeError) as error:
+        _build_subagent_tool_input(missing, "search_knowledge")
+    assert error.value.code == "invalid_tool_arguments"
 
 
 def test_required_work_signature_detects_identical_replan():

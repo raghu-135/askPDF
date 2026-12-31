@@ -17,7 +17,7 @@ def test_execution_plan_contract_rejects_invalid_route():
         use_web_search=False,
         use_browser_access=False,
     )
-    assert any("invalid route" in error for error in errors)
+    assert any("route must be one of" in error for error in errors)
 
 
 def test_execution_plan_contract_requires_non_empty_execute_plan():

@@ -33,7 +33,7 @@ def test_read_context_token_budget_invalid_raises():
         document_id="doc-1",
     )
     with pytest.raises(Exception):
-        _build_subagent_tool_input(decision, "read_context", "q")
+        _build_subagent_tool_input(decision, "read_context")
 
 
 def test_summary_over_limit_raises():
