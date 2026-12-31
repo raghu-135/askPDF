@@ -5,8 +5,11 @@ import { isTaskPauseInterrupt } from '../src/lib/interrupt-contract.ts';
 
 test('task step failure interrupt is a task pause with retry and cancel resume actions', () => {
   const pending = {
+    interrupt_id: 'int-step-failure-1',
     type: 'task_step_failure',
     kind: 'pause',
+    status: 'pending',
+    response_operation: 'run.resume',
     allowed_actions: ['retry', 'cancel'],
     step_failure: {
       step_kind: 'model_step',
