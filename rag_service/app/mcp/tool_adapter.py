@@ -185,7 +185,6 @@ async def call_mcp_tool(name: str, arguments: dict[str, Any], config: Mapping[st
                 f"structuredContent.ok={structured['ok']!r}, isError={is_error!r}"
             )
         payload = json.loads(_serialized_tool_result(result, text))
-        from runtime_protocol.tool_contract import normalize_tool_result
         return json.dumps(normalize_tool_result(payload, tool_name=name), ensure_ascii=False)
     except asyncio.CancelledError:
         raise
