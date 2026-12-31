@@ -365,6 +365,8 @@ async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_s
         "task_limits": {"max_attempts": 2},
         "task_plan_revision": 1,
         "task_todos": [dict(_PENDING_TODO)],
+        "web_search_mode": "off",
+        "browser_access_mode": "off",
     }
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
