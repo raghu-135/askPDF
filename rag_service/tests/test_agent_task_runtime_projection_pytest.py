@@ -189,12 +189,20 @@ def _plan(*todo_ids: str) -> dict:
     return {
         "objective": "Research safely",
         "success_criteria": ["Produce an evidence-backed answer"],
+        "assumptions": [],
+        "constraints": [],
+        "plan_repair_warnings": [],
         "todos": [
             {
                 "id": todo_id,
                 "title": f"Research {todo_id}",
                 "description": f"Collect evidence for {todo_id}",
                 "completion_criteria": f"Evidence for {todo_id} is recorded",
+                "dependency_ids": [],
+                "priority": 50,
+                "required": True,
+                "evidence_expectations": [],
+                "requires_thread_capture": False,
                 "profile_id": "document_researcher",
             }
             for todo_id in todo_ids
