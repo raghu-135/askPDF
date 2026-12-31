@@ -104,7 +104,7 @@ async def test_empty_answer_uses_model_output_retry(monkeypatch):
 
     class LLM:
         async def ainvoke(self, _messages):
-            return SimpleNamespace(content="", tool_calls=[], usage_metadata={})
+            return {"content": "", "tool_calls": [], "usage_metadata": {}}
 
     monkeypatch.setenv("MODEL_OUTPUT_MAX_RETRIES", "1")
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
