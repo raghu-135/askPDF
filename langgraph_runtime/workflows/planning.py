@@ -212,6 +212,7 @@ def selected_worker_decisions(parsed: Dict[str, Any], *, worker_nodes: Any) -> L
 
 
 def _resolve_worker_reference(value: Any, *, by_id: Dict[str, Dict[str, Any]], by_type: Dict[str, List[Dict[str, Any]]]) -> Optional[str]:
+    del by_type
     node = None
     if isinstance(value, str):
         node = value
@@ -221,9 +222,6 @@ def _resolve_worker_reference(value: Any, *, by_id: Dict[str, Dict[str, Any]], b
         return None
     if node in by_id:
         return node
-    matches = by_type.get(node) or []
-    if len(matches) == 1:
-        return str(matches[0]["id"])
     return None
 
 
@@ -235,8 +233,8 @@ def _resolve_required_worker_type(node_type: str, by_type: Dict[str, List[Dict[s
 
 
 def ordered_plan_steps(steps: List[str], worker_nodes: Any = None) -> List[str]:
-    ordered_ids = set(steps)
-    return [node_id for node_id in available_worker_node_ids(worker_nodes) if node_id in ordered_ids]
+    del worker_nodes
+    return list(steps)
 
 
 def normalize_clarification_options(value: Any, *, limit: int = 4, chars: int = 240) -> List[str]:
@@ -279,7 +277,7 @@ def execution_plan_contract_errors(
         errors.append("route must be one of execute, direct, or clarify")
         return errors
     if route == PlannerRoute.CLARIFY.value and bypass_clarification:
-        route = PlannerRoute.DIRECT.value
+        errors.append("route clarify is not allowed when clarification is disabled")
     if isinstance(parsed.get("worker_decisions"), list):
         return errors
     if "steps" in parsed and "execution_plan" not in parsed:
@@ -306,6 +304,11 @@ def execution_plan_contract_errors(
                     resolved.append(node_id)
             if allow_web_worker is False and any(step in web_node_ids for step in resolved):
                 errors.append("execution_plan must not include web workers when web search and browser access are disabled")
+            catalog_order = [
+                node_id for node_id in available_worker_node_ids(worker_nodes) if node_id in set(resolved)
+            ]
+            if resolved != catalog_order:
+                errors.append("execution_plan must list worker node ids in catalog order without reordering")
     return errors
 
 
@@ -321,8 +324,6 @@ def normalize_execution_plan(
     del question, use_web_search, use_browser_access
     # Contract errors run before this; normalization must not invent routes or steps.
     route = str(parsed.get("route"))
-    if route == PlannerRoute.CLARIFY.value and bypass_clarification:
-        route = PlannerRoute.DIRECT.value
     has_worker_decisions = isinstance(parsed.get("worker_decisions"), list)
     selected_decisions = selected_worker_decisions(parsed, worker_nodes=worker_nodes)
     raw_steps = (

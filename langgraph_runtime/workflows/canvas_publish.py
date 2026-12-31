@@ -414,7 +414,6 @@ async def synthesize_with_canvas_draft(
     retry_attempts, retry_observer = llm_retry_observer()
     emit_enabled = canvas_emit_enabled(state.get("allowed_tool_ids")) and hasattr(llm, "bind_tools")
     captured_draft: dict[str, Any] | None = None
-    failed_attempts = 0
     model_calls = 0
     model_tokens = 0
     last_response: Any = None
@@ -449,40 +448,25 @@ async def synthesize_with_canvas_draft(
         await _meter(model_calls=1, model_tokens=tokens)
         return last_response
 
-    from runtime_protocol.model_output_retry import model_output_max_retries
-
-    validation_budget = model_output_max_retries() + 1
-    for _round in range(max(_MAX_ROUNDS, validation_budget)):
-        model = llm if (captured_draft is not None or not emit_enabled) else bound
-        await _invoke_model(model)
-        calls = _tool_calls(last_response) if emit_enabled else []
-        if not calls or captured_draft is not None:
-            break
+    model = llm if (not emit_enabled) else bound
+    await _invoke_model(model)
+    calls = _tool_calls(last_response) if emit_enabled else []
+    if emit_enabled and calls:
         conversation.append(last_response)
         for call in calls:
             call_id = str(call.get("id") or f"{node}:{_PUBLISH_TOOL}")
-            if captured_draft is not None:
-                conversation.append(ToolMessage(content=_DRAFT_CAPTURED, tool_call_id=call_id))
-                continue
             args = _tool_call_args(call)
-            try:
-                tool_input = prepare_research_canvas_create_input(args, state=state)
-                draft_errors = validate_canvas_draft_tool_input(tool_input)
-                if draft_errors:
-                    raise CanvasDraftNormalizeError("; ".join(draft_errors))
-            except CanvasDraftNormalizeError as exc:
-                conversation.append(ToolMessage(content=f"{exc.message}\n{_DRAFT_COACHING}", tool_call_id=call_id))
-                failed_attempts += 1
-                continue
+            tool_input = prepare_research_canvas_create_input(args, state=state)
+            draft_errors = validate_canvas_draft_tool_input(tool_input)
+            if draft_errors:
+                raise CanvasDraftNormalizeError("; ".join(draft_errors))
             captured_draft = apply_canvas_publish_identity(
                 dict(tool_input),
                 state,
                 args.get("supersedes_id"),
             )
             conversation.append(ToolMessage(content=_DRAFT_CAPTURED, tool_call_id=call_id))
-        if captured_draft or failed_attempts:
-            continue
-        break
+            break
 
     normalized = normalize_ai_response(last_response)
     answer = str(normalized["answer"] or "").strip()

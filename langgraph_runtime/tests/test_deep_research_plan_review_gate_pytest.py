@@ -21,6 +21,13 @@ def test_deep_task_planner_route_skips_review_when_identical_replan_skipped():
     assert deep_task_planner_route({"task_identical_replan_skipped": False}) == "review"
 
 
+def test_deep_task_planner_route_routes_model_failure_to_pause():
+    assert deep_task_planner_route({
+        "task_step_failure": {"step_kind": "model_step"},
+        "task_controller_route": "pause",
+    }) == "pause"
+
+
 def test_resume_command_merges_product_plan_review_channels():
     interrupt = {
         "interrupt_id": "plan-review:1",

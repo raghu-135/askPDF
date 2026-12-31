@@ -23,7 +23,7 @@ from runtime_protocol.model_output_retry import (
 
 T = TypeVar("T")
 
-_MODEL_OUTPUT_PARSE_ERRORS = (JSONDecodeError, ValidationError, ValueError, TypeError)
+_MODEL_OUTPUT_PARSE_ERRORS = (JSONDecodeError, ValidationError)
 
 
 def _raw_model_text(response: Any, parsed: Any = None) -> str:

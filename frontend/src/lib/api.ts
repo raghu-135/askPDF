@@ -1435,6 +1435,7 @@ export interface AgentRunPendingInterrupt {
   approval_scope?: { todo_ids?: string[] };
   approval_scope_kind?: string;
   step_failure?: {
+    step_kind?: string;
     todo_id?: string;
     step_id?: string;
     error_code?: string;

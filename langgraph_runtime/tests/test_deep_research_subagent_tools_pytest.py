@@ -33,20 +33,16 @@ def test_subagent_action_accepts_flat_provider_schema_fields():
     assert decision.document_id == "file-hash-1"
 
 
-def test_subagent_action_requires_tool_action_envelope():
-    decision = _parse_subagent_action(
-        {
-            "action": "tool",
-            "tool": "inspect_document",
-            "arguments": {"document_id": "file-hash-1"},
-        },
-        ("inspect_document", "search_knowledge"),
-    )
-    assert decision.action == "tool"
-    assert decision.tool == "inspect_document"
-    tool_input = _build_subagent_tool_input(decision, "inspect_document")
-    assert tool_input["document_id"] == "file-hash-1"
-    assert "query" not in tool_input
+def test_subagent_action_rejects_nested_arguments_object():
+    with pytest.raises(ValueError, match='nested "arguments"'):
+        _parse_subagent_action(
+            {
+                "action": "tool",
+                "tool": "inspect_document",
+                "arguments": {"document_id": "file-hash-1"},
+            },
+            ("inspect_document", "search_knowledge"),
+        )
 
 
 def test_browser_navigate_action_parse_and_tool_input_require_full_url():
@@ -54,7 +50,7 @@ def test_browser_navigate_action_parse_and_tool_input_require_full_url():
         {
             "action": "tool",
             "tool": "browser_navigate",
-            "arguments": {"url": "https://example.com/report"},
+            "url": "https://example.com/report",
         },
         ("browser_navigate",),
     )
@@ -69,7 +65,7 @@ def test_browser_navigate_action_parse_and_tool_input_require_full_url():
 
 def test_subagent_action_builds_query_for_search_tools():
     decision = _parse_subagent_action(
-        {"action": "tool", "tool": "search_knowledge", "arguments": {"query": "transformer layers"}},
+        {"action": "tool", "tool": "search_knowledge", "query": "transformer layers"},
         ("search_knowledge",),
     )
     tool_input = _build_subagent_tool_input(decision, "search_knowledge")
@@ -94,6 +90,10 @@ def test_required_work_signature_detects_identical_replan():
     proposal = DeepResearchPlanProposal(
         objective="Compare papers",
         success_criteria=["Evidence"],
+        assumptions=[],
+        constraints=[],
+        incorporated_correction_ids=[],
+        plan_repair_warnings=[],
         todos=[
             DeepResearchTodoProposal(
                 id="todo-1",
@@ -101,6 +101,10 @@ def test_required_work_signature_detects_identical_replan():
                 description="Extract methods",
                 completion_criteria="Done",
                 dependency_ids=[],
+                priority=50,
+                required=True,
+                evidence_expectations=[],
+                requires_thread_capture=False,
                 profile_id="document_researcher",
             ),
         ],

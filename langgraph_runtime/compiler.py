@@ -420,11 +420,10 @@ class WorkflowCompiler(WorkflowMaterializer):
             if edge.get("synthetic_pause_gate"):
                 default_target = END if target == GraphSentinel.END.value else target
 
+                from langgraph_runtime.workflows.deep_research_nodes import synthetic_task_pause_gate_destination
+
                 def _synthetic_pause_gate_route(state: Dict[str, Any], *, _default: str = str(default_target)) -> str:
-                    retry_target = str(state.get("task_retry_target_node") or "").strip()
-                    if retry_target:
-                        return retry_target
-                    return _default
+                    return synthetic_task_pause_gate_destination(state, default_target=_default)
 
                 destinations = list(dict.fromkeys([str(default_target), *node_types.keys()]))
                 workflow.add_conditional_edges(source, _synthetic_pause_gate_route, destinations)

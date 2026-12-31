@@ -63,6 +63,9 @@ def test_plan_model_validate_rejects_unknown_dependencies():
         DeepResearchPlanProposal(
             objective="Research",
             success_criteria=["Done"],
+            assumptions=[],
+            constraints=[],
+            plan_repair_warnings=[],
             todos=[
                 DeepResearchTodoProposal(
                     id="todo-1",
@@ -70,6 +73,10 @@ def test_plan_model_validate_rejects_unknown_dependencies():
                     description="x",
                     completion_criteria="x",
                     dependency_ids=[],
+                    priority=50,
+                    required=True,
+                    evidence_expectations=[],
+                    requires_thread_capture=False,
                     profile_id=SubagentProfileId.DOCUMENT,
                 ),
                 DeepResearchTodoProposal(
@@ -78,6 +85,10 @@ def test_plan_model_validate_rejects_unknown_dependencies():
                     description="y",
                     completion_criteria="y",
                     dependency_ids=["todo-5"],
+                    priority=50,
+                    required=True,
+                    evidence_expectations=[],
+                    requires_thread_capture=False,
                     profile_id=SubagentProfileId.DOCUMENT,
                 ),
             ],

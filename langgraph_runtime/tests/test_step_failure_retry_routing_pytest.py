@@ -21,6 +21,23 @@ def test_planner_pause_retry_sets_model_step_target():
     assert "todo_id" not in pause["task_step_failure"]
 
 
+def test_synthetic_pause_gate_routes_cancel_to_finalizer():
+    assert deep_research_nodes.synthetic_task_pause_gate_destination(
+        {"task_controller_route": "cancel", "task_cancel_requested": True},
+        default_target="deep_task_planner",
+    ) == "finalizer"
+
+
+def test_synthetic_pause_gate_routes_step_failure_to_task_pause_gate():
+    assert deep_research_nodes.synthetic_task_pause_gate_destination(
+        {
+            "task_step_failure": {"step_kind": "model_step"},
+            "task_controller_route": "pause",
+        },
+        default_target="task_plan_review_gate",
+    ) == "task_pause_gate"
+
+
 def test_model_step_retry_resume_state_targets_failed_node():
     failure = step_failure_from_model_output_error(
         AgentRuntimeError(MODEL_OUTPUT_RETRIES_EXHAUSTED, "bad plan", details={"model_output_retry": {"attempts": []}}),

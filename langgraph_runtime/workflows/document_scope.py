@@ -165,34 +165,6 @@ def _packet_assessment_confidently_irrelevant(
         return False
 
 
-def _answer_is_attachment_scope_hedge(answer: str) -> bool:
-    """Detect model hedges that mean attached documents cannot answer the question."""
-
-    text = str(answer or "").strip()
-    if not text or text == DOCUMENT_SCOPE_DECLINE_ANSWER:
-        return False
-    lowered = text.casefold()
-    phrases = (
-        "does not contain",
-        "do not contain",
-        "not contain information",
-        "cannot answer your question",
-        "cannot answer the question",
-        "cannot answer this question",
-        "can't answer",
-        "do not have information",
-        "does not have information",
-        "don't have information",
-        "not in the provided context",
-        "not in the attached",
-        "provided context does not",
-        "i am sorry, but the provided context",
-        "attached documents do not address the question",
-        "attached documents do not address this question",
-    )
-    return any(phrase in lowered for phrase in phrases)
-
-
 def decline_when_all_document_packets_irrelevant(state: Mapping[str, Any]) -> str | None:
     """Decline when every assessed document packet is confidently marked not relevant."""
 
@@ -319,19 +291,3 @@ def attached_document_evidence_haystack(state: Mapping[str, Any]) -> str:
         if content:
             parts.append(content)
     return "\n".join(parts)
-
-
-def postprocess_grounded_document_answer(state: Mapping[str, Any], answer: str) -> str:
-    """Normalize scope declines; never inject question-specific answer facts."""
-
-    text = str(answer or "").strip()
-    if not text or not thread_has_attached_documents(state):
-        return text
-    if text.strip() == DOCUMENT_SCOPE_DECLINE_ANSWER or text.startswith(DOCUMENT_SCOPE_DECLINE_ANSWER + "\n"):
-        return DOCUMENT_SCOPE_DECLINE_ANSWER
-    relevance_decline = decline_when_all_document_packets_irrelevant(state)
-    if relevance_decline:
-        return relevance_decline
-    if _answer_is_attachment_scope_hedge(text):
-        return DOCUMENT_SCOPE_DECLINE_ANSWER
-    return text

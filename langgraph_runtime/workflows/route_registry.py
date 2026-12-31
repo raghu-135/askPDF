@@ -121,10 +121,11 @@ ROUTE_FUNCTION_REGISTRY: Dict[str, Dict[str, Any]] = {
     RouteFunctionId.DEEP_TASK_PLANNER_ROUTE.value: {
         "route_kind": "conditional",
         "allowed_source_types": [WorkflowNodeType.DEEP_TASK_PLANNER.value],
-        "route_labels": ["review", "schedule"],
+        "route_labels": ["review", "schedule", "pause"],
         "target_types_by_label": {
             "review": [WorkflowNodeType.HITL_GATE.value],
             "schedule": [WorkflowNodeType.DEEP_TASK_SCHEDULER.value],
+            "pause": [WorkflowNodeType.HITL_GATE.value],
         },
     },
     RouteFunctionId.DEEP_TASK.value: {
@@ -142,11 +143,12 @@ ROUTE_FUNCTION_REGISTRY: Dict[str, Dict[str, Any]] = {
     RouteFunctionId.BUDGET_REVIEW.value: {
         "route_kind": "conditional",
         "allowed_source_types": [WorkflowNodeType.EVIDENCE_CRITIC.value],
-        "route_labels": ["continue", "steer", "accept_partial"],
+        "route_labels": ["continue", "steer", "accept_partial", "pause"],
         "target_types_by_label": {
             "continue": [WorkflowNodeType.DEEP_TASK_SCHEDULER.value],
             "steer": [WorkflowNodeType.DEEP_TASK_PLANNER.value],
             "accept_partial": [WorkflowNodeType.FINALIZER.value],
+            "pause": [WorkflowNodeType.HITL_GATE.value],
         },
     },
     RouteFunctionId.AUTO_ORCHESTRATOR.value: {

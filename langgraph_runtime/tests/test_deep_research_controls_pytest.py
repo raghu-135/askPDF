@@ -95,6 +95,10 @@ def test_plan_proposal_rejects_unknown_dependency():
         DeepResearchPlanProposal(
             objective="Test",
             success_criteria=["done"],
+            assumptions=[],
+            constraints=[],
+            incorporated_correction_ids=[],
+            plan_repair_warnings=[],
             todos=[
                 DeepResearchTodoProposal(
                     id="todo-1",
@@ -102,6 +106,10 @@ def test_plan_proposal_rejects_unknown_dependency():
                     description="d",
                     completion_criteria="c",
                     dependency_ids=["todo-99"],
+                    priority=50,
+                    required=True,
+                    evidence_expectations=[],
+                    requires_thread_capture=False,
                     profile_id=SubagentProfileId.DOCUMENT,
                 ),
             ],

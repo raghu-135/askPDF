@@ -19,6 +19,7 @@ import {
   deepResearchReadOnlySeedHelperText,
 } from '../lib/composer-seed-routing';
 import { isAgentTaskContractInvalid, validateAgentTaskContract } from '../lib/agent-task-contract';
+import { buildDeepResearchTaskPanelResumePayload } from '../lib/deep-research-task-panel-resume';
 import {
   API_BASE,
   commandAgentTask,
@@ -753,14 +754,9 @@ export default function DeepResearchTaskPanel({
     setDecisionError('');
     try {
       await resumeAgentRun(selectedRun.id, {
-        action,
-        interrupt_id: pending.interrupt_id,
-        resume_token: pending.resume_token,
-        resume_version: pending.resume_version,
-        thread_id: threadId,
+        ...buildDeepResearchTaskPanelResumePayload(pending, action, threadId),
         selected_option_ids: options?.selectedOptionIds,
         edited_payload: options?.editedPayload,
-        client_metadata: { source: 'deep_research_task_panel' },
         approval_scope: options?.approvalScope === 'deny' ? undefined : options?.approvalScope,
       });
       await refresh();

@@ -51,6 +51,10 @@ def test_product_todo_model_rejects_requires_thread_capture_on_non_browser():
             title="Doc",
             description="d",
             completion_criteria="c",
+            dependency_ids=[],
+            priority=50,
+            required=True,
+            evidence_expectations=[],
             profile_id=SubagentProfileId.DOCUMENT,
             requires_thread_capture=True,
         )

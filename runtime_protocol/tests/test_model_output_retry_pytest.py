@@ -18,9 +18,15 @@ def test_format_validation_feedback():
 
 
 def test_tool_argument_validation_classification():
-    assert is_tool_argument_validation_error(ValueError("bad")) is True
+    from pydantic import ValidationError
+
+    assert is_tool_argument_validation_error(ValidationError.from_exception_data("x", [])) is True
+    assert is_tool_argument_validation_error(ValueError("bad")) is False
     assert is_tool_argument_validation_error(
         AgentRuntimeError("browser_invalid_url", "nope", retryable=False)
+    ) is False
+    assert is_tool_argument_validation_error(
+        AgentRuntimeError("invalid_tool_arguments", "nope", retryable=True)
     ) is True
     assert is_tool_argument_validation_error(
         AgentRuntimeError("mcp_unavailable", "down", retryable=True)
