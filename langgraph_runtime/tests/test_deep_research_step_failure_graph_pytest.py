@@ -9,6 +9,7 @@ from langgraph.types import Command
 
 from langgraph_runtime.compiler import WorkflowCompiler
 from langgraph_runtime.graph import NodeRegistry
+from langgraph_runtime.workflows.state import task_todos_replace
 from langgraph_runtime.workflows.deep_research_execution import RuntimeBudgetMeter, runtime_execution_services_factory
 from langgraph_runtime.workflows.deep_research_nodes import (
     DEEP_NODE_CRITIC,
@@ -320,10 +321,22 @@ async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_s
             }],
         }
 
-    async def coord_fail_once(_state, _config):
+    async def coord_fail_once(state, _config):
         coordinator_calls["count"] += 1
         if coordinator_calls["count"] == 1:
-            return _todo_step_failure("todo-fail")
+            todos = [dict(row) for row in (state.get("task_todos") or []) if isinstance(row, dict)]
+            for row in todos:
+                if str(row.get("id")) == "todo-fail":
+                    row.update({
+                        "status": "failed",
+                        "attempt": 1,
+                        "max_attempts": 2,
+                        "terminal_reason": "step_failure",
+                    })
+            return {
+                **_todo_step_failure("todo-fail"),
+                **task_todos_replace(int(state.get("task_plan_revision") or 1), todos),
+            }
         return {"task_controller_route": "fail", "task_controller_reason": "test_done", "final_answer": ""}
 
     stubs = {
