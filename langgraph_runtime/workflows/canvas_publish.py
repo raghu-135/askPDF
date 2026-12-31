@@ -137,12 +137,12 @@ def prepare_research_canvas_create_input(
 def validate_canvas_draft_tool_input(tool_input: Mapping[str, Any]) -> list[str]:
     """Return canvas validation errors for model-output retry feedback."""
 
-    from app.services.canvas_v2_validator import validate_canvas_source
+    from runtime_protocol.canvas_v2_validate import validate_canvas_source
 
     allowed = {str(value).lower() for value in tool_input.get("allowed_cite_ids") or [] if str(value).strip()}
-    fmt = str(tool_input.get("format") or "mdx").strip().lower()
+    fmt = str(tool_input.get("format") or "").strip().lower()
     if fmt not in {"mdx", "tsx"}:
-        fmt = "mdx"
+        return [f"canvas format must be mdx or tsx, got {fmt!r}"]
     source = str(tool_input.get("source") or "")
     if not source.strip():
         return ["canvas source is required"]

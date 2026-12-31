@@ -76,7 +76,7 @@ async def compile_canvas_v2_source(
     errors = validation.errors
     return CanvasPipelineResult(
         spec=None,
-        validation=last_validation,
+        validation=validation,
         error_code="invalid_canvas",
         error_message="; ".join(errors) if errors else "canvas validation failed",
     )
