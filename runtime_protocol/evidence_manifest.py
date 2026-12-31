@@ -22,13 +22,17 @@ class SubagentSummaryTooLarge(ValueError):
     """Subagent summary exceeded the protocol limit."""
 
 
-def truncate_subagent_summary(text: str) -> str:
+def validate_subagent_summary_size(text: str) -> str:
+    """Return summary text when within protocol limits; raise for model-output retry feedback."""
+
     value = str(text or "")
     if len(value) > SUBAGENT_RESULT_SUMMARY_MAX_CHARS:
         raise SubagentSummaryTooLarge(
             f"subagent summary exceeds {SUBAGENT_RESULT_SUMMARY_MAX_CHARS} characters"
         )
     return value
+
+
 
 
 def citation_aliases_for_source(source: Mapping[str, Any]) -> set[str]:

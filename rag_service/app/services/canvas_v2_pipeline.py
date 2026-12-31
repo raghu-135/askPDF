@@ -73,17 +73,7 @@ async def compile_canvas_v2_source(
     if validation.ok:
         return await attempt(format, source)
 
-    last_validation = validation
-    if repair_fn is not None:
-        repaired_source = await repair_fn(format=format, source=source, errors=validation.errors)
-        if repaired_source:
-            result = await attempt(format, repaired_source, repaired=True)
-            if result.spec is not None:
-                return result
-            if result.validation is not None:
-                last_validation = result.validation
-
-    errors = last_validation.errors if last_validation else validation.errors
+    errors = validation.errors
     return CanvasPipelineResult(
         spec=None,
         validation=last_validation,

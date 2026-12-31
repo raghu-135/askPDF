@@ -5,7 +5,7 @@ from runtime_protocol.evidence_manifest import (
     SUBAGENT_RESULT_SUMMARY_MAX_CHARS,
     flatten_task_evidence_manifest,
     manifest_has_document_evidence,
-    truncate_subagent_summary,
+    validate_subagent_summary_size,
 )
 from runtime_protocol.research_gaps import augment_task_delivery_gaps, canvas_draft_grounded_in_manifest
 from runtime_protocol.task_results import runtime_delivery_answer_text
@@ -55,12 +55,12 @@ def test_canvas_draft_grounded_v2_source_cites():
     assert canvas_draft_grounded_in_manifest(ungrounded, manifest) is False
 
 
-def test_truncate_subagent_summary_raises_when_over_limit():
+def test_validate_subagent_summary_size_raises_when_over_limit():
     from runtime_protocol.evidence_manifest import SubagentSummaryTooLarge
 
     text = "x" * (SUBAGENT_RESULT_SUMMARY_MAX_CHARS + 500)
     with pytest.raises(SubagentSummaryTooLarge):
-        truncate_subagent_summary(text)
+        validate_subagent_summary_size(text)
 
 
 def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():

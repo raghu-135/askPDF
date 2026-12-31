@@ -701,9 +701,9 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     todo["status"] = "failed"
             packet_summary = str(packet.get("summary") or "").strip()
             if packet_summary:
-                from runtime_protocol.evidence_manifest import truncate_subagent_summary
+                from runtime_protocol.evidence_manifest import validate_subagent_summary_size
 
-                todo["result_summary"] = truncate_subagent_summary(packet_summary)
+                todo["result_summary"] = validate_subagent_summary_size(packet_summary)
             elif todo.get("status") == "failed" and bool(packet.get("retryable")):
                 todo["result_summary"] = "max_attempts_exhausted"
             todo["artifact_ids"] = list(dict.fromkeys([*(todo.get("artifact_ids") or []), *(packet.get("artifact_ids") or [])]))

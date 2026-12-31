@@ -47,25 +47,17 @@ async def test_pipeline_accepts_valid_mdx_without_repair():
 
 
 @pytest.mark.asyncio
-async def test_pipeline_uses_llm_repair_then_succeeds():
-    calls = {"repair": 0}
-
-    async def repair(*, format, source, errors):
-        calls["repair"] += 1
-        assert errors
-        return _mdx_body()
-
+async def test_pipeline_rejects_invalid_source_without_repair_llm():
     result = await compile_canvas_v2_source(
         title="T",
         format="mdx",
         source="# Short\n",
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
-        repair_fn=repair,
+        repair_fn=None,
     )
-    assert calls["repair"] == 1
-    assert result.spec is not None
-    assert result.repaired is True
+    assert result.spec is None
+    assert result.error_code == "invalid_canvas"
 
 
 @pytest.mark.asyncio
@@ -88,17 +80,14 @@ async def test_pipeline_tsx_does_not_fallback_to_mdx():
 
 
 @pytest.mark.asyncio
-async def test_pipeline_returns_contained_error_when_mdx_still_invalid():
-    async def repair(*, format, source, errors):
-        return "# Still invalid\n"
-
+async def test_pipeline_returns_contained_error_when_mdx_invalid():
     result = await compile_canvas_v2_source(
         title="T",
         format="mdx",
         source="# bad\n",
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
-        repair_fn=repair,
+        repair_fn=None,
     )
     assert result.spec is None
     assert result.error_code == "invalid_canvas"

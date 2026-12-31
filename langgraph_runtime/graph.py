@@ -86,6 +86,7 @@ from langgraph_runtime.workflows.planning import (
     evaluator_report_contract_errors,
     normalize_evaluator_report,
     normalize_execution_plan,
+    execution_plan_contract_errors,
     normalize_replanner_execution_plan as _normalize_replanner_execution_plan,
     replan_budget as _replan_budget,
     worker_decision_contract_errors,
@@ -846,6 +847,13 @@ class NodeRegistry:
                     use_browser_access=bool(state.get("use_browser_access", False)),
                 ),
                 *clarification_contract_errors(value),
+                *execution_plan_contract_errors(
+                    value,
+                    worker_nodes=state.get("available_worker_nodes"),
+                    use_web_search=bool(state.get("use_web_search", False)),
+                    use_browser_access=bool(state.get("use_browser_access", False)),
+                    bypass_clarification=bool(state.get("bypass_clarification")),
+                ),
             ],
         )
         normalized = normalize_execution_plan(
@@ -977,18 +985,8 @@ class NodeRegistry:
             if route == RouterRoute.CLARIFY.value and len(clarification_options or []) >= 2:
                 attachment_scope_decline = None
             elif route in {RouterRoute.DOCUMENT.value, RouterRoute.DIRECT.value} and thread_has_attached_documents(state):
-                # Let the document worker retrieve before any attachment scope decline.
-                route = RouterRoute.DOCUMENT.value
                 attachment_scope_decline = None
-            else:
-                route = RouterRoute.DIRECT.value
-                clarification_options = None
         route_reason = str(parsed.get("reason") or "")
-        if requested_route != route:
-            route_reason = (
-                f"The model selected unavailable route {requested_route!r}; "
-                f"the workflow used configured fallback {route!r}."
-            )
         data = build_decision_node_event_data(
             leading_fields={
                 "route": route,

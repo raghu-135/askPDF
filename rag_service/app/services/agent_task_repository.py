@@ -1808,10 +1808,10 @@ async def record_subagent_result(
             if error is not None:
                 replace_jsonb_field(subagent, "error_json", error)
             if summary is not None:
-                from runtime_protocol.evidence_manifest import truncate_subagent_summary
+                from runtime_protocol.evidence_manifest import validate_subagent_summary_size
 
                 summary_text = str(summary or "").strip()
-                todo.result_summary = truncate_subagent_summary(summary_text) if summary_text else None
+                todo.result_summary = validate_subagent_summary_size(summary_text) if summary_text else None
             replace_jsonb_field(todo, "artifact_ids_json", list(dict.fromkeys([*(todo.artifact_ids_json or []), *artifact_ids])))
             if status == "completed":
                 todo.status = "completed"

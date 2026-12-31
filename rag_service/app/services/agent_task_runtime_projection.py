@@ -1214,9 +1214,9 @@ async def apply_runtime_task_delta(
                 if change.get("result_summary") is not None:
                     summary_text = str(change.get("result_summary") or "").strip()
                     if summary_text:
-                        from runtime_protocol.evidence_manifest import truncate_subagent_summary
+                        from runtime_protocol.evidence_manifest import validate_subagent_summary_size
 
-                        todo.result_summary = truncate_subagent_summary(summary_text)
+                        todo.result_summary = validate_subagent_summary_size(summary_text)
                     else:
                         todo.result_summary = None
                 elif not manual_retry and prior_status not in {"failed", "blocked"}:

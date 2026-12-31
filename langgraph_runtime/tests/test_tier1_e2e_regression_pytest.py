@@ -15,7 +15,7 @@ from langgraph_runtime.workflows.deep_research_nodes import (
 )
 from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDecision
 from langgraph_runtime.workflows.enums import WorkflowNodeType
-from runtime_protocol.evidence_manifest import SUBAGENT_RESULT_SUMMARY_MAX_CHARS, truncate_subagent_summary
+from runtime_protocol.evidence_manifest import SUBAGENT_RESULT_SUMMARY_MAX_CHARS, validate_subagent_summary_size
 
 
 def test_should_persist_tool_output_small_pdf_payload():
@@ -40,7 +40,7 @@ def test_summary_over_limit_raises():
     from runtime_protocol.evidence_manifest import SubagentSummaryTooLarge
 
     with pytest.raises(SubagentSummaryTooLarge):
-        truncate_subagent_summary("a" * 20_000)
+        validate_subagent_summary_size("a" * 20_000)
 
 
 def test_browser_capture_required_detection():

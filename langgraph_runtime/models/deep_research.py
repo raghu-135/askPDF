@@ -194,12 +194,16 @@ class DeepResearchTodoProposal(BaseModel):
     evidence_expectations: List[str] = Field(default_factory=list, max_length=20)
     requires_thread_capture: bool = False
 
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        todo_id = str(value or "").strip()
+        if not todo_id or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", todo_id):
+            raise ValueError("todo id must start with a letter or number and contain only letters, numbers, _, ., or -")
+        return todo_id
+
     @model_validator(mode="after")
-    def normalize_id(self):
-        normalized = re.sub(r"[^a-zA-Z0-9_.-]+", "-", self.id.strip()).strip("-")
-        if not normalized:
-            raise ValueError("todo id must contain a letter or number")
-        self.id = normalized
+    def validate_todo_constraints(self):
         self.dependency_ids = list(dict.fromkeys(self.dependency_ids))
         if self.id in self.dependency_ids:
             raise ValueError("todo cannot depend on itself")

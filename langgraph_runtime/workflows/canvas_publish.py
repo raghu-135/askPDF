@@ -134,6 +134,24 @@ def prepare_research_canvas_create_input(
     return payload
 
 
+def validate_canvas_draft_tool_input(tool_input: Mapping[str, Any]) -> list[str]:
+    """Return canvas validation errors for model-output retry feedback."""
+
+    from app.services.canvas_v2_validator import validate_canvas_source
+
+    allowed = {str(value).lower() for value in tool_input.get("allowed_cite_ids") or [] if str(value).strip()}
+    fmt = str(tool_input.get("format") or "mdx").strip().lower()
+    if fmt not in {"mdx", "tsx"}:
+        fmt = "mdx"
+    source = str(tool_input.get("source") or "")
+    if not source.strip():
+        return ["canvas source is required"]
+    result = validate_canvas_source(format=fmt, source=source, allowed_cite_ids=allowed)
+    if result.ok:
+        return []
+    return [str(item) for item in result.errors if str(item).strip()]
+
+
 def apply_canvas_publish_identity(
     tool_input: dict[str, Any],
     state: Mapping[str, Any],
@@ -431,7 +449,10 @@ async def synthesize_with_canvas_draft(
         await _meter(model_calls=1, model_tokens=tokens)
         return last_response
 
-    for _round in range(_MAX_ROUNDS):
+    from runtime_protocol.model_output_retry import model_output_max_retries
+
+    validation_budget = model_output_max_retries() + 1
+    for _round in range(max(_MAX_ROUNDS, validation_budget)):
         model = llm if (captured_draft is not None or not emit_enabled) else bound
         await _invoke_model(model)
         calls = _tool_calls(last_response) if emit_enabled else []
@@ -446,6 +467,9 @@ async def synthesize_with_canvas_draft(
             args = _tool_call_args(call)
             try:
                 tool_input = prepare_research_canvas_create_input(args, state=state)
+                draft_errors = validate_canvas_draft_tool_input(tool_input)
+                if draft_errors:
+                    raise CanvasDraftNormalizeError("; ".join(draft_errors))
             except CanvasDraftNormalizeError as exc:
                 conversation.append(ToolMessage(content=f"{exc.message}\n{_DRAFT_COACHING}", tool_call_id=call_id))
                 failed_attempts += 1

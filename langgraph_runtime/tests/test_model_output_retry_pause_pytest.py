@@ -182,3 +182,35 @@ async def test_deep_task_planner_pauses_when_model_output_retries_exhausted(monk
     result = await deep_research_nodes.deep_task_planner(state, {"configurable": {}})
     assert result["task_controller_route"] == "pause"
     assert result["task_step_failure"]["step_id"] == deep_research_nodes.DEEP_NODE_PLANNER
+
+
+@pytest.mark.asyncio
+async def test_deep_task_synthesizer_pauses_when_model_output_retries_exhausted(monkeypatch):
+    exc = AgentRuntimeError(
+        MODEL_OUTPUT_RETRIES_EXHAUSTED,
+        "synthesis failed validation",
+        details={"model_output_retry": {"attempts": [{"attempt": 2, "validation_errors": ["synthesis answer must be non-empty"]}]}},
+    )
+    monkeypatch.setattr(
+        deep_research_nodes,
+        "invoke_with_model_output_validation",
+        AsyncMock(side_effect=exc),
+    )
+    services = SimpleNamespace(
+        report_contents=AsyncMock(return_value=([], [])),
+        events=None,
+    )
+    monkeypatch.setattr(deep_research_nodes, "services_from_config", lambda *_a, **_k: services)
+    monkeypatch.setattr(deep_research_nodes, "assemble_artifact_context", AsyncMock(return_value={}))
+    state = {
+        "agent_task_id": "task-1",
+        "question": "Summarize",
+        "task_todos": [{"id": "todo-1", "status": "completed", "required": True}],
+        "task_evidence_manifest": [],
+        "task_limits": {},
+        "allowed_tool_ids": [],
+        "context_window": 128_000,
+    }
+    result = await deep_research_nodes.deep_task_synthesizer(state, {"configurable": {}})
+    assert result["task_controller_route"] == "pause"
+    assert result["task_step_failure"]["step_id"] == deep_research_nodes.DEEP_NODE_SYNTHESIZER

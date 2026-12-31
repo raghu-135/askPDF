@@ -263,6 +263,52 @@ def clarification_contract_errors(parsed: Dict[str, Any]) -> List[str]:
     return []
 
 
+def execution_plan_contract_errors(
+    parsed: Dict[str, Any],
+    *,
+    use_web_search: bool,
+    use_browser_access: bool = False,
+    worker_nodes: Any = None,
+    bypass_clarification: bool = False,
+) -> List[str]:
+    """Reject legacy aliases and missing execute plans before normalization."""
+
+    errors: List[str] = []
+    route = parsed.get("route")
+    if route not in PLANNER_ROUTES:
+        errors.append("route must be one of execute, direct, or clarify")
+        return errors
+    if route == PlannerRoute.CLARIFY.value and bypass_clarification:
+        route = PlannerRoute.DIRECT.value
+    if isinstance(parsed.get("worker_decisions"), list):
+        return errors
+    if "steps" in parsed and "execution_plan" not in parsed:
+        errors.append("use execution_plan instead of the legacy steps field")
+    if route == PlannerRoute.EXECUTE.value:
+        raw_steps = parsed.get("execution_plan")
+        if not isinstance(raw_steps, list) or not raw_steps:
+            errors.append("execute route requires a non-empty execution_plan array")
+        else:
+            by_type = _worker_nodes_by_type(worker_nodes)
+            by_id = {str(node["id"]): node for nodes in by_type.values() for node in nodes}
+            web_node_ids = {str(node["id"]) for node in by_type.get(WorkflowNodeType.WEB_WORKER.value, [])}
+            allow_web_worker = web_worker_enabled_flags(
+                use_web_search=use_web_search,
+                use_browser_access=use_browser_access,
+            )
+            resolved: List[str] = []
+            for step in raw_steps:
+                node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
+                if not node_id:
+                    errors.append(f"execution_plan entry {step!r} is not a known worker id")
+                    continue
+                if node_id not in resolved:
+                    resolved.append(node_id)
+            if allow_web_worker is False and any(step in web_node_ids for step in resolved):
+                errors.append("execution_plan must not include web workers when web search and browser access are disabled")
+    return errors
+
+
 def normalize_execution_plan(
     parsed: Dict[str, Any],
     *,
@@ -272,49 +318,25 @@ def normalize_execution_plan(
     bypass_clarification: bool = False,
     worker_nodes: Any = None,
 ) -> Dict[str, Any]:
-    route = parsed.get("route") if parsed.get("route") in PLANNER_ROUTES else PlannerRoute.EXECUTE.value
-    has_worker_decisions = isinstance(parsed.get("worker_decisions"), list)
-    required_steps = [] if has_worker_decisions else infer_required_plan_steps(question)
-    normalization_notes: List[str] = []
+    del question, use_web_search, use_browser_access
+    # Contract errors run before this; normalization must not invent routes or steps.
+    route = str(parsed.get("route"))
     if route == PlannerRoute.CLARIFY.value and bypass_clarification:
         route = PlannerRoute.DIRECT.value
-        normalization_notes.append("clarify_route_bypassed_by_user")
-    if route == PlannerRoute.DIRECT.value and required_steps:
-        route = PlannerRoute.EXECUTE.value
-        normalization_notes.append("direct_route_clamped_to_execute")
+    has_worker_decisions = isinstance(parsed.get("worker_decisions"), list)
     selected_decisions = selected_worker_decisions(parsed, worker_nodes=worker_nodes)
     raw_steps = (
         [decision.get("worker_node_id") for decision in selected_decisions]
         if has_worker_decisions
-        else parsed.get("execution_plan") or parsed.get("steps") or []
+        else list(parsed.get("execution_plan") or [])
     )
     steps: List[str] = []
     by_type = _worker_nodes_by_type(worker_nodes)
     by_id = {str(node["id"]): node for nodes in by_type.values() for node in nodes}
-    if isinstance(raw_steps, list):
-        for step in raw_steps:
-            node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
-            if node_id and node_id not in steps:
-                steps.append(node_id)
-    web_node_ids = {str(node["id"]) for node in by_type.get(WorkflowNodeType.WEB_WORKER.value, [])}
-    allow_web_worker = web_worker_enabled_flags(
-        use_web_search=use_web_search,
-        use_browser_access=use_browser_access,
-    )
-    if not allow_web_worker and any(step in web_node_ids for step in steps):
-        steps = [step for step in steps if step not in web_node_ids]
-        normalization_notes.append("web_worker_removed_when_web_search_disabled")
-    if route == PlannerRoute.EXECUTE.value:
-        for required_step in required_steps:
-            required_node_id = _resolve_required_worker_type(required_step, by_type)
-            if required_node_id and required_node_id not in steps:
-                steps.append(required_node_id)
-            elif required_node_id is None:
-                normalization_notes.append(f"required_{required_step}_ambiguous_or_unavailable")
-    if route == PlannerRoute.EXECUTE.value and not steps:
-        default_node_id = _resolve_required_worker_type(WorkflowNodeType.RETRIEVAL_WORKER.value, by_type)
-        steps = [default_node_id] if default_node_id else []
-        normalization_notes.append("empty_execute_plan_defaulted_to_retrieval_worker")
+    for step in raw_steps:
+        node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type) if not has_worker_decisions else str(step)
+        if node_id and node_id not in steps:
+            steps.append(str(node_id))
     steps = ordered_plan_steps(steps, worker_nodes)
     if route != PlannerRoute.EXECUTE.value:
         steps = []
@@ -333,7 +355,7 @@ def normalize_execution_plan(
         "route_reason": str(parsed.get("reason") or parsed.get("route_reason") or ""),
         "execution_plan": steps,
         "clarification_options": clarification_options if route == PlannerRoute.CLARIFY.value else None,
-        "normalization_notes": normalization_notes,
+        "normalization_notes": [],
     }
 
 

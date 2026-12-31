@@ -74,11 +74,6 @@ async def test_research_canvas_resolves_catalog_from_run_tool_invocations(
         "app.tools.research_canvas._thread_settings",
         AsyncMock(return_value={"llm_model": "test-model"}),
     )
-    monkeypatch.setattr(
-        "app.tools.research_canvas.repair_canvas_source_via_llm",
-        AsyncMock(return_value=None),
-    )
-
     context = ToolInvocationContext(thread_id=sample_thread.id, run_id=run_id)
     created = await invoke_research_canvas(
         ResearchCanvasRequest(
@@ -100,7 +95,7 @@ async def test_research_canvas_resolves_catalog_from_run_tool_invocations(
 
 
 @pytest.mark.asyncio
-async def test_research_canvas_repair_receives_merged_allowed_from_catalog_only(
+async def test_research_canvas_invalid_cite_fails_without_llm_repair(
     test_session_maker,
     sample_thread,
     monkeypatch,
@@ -123,8 +118,6 @@ async def test_research_canvas_repair_receives_merged_allowed_from_catalog_only(
             await session.flush()
             session.add(AgentRun(id=run_id, thread_id=sample_thread.id, workflow_id=workflow_id))
 
-    repair = AsyncMock(return_value=_mdx(SRC_ID))
-    monkeypatch.setattr("app.tools.research_canvas.repair_canvas_source_via_llm", repair)
     monkeypatch.setattr(
         "app.tools.research_canvas._thread_canvas_format",
         AsyncMock(return_value="mdx"),
@@ -144,18 +137,17 @@ async def test_research_canvas_repair_receives_merged_allowed_from_catalog_only(
     bad_source = _mdx("src_missing")
 
     context = ToolInvocationContext(thread_id=sample_thread.id, run_id=run_id)
-    await invoke_research_canvas(
+    result = await invoke_research_canvas(
         ResearchCanvasRequest(
             operation="create",
-            title="Repair allowlist",
+            title="Bad cite",
             source=bad_source,
             citation_catalog=catalog,
         ),
         context,
     )
-    assert repair.await_count >= 1
-    allowed = repair.await_args.kwargs["allowed_cite_ids"]
-    assert SRC_ID in allowed
+    assert result.ok is False
+    assert result.error.code in {"invalid_canvas", "research_canvas_invalid_request"}
 
 
 @pytest.mark.asyncio
@@ -205,8 +197,6 @@ async def test_research_canvas_web_citation_from_run_without_manual_catalog(
 
     monkeypatch.setattr("app.tools.research_canvas._thread_canvas_format", AsyncMock(return_value="mdx"))
     monkeypatch.setattr("app.tools.research_canvas._thread_settings", AsyncMock(return_value={}))
-    monkeypatch.setattr("app.tools.research_canvas.repair_canvas_source_via_llm", AsyncMock(return_value=None))
-
     created = await invoke_research_canvas(
         ResearchCanvasRequest(
             operation="create",
