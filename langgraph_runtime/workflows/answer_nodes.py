@@ -241,7 +241,6 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
     answer_text = published["answer"]
     if published.get("published"):
         answer_text = str(answer_text or "").strip()
-    if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
     update: Dict[str, Any] = {
         "final_answer": answer_text,
         "reasoning": published["reasoning"],
@@ -506,7 +505,6 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
     if canvas_update.get("task_canvas_ref"):
         data["canvas_ref"] = canvas_update["task_canvas_ref"]
     final_answer = str(state.get("final_answer") or "")
-    if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
     if canvas_update.get("task_canvas_published"):
         final_answer = str(final_answer or "").strip()
         data["answer_chars"] = len(final_answer)
