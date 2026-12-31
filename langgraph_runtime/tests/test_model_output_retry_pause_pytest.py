@@ -172,6 +172,8 @@ async def test_deep_task_planner_pauses_when_model_output_retries_exhausted(monk
     state = {
         "agent_task_id": "task-1",
         "question": "Plan research",
+        "web_search_mode": "off",
+        "browser_access_mode": "off",
         "task_enabled_profiles": ["document_researcher"],
         "task_limits": {"max_todos": 5},
         "task_todos": [],

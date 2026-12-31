@@ -1257,7 +1257,7 @@ Todos are evidence-gathering work only (search, inspect, validate). Do not add t
             await _emit_planner_validation(state, config, "planner.failed", {
                 "stage": stage,
                 "category": MODEL_OUTPUT_RETRIES_EXHAUSTED,
-                "reason": str(exc.message or exc),
+                    "reason": str(getattr(exc, "safe_message", None) or exc),
                 "model_output_retry": (exc.details or {}).get("model_output_retry"),
             })
             return step_failure_from_model_output_error(exc, step_id=DEEP_NODE_PLANNER)
@@ -2679,7 +2679,7 @@ Report:\n{report_text}{draft_block}"""
 
         started_critic = time.perf_counter()
         try:
-            review = await invoke_with_model_output_validation(
+            review, _, _, _ = await invoke_with_model_output_validation(
                 state=state,
                 config=config,
                 node=DEEP_NODE_CRITIC,

@@ -85,22 +85,22 @@ def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
 
 
 def test_citation_menu_rows_skip_non_citeable_artifact_ids():
+    from runtime_protocol.canvas_citation_catalog import cite_id_for_retrieval_source
     from runtime_protocol.evidence_manifest import citation_menu_rows_from_manifest
 
     file_hash = "c" * 32
+    source = {"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-3"}
     rows = citation_menu_rows_from_manifest([
         {
             "id": "runtime:deadbeef",
             "kind": "tool_output",
             "sha256": "abc",
-            "source_refs": {
-                "sources": [{"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-3"}],
-            },
+            "source_refs": {"sources": [source]},
         },
     ])
     source_ids = {row["source_id"] for row in rows}
     assert "runtime:deadbeef" not in source_ids
-    assert f"doc:{file_hash}:c-3" in source_ids
+    assert cite_id_for_retrieval_source(source) in source_ids
 
 
 def test_manifest_has_document_evidence_persist_shaped_tool_output():
