@@ -22,11 +22,11 @@ def test_inspect_document_rejects_non_string_cursor():
         coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": 0})
 
 
-def test_read_context_rejects_unknown_expansion_alias():
+def test_read_context_rejects_out_of_range_token_budget():
     with pytest.raises(Exception):
         coerce_tool_arguments(
             "read_context",
-            {"source_id": "src-1", "expansion": "full"},
+            {"source_id": "src-1", "token_budget": 0},
         )
 
 
@@ -56,6 +56,19 @@ def test_usage_summary_unwraps_structured_output_raw():
 
     summary = _usage_summary({"raw": _Raw(), "parsed": {}})
     assert summary["total_tokens"] == 10
+
+
+def test_cancel_controller_route_projects_cancelled_runtime_status():
+    result = _result_from_graph(
+        {
+            "status": "cancelled",
+            "task_controller_route": "cancel",
+            "task_cancel_requested": True,
+            "task_controller_reason": "user_cancelled",
+        },
+        operation_id="op-cancel",
+    )
+    assert result.status == "cancelled"
 
 
 def test_fail_controller_route_projects_failed_runtime_status():

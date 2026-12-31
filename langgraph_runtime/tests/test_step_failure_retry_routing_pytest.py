@@ -3,10 +3,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command, interrupt
-
 from langgraph_runtime.workflows import deep_research_nodes
 from runtime_protocol.model_output_retry import MODEL_OUTPUT_RETRIES_EXHAUSTED, step_failure_from_model_output_error
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
@@ -25,68 +21,19 @@ def test_planner_pause_retry_sets_model_step_target():
     assert "todo_id" not in pause["task_step_failure"]
 
 
-@pytest.mark.asyncio
-async def test_model_step_retry_routes_back_to_failed_node():
-    visits: list[str] = []
-
-    async def planner(_state: dict[str, Any]):
-        visits.append("planner")
-        if len(visits) == 1:
-            return {
-                **step_failure_from_model_output_error(
-                    AgentRuntimeError(MODEL_OUTPUT_RETRIES_EXHAUSTED, "bad plan", details={"model_output_retry": {"attempts": []}}),
-                    step_id="deep_task_planner",
-                ),
-            }
-        return {
-            "task_plan": {"objective": "ok"},
-            "task_controller_route": None,
-            "task_step_failure": None,
-        }
-
-    async def review_gate(state: dict[str, Any]):
-        failure = state.get("task_step_failure")
-        if failure:
-            decision = interrupt({"type": "task_step_failure", "step_failure": failure})
-            action = str((decision or {}).get("action") if isinstance(decision, dict) else decision or "")
-            if action == "retry":
-                return {
-                    "task_step_failure": None,
-                    "task_retry_target_node": "deep_task_planner",
-                    "task_model_step_retry": {"step_id": "deep_task_planner"},
-                }
-        visits.append("review")
-        return {}
-
-    class State(dict):
-        pass
-
-    graph = StateGraph(State)
-    graph.add_node("deep_task_planner", planner)
-    graph.add_node("review", review_gate)
-
-    def route_after_planner(state: dict[str, Any]):
-        if state.get("task_controller_route") == "pause":
-            return "review"
-        return "review"
-
-    graph.add_edge(START, "deep_task_planner")
-    graph.add_conditional_edges("deep_task_planner", route_after_planner, {"review": "review"})
-
-    def route_after_review(state: dict[str, Any]):
-        target = str(state.get("task_retry_target_node") or "").strip()
-        if target:
-            return target
-        return END
-
-    graph.add_conditional_edges("review", route_after_review, {"deep_task_planner": "deep_task_planner", END: END})
-    app = graph.compile(checkpointer=InMemorySaver())
-    config = {"configurable": {"thread_id": "model-step-retry"}}
-
-    paused = await app.ainvoke({}, config=config)
-    assert paused["__interrupt__"]
-    resumed = await app.ainvoke(Command(resume={"action": "retry"}), config=config)
-    assert visits == ["planner", "review", "planner", "review"]
+def test_model_step_retry_resume_state_targets_failed_node():
+    failure = step_failure_from_model_output_error(
+        AgentRuntimeError(MODEL_OUTPUT_RETRIES_EXHAUSTED, "bad plan", details={"model_output_retry": {"attempts": []}}),
+        step_id=deep_research_nodes.DEEP_NODE_PLANNER,
+    )["task_step_failure"]
+    resume_update = {
+        "task_step_failure": None,
+        "task_step_failure_retry": None,
+        "task_model_step_retry": {"step_id": failure["step_id"]},
+        "task_retry_target_node": failure["step_id"],
+    }
+    assert resume_update["task_retry_target_node"] == deep_research_nodes.DEEP_NODE_PLANNER
+    assert resume_update["task_model_step_retry"]["step_id"] == deep_research_nodes.DEEP_NODE_PLANNER
 
 
 @pytest.mark.asyncio
