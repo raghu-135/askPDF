@@ -1064,8 +1064,24 @@ async def _handle_compiled_rag_chat(
                 runtime_label, agent_run_id, thread_id, duration_ms,
             )
         parallel_unauthorized = str(exc) == "parallel runtime is not authorized for this workflow"
-        classified = classify_model_error_message(str(exc))
-        if auto_limit_exc is not None:
+        from langgraph_runtime.mcp_client import MCPUnavailableError
+
+        if isinstance(exc, RuntimeExecutionError):
+            error_payload = {
+                "code": str(exc.code),
+                "safe_message": str(exc.safe_message),
+                "retryable": bool(exc.retryable),
+                "partial": False,
+            }
+        elif isinstance(exc, MCPUnavailableError):
+            mcp_error = exc.as_dict()
+            error_payload = {
+                "code": str(mcp_error.get("code") or "mcp_unavailable"),
+                "safe_message": str(mcp_error.get("raw_message") or mcp_error.get("message") or exc),
+                "retryable": bool(mcp_error.get("retryable", False)),
+                "partial": False,
+            }
+        elif auto_limit_exc is not None:
             error_payload = auto_limit_exc.as_agent_error()
         elif budget_exhausted:
             error_payload = {
@@ -1084,8 +1100,9 @@ async def _handle_compiled_rag_chat(
         else:
             from runtime_protocol.model_errors import user_facing_model_error
 
+            classified = classify_model_error_message(str(exc))
             error_payload = {
-                **user_facing_model_error(str(exc), classified),
+                **user_facing_model_error(str(exc), classified, exc=exc),
                 "partial": False,
             }
             if not error_payload.get("code"):

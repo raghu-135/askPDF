@@ -7,7 +7,7 @@ import base64
 import json
 import os
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
@@ -15,7 +15,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, StructuredTool
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from langgraph.types import interrupt
 from langgraph.func import task
 from langgraph.config import get_config
@@ -25,6 +25,15 @@ from langgraph_runtime.canvas_draft_contract import CANVAS_PUBLISH_DRAFT_HINT
 from runtime_protocol.tool_approval import stable_invocation_id
 from runtime_protocol.mcp_media import extract_mcp_transport_content_blocks
 from runtime_protocol.tool_contract import normalize_tool_result
+from runtime_protocol.mcp_tool_errors import (
+    TOOL_ARGUMENTS_INVALID,
+    exception_looks_like_tool_argument_validation,
+    is_tool_argument_error_code,
+    looks_like_tool_argument_message,
+    structured_tool_argument_error,
+    tool_argument_validation_message,
+)
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
 from langgraph_runtime.mcp_media_store import store_mcp_images
 
@@ -67,17 +76,23 @@ class MCPProtocolError(MCPUnavailableError):
 
 def _decode_result(name: str, result: Any, text: str) -> dict[str, Any]:
     structured = getattr(result, "structuredContent", None)
+    is_error = bool(getattr(result, "isError", False))
     if not isinstance(structured, dict):
-        if getattr(result, "isError", False):
+        if is_error:
             diagnostic = str(text or "MCP tool returned an error")[:700]
+            if looks_like_tool_argument_message(diagnostic):
+                return normalize_tool_result(
+                    structured_tool_argument_error(tool_name=name, message=diagnostic),
+                    tool_name=name,
+                )
             return normalize_tool_result({
                 "ok": False,
-                "content": "",
+                "content": diagnostic,
                 "sources": [],
                 "artifacts": {},
                 "warnings": ["mcp_protocol_error"],
                 "error": {"code": "mcp_protocol_error", "message": diagnostic, "type": "MCPProtocolError", "retryable": False, "evidence_gap": False},
-                "metrics": {"elapsed_ms": 0.0, "result_chars": 0, "source_count": 0, "warning_count": 1},
+                "metrics": {"elapsed_ms": 0.0, "result_chars": len(diagnostic), "source_count": 0, "warning_count": 1},
                 "trace": {"tool_name": name},
             }, tool_name=name)
         raise ValueError(f"MCP tool {name!r} returned no structuredContent")
@@ -87,11 +102,14 @@ def _decode_result(name: str, result: Any, text: str) -> dict[str, Any]:
         raise ValueError(f"MCP tool {name!r} returned malformed structuredContent; missing: {', '.join(missing)}")
     if not isinstance(structured["ok"], bool):
         raise ValueError(f"MCP tool {name!r} returned malformed structuredContent; ok must be boolean")
-    is_error = getattr(result, "isError", False)
     if not isinstance(is_error, bool):
-        raise ValueError(f"MCP tool {name!r} returned malformed isError")
+        is_error = bool(getattr(result, "isError", False))
     if structured["ok"] != (not is_error):
         raise ValueError(f"MCP tool {name!r} returned contradictory success/error envelope")
+    error_block = structured.get("error") if isinstance(structured.get("error"), dict) else {}
+    error_code = str(error_block.get("code") or "")
+    if not structured["ok"] and is_tool_argument_error_code(error_code):
+        return normalize_tool_result(structured, tool_name=name)
     if not isinstance(structured["content"], str):
         raise ValueError(f"MCP tool {name!r} returned malformed content")
     if not isinstance(structured["sources"], list) or not all(isinstance(item, dict) for item in structured["sources"]):
@@ -160,7 +178,7 @@ class _ReadContextArguments(BaseModel):
     source_id: str | None = Field(default=None, max_length=256)
     document_id: str | None = Field(default=None, max_length=256)
     pages: str | int | list[int] | None = None
-    expansion: str = "chunk"
+    expansion: Literal["chunk", "section", "table"] = "chunk"
     token_budget: int = Field(default=2000, ge=1, le=8000)
     cursor: str | None = None
 
@@ -184,6 +202,30 @@ class _ResearchCanvasArguments(BaseModel):
     supersedes_id: str | None = None
     idempotency_key: str | None = None
     version: int | None = Field(default=None, ge=1)
+
+
+def mcp_tool_input_schema(tool_name: str) -> dict[str, Any]:
+    from runtime_protocol.provider_tool_schema import provider_compatible_json_schema
+
+    model = _ARGUMENT_MODELS.get(tool_name, _OpenArguments)
+    return provider_compatible_json_schema(model.model_json_schema())
+
+
+def mcp_tool_argument_contract_hints(tool_name: str) -> dict[str, Any]:
+    schema = mcp_tool_input_schema(tool_name)
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    required = [str(item) for item in (schema.get("required") or [])]
+    enums: dict[str, list[Any]] = {}
+    for key, prop in properties.items():
+        if isinstance(prop, dict) and "enum" in prop:
+            enums[str(key)] = list(prop.get("enum") or [])
+    return {
+        "tool": tool_name,
+        "required_fields": required,
+        "property_names": sorted(str(key) for key in properties),
+        "enums": enums,
+        "input_schema": schema,
+    }
 
 
 _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
@@ -257,6 +299,14 @@ async def _call_transport(name: str, arguments: dict[str, Any], config: Runnable
     except asyncio.CancelledError:
         raise
     except Exception as exc:
+        if exception_looks_like_tool_argument_validation(exc):
+            message = tool_argument_validation_message(exc)
+            raise AgentRuntimeError(
+                TOOL_ARGUMENTS_INVALID,
+                message,
+                retryable=True,
+                details={"tool_name": name},
+            ) from exc
         category, retryable = classify_mcp_failure(exc)
         raise MCPUnavailableError(name, cause=exc, category=category, retryable=retryable) from exc
     text, images = extract_mcp_transport_content_blocks(result.content)
@@ -365,5 +415,9 @@ def classify_mcp_failure(exc: BaseException) -> tuple[str, bool]:
         return "timeout", True
     if isinstance(exc, httpx.TransportError) or isinstance(exc, (OSError, ConnectionError)):
         return "connection", True
+    if isinstance(exc, ValidationError) or exception_looks_like_tool_argument_validation(exc):
+        return "tool_arguments", True
+    if looks_like_tool_argument_message(str(exc)):
+        return "tool_arguments", True
     return "protocol", False
 

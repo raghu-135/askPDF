@@ -42,6 +42,8 @@ from langgraph_runtime.workflows.canvas_document_visuals import (
     visual_prefetch_graph_update,
 )
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
+from langgraph_runtime.workflows.model_output_loop import invoke_with_model_output_validation
 from langgraph_runtime.workflows.canvas_publish import (
     publish_deep_research_canvas_draft,
     synthesize_with_canvas_publish,
@@ -175,33 +177,51 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         },
         "prompt_summary": prompt_details,
     }
-    published = await synthesize_with_canvas_publish(
-        llm,
-        [
-            SystemMessage(content=messages["system"]),
-            HumanMessage(content=messages["human"]),
-        ],
+    synthesis_messages = [
+        SystemMessage(content=messages["system"]),
+        HumanMessage(content=messages["human"]),
+    ]
+
+    async def _invoke_synthesis(lc_messages: list[Any]) -> Dict[str, Any]:
+        return await synthesize_with_canvas_publish(
+            llm,
+            lc_messages,
+            state=state,
+            config=config,
+            node=node_name,
+            started=started,
+            failure_data=failure_data,
+        )
+
+    def _parse_synthesis(bundle: Any) -> Dict[str, Any]:
+        if not isinstance(bundle, dict):
+            raise ModelOutputInvalid("answer synthesis must return an object envelope")
+        answer_text_raw = str(bundle.get("answer") or "").strip()
+        if node_name in {
+            WorkflowNodeType.SYNTHESIZER.value,
+            WorkflowNodeType.ANSWER_REVISER.value,
+            WorkflowNodeType.DIRECT_ANSWER.value,
+        } and not answer_text_raw:
+            raise ModelOutputInvalid("The answer synthesizer returned no user-facing content.")
+        return bundle
+
+    def _validate_synthesis(_bundle: Dict[str, Any]) -> list[str]:
+        return []
+
+    published, _synthesis_invoke, _retry_attempts, _output_trace = await invoke_with_model_output_validation(
         state=state,
         config=config,
         node=node_name,
         started=started,
+        messages=synthesis_messages,
+        invoke=_invoke_synthesis,
+        parse=_parse_synthesis,
+        validate=_validate_synthesis,
+        model_name=state.get("llm_model"),
         failure_data=failure_data,
     )
-    response = published["response"]
+    response = published.get("response")
     answer_revision_empty = False
-    answer_text_raw = str(published.get("answer") or "").strip()
-    if node_name in {
-        WorkflowNodeType.SYNTHESIZER.value,
-        WorkflowNodeType.ANSWER_REVISER.value,
-        WorkflowNodeType.DIRECT_ANSWER.value,
-    }:
-        if not answer_text_raw:
-            raise AgentRuntimeError(
-                "answer_empty",
-                "The answer synthesizer returned no user-facing content.",
-                retryable=True,
-                details={"node": node_name},
-            )
     data = {
         "status": NodeEventStatus.COMPLETED.value,
         "input_refs": state_evidence_refs(state) or prefetch_refs(state.get("pre_fetch_bundle") or {}),

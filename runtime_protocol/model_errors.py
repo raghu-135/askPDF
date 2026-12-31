@@ -54,8 +54,34 @@ def redact_provider_error_text(message: str) -> str:
     return text
 
 
-def user_facing_model_error(message: str, classified: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    metadata = dict(classified or classify_model_error_message(message))
+def classify_transport_exception(exc: BaseException) -> Mapping[str, Any] | None:
+    name = type(exc).__name__
+    if "ReadTimeout" in name or "WriteTimeout" in name or "ConnectTimeout" in name:
+        return {"code": "llm_request_timeout", "retryable": True}
+    text = str(exc)
+    if "timed out" in text.casefold() and "read" in text.casefold():
+        return {"code": "llm_request_timeout", "retryable": True}
+    return None
+
+
+def user_facing_model_error(
+    message: str,
+    classified: Mapping[str, Any] | None = None,
+    *,
+    exc: BaseException | None = None,
+) -> dict[str, Any]:
+    runtime_metadata: Mapping[str, Any] | None = None
+    if exc is not None:
+        from runtime_protocol.errors import RuntimeError as RuntimeExecutionError
+
+        if isinstance(exc, RuntimeExecutionError):
+            runtime_metadata = {"code": str(exc.code), "retryable": bool(exc.retryable)}
+    metadata = dict(
+        classified
+        or runtime_metadata
+        or classify_transport_exception(exc)
+        or classify_model_error_message(message)
+    )
     code = str(metadata.get("code") or "model_call_failed")
     redacted = redact_provider_error_text(message)
     if code == CONTEXT_LENGTH_EXCEEDED:
@@ -65,6 +91,12 @@ def user_facing_model_error(message: str, classified: Mapping[str, Any] | None =
         )
     elif code == "provider_request_rejected":
         safe_message = "The model provider rejected this request. Check the model name and try again."
+    elif code == "llm_request_timeout":
+        safe_message = redacted[:700] if redacted else "The model request timed out before a response arrived."
+    elif code == "model_output_retries_exhausted":
+        safe_message = redacted[:700] if redacted else message[:700]
+    elif code == "answer_empty":
+        safe_message = "The answer synthesizer returned no user-facing content."
     elif not redacted:
         safe_message = "The model call failed."
     else:

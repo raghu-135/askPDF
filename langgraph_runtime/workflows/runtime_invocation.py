@@ -31,7 +31,7 @@ from langgraph_runtime.workflows.state import (
 )
 from runtime_protocol.trace import compact_preview
 from langgraph_runtime.models.retry import invoke_with_retry
-from runtime_protocol.model_output_retry import is_tool_argument_validation_error
+from runtime_protocol.model_output_retry import is_tool_argument_validation_error, tool_argument_validation_code
 from runtime_protocol.model_errors import (
     CONTEXT_LENGTH_EXCEEDED,
     classify_model_error_message,
@@ -328,14 +328,17 @@ async def invoke_tool_for_node(
             "error": failure,
         })
         if is_tool_argument_validation_error(exc):
-            code = str(getattr(exc, "code", None) or failure.get("code") or "invalid_tool_arguments")
+            code = tool_argument_validation_code(
+                exc,
+                default=str(getattr(exc, "code", None) or failure.get("code") or "invalid_tool_arguments"),
+            )
             message = str(
                 getattr(exc, "safe_message", None) or failure.get("message") or exc
             )
             return ToolResult(
                 ok=False,
                 content=message,
-                error=ToolError(code=code, message=message, retryable=False),
+                error=ToolError(code=code, message=message, retryable=True),
                 trace=ToolTrace(tool_name=tool_name, tool_call_id=tool_call_id),
             ).to_payload()
         append_failed_node_event(

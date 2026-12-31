@@ -100,9 +100,10 @@ class ToolResult(BaseModel):
 
     def to_payload(self) -> Dict[str, Any]:
         value = self.model_dump(mode="json", exclude_none=False)
-        validate_tool_result_envelope(value)
-        validate_tool_result_payload(value)
-        return value
+        return clamp_tool_result_for_transport(
+            validate_tool_result_envelope(value),
+            tool_name=str(value.get("trace", {}).get("tool_name") or ""),
+        )
 
     def to_json(self) -> str:
         return json.dumps(self.to_payload(), ensure_ascii=False)
@@ -144,6 +145,68 @@ def tool_result_size(value: Dict[str, Any]) -> Dict[str, int]:
         "warning_count": len(value.get("warnings") or []),
         "serialized_bytes": len(encoded.encode("utf-8")),
     }
+
+
+def clamp_tool_result_for_transport(payload: Dict[str, Any], *, tool_name: str = "unknown_tool") -> Dict[str, Any]:
+    """Fit a canonical envelope under shared size limits (tool-side, traced)."""
+
+    value = dict(payload)
+    validate_tool_result_envelope(value)
+    warnings = list(value.get("warnings") or [])
+    warnings_added = False
+
+    def _truncate_content() -> None:
+        nonlocal warnings_added
+        content = str(value.get("content") or "")
+        if len(content) > MAX_TOOL_RESULT_STRING_LENGTH:
+            value["content"] = content[:MAX_TOOL_RESULT_STRING_LENGTH]
+            if ToolWarningCode.RESPONSE_TRUNCATED.value not in warnings:
+                warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
+                warnings_added = True
+
+    _truncate_content()
+    sources = list(value.get("sources") or [])
+    if len(sources) > MAX_TOOL_RESULT_COLLECTION_ITEMS:
+        value["sources"] = sources[:MAX_TOOL_RESULT_COLLECTION_ITEMS]
+        if ToolWarningCode.RESPONSE_TRUNCATED.value not in warnings:
+            warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
+            warnings_added = True
+    if len(warnings) > MAX_TOOL_RESULT_COLLECTION_ITEMS:
+        value["warnings"] = warnings[:MAX_TOOL_RESULT_COLLECTION_ITEMS]
+    else:
+        value["warnings"] = warnings
+
+    while True:
+        try:
+            validate_tool_result_payload(value)
+            break
+        except ValueError as exc:
+            cause = str(exc)
+            if "content exceeds" in cause or "maximum serialized size" in cause:
+                content = str(value.get("content") or "")
+                if not content:
+                    raise
+                next_len = max(1, int(len(content) * 0.85))
+                value["content"] = content[:next_len]
+                if ToolWarningCode.RESPONSE_TRUNCATED.value not in value["warnings"]:
+                    value["warnings"] = [*list(value.get("warnings") or []), ToolWarningCode.RESPONSE_TRUNCATED.value]
+                trace = dict(value.get("trace") or {})
+                artifacts = dict(value.get("artifacts") or {})
+                artifacts["transport_clamp"] = {
+                    "tool_name": tool_name,
+                    "reason": cause[:200],
+                    "content_chars": len(value["content"]),
+                }
+                value["artifacts"] = artifacts
+                value["trace"] = trace
+                continue
+            raise
+    if warnings_added:
+        metrics = dict(value.get("metrics") or {})
+        metrics["warning_count"] = len(value.get("warnings") or [])
+        metrics["result_chars"] = len(str(value.get("content") or ""))
+        value["metrics"] = metrics
+    return value
 
 
 def validate_tool_result_payload(value: Dict[str, Any]) -> Dict[str, Any]:

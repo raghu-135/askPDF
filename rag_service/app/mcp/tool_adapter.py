@@ -11,6 +11,15 @@ from app.agent.tool_registry import TOOL_FRIENDLY_CONFIG
 from app.mcp.context_codec import RUNTIME_CONTEXT_KEY, encode_context
 from app.mcp.discovery import discover_tool, request_model_for_tool
 from app.mcp.errors import MCPProtocolError, MCPUnavailableError, classify_mcp_failure
+from runtime_protocol.mcp_tool_errors import (
+    looks_like_tool_argument_message,
+    structured_tool_argument_error,
+    exception_looks_like_tool_argument_validation,
+    tool_argument_validation_message,
+)
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+from runtime_protocol.tool_contract import normalize_tool_result
 from app.mcp.telemetry import inject_trace_context
 from app.mcp.transport import get_mcp_client
 from app.tools.context import ToolInvocationContext
@@ -123,6 +132,13 @@ async def call_mcp_tool(name: str, arguments: dict[str, Any], config: Mapping[st
     except asyncio.CancelledError:
         raise
     except Exception as exc:
+        if exception_looks_like_tool_argument_validation(exc):
+            raise AgentRuntimeError(
+                TOOL_ARGUMENTS_INVALID,
+                tool_argument_validation_message(exc),
+                retryable=True,
+                details={"tool_name": name},
+            ) from exc
         category, retryable = classify_mcp_failure(exc)
         raise MCPUnavailableError(
             name, category=category, cause=exc, retryable=retryable,
@@ -135,22 +151,27 @@ async def call_mcp_tool(name: str, arguments: dict[str, Any], config: Mapping[st
         required = {"ok", "content", "sources", "artifacts", "warnings", "error", "metrics", "trace"}
         if not isinstance(structured, dict):
             if result.get("isError"):
-                return json.dumps({
-                    "ok": False,
-                    "content": "",
-                    "sources": [],
-                    "artifacts": {},
-                    "warnings": ["mcp_protocol_error"],
-                    "metrics": {"elapsed_ms": 0.0, "result_chars": 0, "source_count": 0, "warning_count": 1},
-                    "trace": {"tool_name": name},
-                    "error": {
-                        "code": "mcp_protocol_error",
-                        "message": str(text or "MCP returned an error without structuredContent")[:700],
-                        "type": "MCPProtocolError",
-                        "retryable": False,
-                        "evidence_gap": False,
-                    },
-                }, ensure_ascii=False)
+                diagnostic = str(text or "MCP returned an error without structuredContent")[:700]
+                if looks_like_tool_argument_message(diagnostic):
+                    payload = structured_tool_argument_error(tool_name=name, message=diagnostic)
+                else:
+                    payload = {
+                        "ok": False,
+                        "content": diagnostic,
+                        "sources": [],
+                        "artifacts": {},
+                        "warnings": ["mcp_protocol_error"],
+                        "metrics": {"elapsed_ms": 0.0, "result_chars": len(diagnostic), "source_count": 0, "warning_count": 1},
+                        "trace": {"tool_name": name},
+                        "error": {
+                            "code": "mcp_protocol_error",
+                            "message": diagnostic,
+                            "type": "MCPProtocolError",
+                            "retryable": False,
+                            "evidence_gap": False,
+                        },
+                    }
+                return json.dumps(normalize_tool_result(payload, tool_name=name), ensure_ascii=False)
             raise RuntimeError(f"MCP tool {name!r} returned no structuredContent")
         missing = sorted(required - set(structured))
         if missing:

@@ -40,6 +40,12 @@ from app.mcp.call_tool_result import call_tool_result_from_tool_result
 from app.runtime.cancellation import race_with_cancellation
 from app.services.agent_task_repository import run_cancel_requested
 from runtime_protocol.tool_contract import ToolError, ToolResult, ToolTrace, ToolMetrics
+from runtime_protocol.mcp_tool_errors import (
+    TOOL_ARGUMENTS_INVALID,
+    exception_looks_like_tool_argument_validation,
+    tool_argument_validation_message,
+)
+from pydantic import ValidationError
 from runtime_protocol.tool_approval import ApprovalMode
 
 logger = logging.getLogger(__name__)
@@ -121,7 +127,7 @@ class MCPServer:
                 if grant_allowed_tools is None or name in grant_allowed_tools
             ]
 
-        @self.sdk.call_tool(validate_input=True)
+        @self.sdk.call_tool(validate_input=False)
         async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
             definition = MCP_TOOL_DEFINITIONS.get(name)
             if definition is None or name not in enabled_definitions() or (
@@ -243,16 +249,42 @@ class MCPServer:
                                     missing_fields.append(field)
                                 elif field:
                                     invalid_fields.append(field)
+                        argument_failure = isinstance(exc, ValidationError) or exception_looks_like_tool_argument_validation(exc)
+                        failure_code = TOOL_ARGUMENTS_INVALID if argument_failure or missing_fields or invalid_fields else "tool_execution_failed"
+                        message = tool_argument_validation_message(exc) if argument_failure else str(exc)[:700]
                         await persist_tool_audit(
                             run_id=str(context.run_id or ""), request_id=audit_request_id,
                             phase="failed", tool_name=name,
                             payload={
-                                "failure_stage": "arguments" if missing_fields or invalid_fields else "handler",
+                                "failure_stage": "arguments" if argument_failure or missing_fields or invalid_fields else "handler",
                                 "missing_arguments": sorted(missing_fields),
                                 "invalid_arguments": sorted(invalid_fields),
-                                "error": {"code": "tool_arguments_invalid" if missing_fields or invalid_fields else "tool_execution_failed", "retryable": True},
+                                "error": {"code": failure_code, "retryable": argument_failure or bool(missing_fields or invalid_fields)},
                             },
                         )
+                        if argument_failure or missing_fields or invalid_fields:
+                            failure = ToolResult(
+                                ok=False,
+                                content=message,
+                                sources=[],
+                                artifacts={},
+                                warnings=[failure_code],
+                                error=ToolError(
+                                    code=failure_code,
+                                    message=message,
+                                    type=type(exc).__name__,
+                                    retryable=True,
+                                ),
+                                metrics=ToolMetrics(result_chars=len(message), warning_count=1),
+                                trace=ToolTrace(
+                                    tool_name=name,
+                                    thread_id=context.thread_id,
+                                    agent_run_id=context.run_id,
+                                    tool_call_id=context.tool_call_id,
+                                    mcp_request_id=context.mcp_request_id,
+                                ),
+                            )
+                            return call_tool_result_from_tool_result(failure)
                         raise
             # MCP structuredContent is the shared runtime_protocol tool
             # envelope.  Registry and transport metadata belongs in the
@@ -275,7 +307,7 @@ class MCPServer:
                         code="tool_result_size_exceeded" if "size" in cause or "length" in cause or "maximum" in cause else "mcp_protocol_error",
                         message=cause,
                         type=type(exc).__name__,
-                        retryable=False,
+                        retryable=("size" in cause or "length" in cause or "maximum" in cause),
                     ),
                     metrics=ToolMetrics(result_chars=min(len(cause), 700), warning_count=1),
                     trace=ToolTrace(tool_name=name, thread_id=context.thread_id, agent_run_id=context.run_id, tool_call_id=context.tool_call_id, mcp_request_id=context.mcp_request_id),

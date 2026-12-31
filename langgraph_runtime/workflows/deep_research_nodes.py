@@ -721,45 +721,27 @@ def _thread_documents_from_tool_outputs(outputs: Iterable[Mapping[str, Any]]) ->
 
 
 def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, Any]]:
+    from langgraph_runtime.mcp_client import mcp_tool_argument_contract_hints
+
     hints: list[dict[str, Any]] = []
     for tool_name in permitted:
-        if tool_name == "inspect_document":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["document_id"],
-                "optional_arguments": ["section_id", "cursor", "page_size"],
-            })
-        elif tool_name == "read_context":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["source_id OR (document_id and pages)"],
-                "optional_arguments": ["expansion", "token_budget (1..8000)", "cursor"],
-            })
-        elif tool_name == "search_knowledge":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["query"],
-                "optional_arguments": ["level", "document_id", "section_id", "filters", "max_results"],
-            })
+        contract = mcp_tool_argument_contract_hints(tool_name)
+        entry: dict[str, Any] = {
+            "tool": tool_name,
+            "required_fields": contract.get("required_fields") or [],
+            "property_names": contract.get("property_names") or [],
+            "enums": contract.get("enums") or {},
+        }
+        if tool_name == "read_context":
+            entry["notes"] = (
+                "Provide exactly one of source_id or pages (with document_id); "
+                "expansion must be chunk, section, or table."
+            )
         elif tool_name == "browser_navigate":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["url"],
-                "optional_arguments": [],
-                "notes": "url must be a full http:// or https:// URL. Never pass a search query or page title.",
-            })
-        elif tool_name in BROWSER_MCP_TOOL_NAMES:
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": [],
-                "optional_arguments": ["max_results"],
-            })
-        else:
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["query"],
-                "optional_arguments": ["max_results"],
-            })
+            entry["notes"] = (
+                "url must be a full http:// or https:// URL. Never pass a search query or page title."
+            )
+        hints.append(entry)
     return hints
 
 

@@ -266,7 +266,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
     query: Optional[str] = Field(default=None, max_length=4000)
     url: Optional[str] = Field(default=None, max_length=4000)
     level: Optional[str] = Field(default=None, max_length=32)
-    expansion: Optional[str] = Field(default=None, max_length=32)
+    expansion: Optional[Literal["chunk", "section", "table"]] = None
     max_results: Optional[int] = Field(default=None, ge=1, le=30)
     token_budget: Optional[int] = Field(default=None, ge=1, le=8000)
     cursor: Optional[str] = Field(default=None, max_length=512)
@@ -287,6 +287,13 @@ class DeepResearchSubagentActionDecision(BaseModel):
             url = str(self.url or "").strip()
             if url and not re.match(r"^https?://", url, flags=re.IGNORECASE):
                 raise ValueError("url must be a full http:// or https:// URL")
+        if self.action == "tool" and self.tool == "read_context":
+            has_source = bool(str(self.source_id or "").strip())
+            has_pages = self.pages not in (None, "", [])
+            if has_source and has_pages:
+                raise ValueError("Provide exactly one of source_id or pages, not both")
+            if has_pages and not str(self.document_id or "").strip():
+                raise ValueError("document_id is required when pages is set")
         return self
 
     def tool_arguments(self) -> Dict[str, Any]:

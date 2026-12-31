@@ -11,6 +11,12 @@ from json import JSONDecodeError
 from pydantic import ValidationError
 
 from runtime_protocol.model_output_invalid import ModelOutputInvalid
+from runtime_protocol.mcp_tool_errors import (
+    TOOL_ARGUMENTS_INVALID,
+    exception_looks_like_tool_argument_validation,
+    is_tool_argument_error_code,
+    looks_like_tool_argument_message,
+)
 
 MODEL_OUTPUT_RETRIES_EXHAUSTED = "model_output_retries_exhausted"
 
@@ -138,15 +144,24 @@ def is_tool_argument_validation_error(exc: BaseException) -> bool:
     """Distinguish fixable tool argument mistakes from infrastructure failures."""
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
-    if isinstance(exc, ValidationError):
+    if exception_looks_like_tool_argument_validation(exc):
         return True
     if isinstance(exc, AgentRuntimeError):
-        code = str(exc.code or "")
-        return code in {
-            "invalid_tool_arguments",
-            "tool_arguments_invalid",
-            "subagent_action_invalid",
-        }
+        return is_tool_argument_error_code(str(exc.code or ""))
+    message = str(exc)
+    if looks_like_tool_argument_message(message):
+        return True
+    cause = getattr(exc, "cause", None) or getattr(exc, "__cause__", None)
+    if isinstance(cause, BaseException) and cause is not exc:
+        return is_tool_argument_validation_error(cause)
     return False
+
+
+def tool_argument_validation_code(exc: BaseException, *, default: str = TOOL_ARGUMENTS_INVALID) -> str:
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
+    if isinstance(exc, AgentRuntimeError) and str(exc.code or "").strip():
+        return str(exc.code)
+    return default
 
 

@@ -60,6 +60,16 @@ class MCPProtocolError(MCPUnavailableError):
 
 
 def classify_mcp_failure(exc: BaseException) -> tuple[str, bool]:
+    from runtime_protocol.mcp_tool_errors import (
+        exception_looks_like_tool_argument_validation,
+        looks_like_tool_argument_message,
+    )
+    from pydantic import ValidationError
+
+    if isinstance(exc, ValidationError) or exception_looks_like_tool_argument_validation(exc):
+        return "tool_arguments", True
+    if looks_like_tool_argument_message(str(exc)):
+        return "tool_arguments", True
     if isinstance(exc, BaseExceptionGroup):
         categories = [classify_mcp_failure(child) for child in exc.exceptions]
         if any(category == "timeout" for category, _ in categories):
