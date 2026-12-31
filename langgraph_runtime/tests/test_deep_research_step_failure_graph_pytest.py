@@ -61,10 +61,16 @@ def _default_workflow_stubs() -> dict:
     async def stub_subagent(_state, _config):
         return {"task_result_packets": []}
 
+    async def stub_coordinator(state, _config):
+        if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
+            return {"task_controller_route": "cancel"}
+        return {"task_controller_route": "fail", "task_controller_reason": "test_path_complete", "final_answer": ""}
+
     return {
         DEEP_NODE_PLANNER: stub_planner,
         DEEP_NODE_SCHEDULER: stub_scheduler,
         DEEP_NODE_SUBAGENT: stub_subagent,
+        DEEP_NODE_COORDINATOR: stub_coordinator,
     }
 
 
@@ -336,7 +342,16 @@ async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_s
             "cancellation_checker": _CancellationToken().requested,
             "deep_research_services_factory": runtime_execution_services_factory,
             "runtime_budget_meter": RuntimeBudgetMeter(
-                {"model_calls": 0, "model_tokens": 0, "tool_calls": 0, "elapsed_active_ms": 0},
+                {
+                    "tranche_limits": {
+                        "model_calls": 10,
+                        "model_tokens": 10_000,
+                        "tool_calls": 10,
+                        "elapsed_active_ms": 10_000,
+                    },
+                    "tranche_usage": {},
+                    "lifetime_usage": {},
+                },
                 {"max_attempts": 2},
             ),
         },
