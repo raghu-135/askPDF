@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Mapping
+from typing import Any, Callable, Dict, List, Mapping
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphBubbleUp, NodeError, NodeTimeoutError
@@ -83,12 +83,14 @@ from langgraph_runtime.workflows.planning import (
     infer_required_plan_steps,
     normalize_clarification_options as _normalize_clarification_options,
     clarification_contract_errors,
+    evaluator_report_contract_errors,
     normalize_evaluator_report,
     normalize_execution_plan,
+    execution_plan_contract_errors,
     normalize_replanner_execution_plan as _normalize_replanner_execution_plan,
+    replanner_execution_plan_contract_errors,
     replan_budget as _replan_budget,
     worker_decision_contract_errors,
-    worker_decisions_need_coverage_review,
 )
 from langgraph_runtime.workflows.parallel_runtime import (
     aggregate_parallel_results,
@@ -139,7 +141,7 @@ from langgraph_runtime.workflows.routes import (
     route_function_for_edge as _route_function_for_edge,
     router_route,
 )
-from langgraph_runtime.workflows.trace import (
+from runtime_protocol.trace import (
     compact_preview,
     compact_refs,
     normalize_warnings,
@@ -160,7 +162,7 @@ from langgraph_runtime.workflows.state import (
     WorkflowBudgetExceeded,
 )
 from langgraph_runtime.time_utils import iso_utc_z, utc_now
-from langgraph_runtime.workflows.execution_contracts import DEFAULT_PREFETCH_MODE, MAX_ANSWER_QUALITY_ISSUES, MAX_ANSWER_REVISIONS, WORKER_TERMINAL_STATUSES
+from runtime_protocol.execution_contracts import DEFAULT_PREFETCH_MODE, MAX_ANSWER_QUALITY_ISSUES, MAX_ANSWER_REVISIONS, WORKER_TERMINAL_STATUSES
 from langgraph_runtime.workflows.deep_research_nodes import (
     deep_coordinator,
     deep_research_subagent,
@@ -290,6 +292,84 @@ class NodeRegistry:
         if node_type == "task_pause_gate" or node_id == "task_pause_gate":
             async def _task_pause_gate(state: RouterRagState, config: RunnableConfig, runtime: Runtime | None = None) -> Dict[str, Any]:
                 del runtime
+                step_failure = state.get("task_step_failure") if isinstance(state.get("task_step_failure"), Mapping) else None
+                if step_failure:
+                    decision = interrupt({
+                        "gate_id": "task_pause_gate",
+                        "node_id": "task_pause_gate",
+                        "type": "task_step_failure",
+                        "kind": "pause",
+                        "status": "pending",
+                        "response_operation": "run.resume",
+                        "allowed_actions": ["retry", "cancel"],
+                        "resume_version": 1,
+                        "default_action": "retry",
+                        "checkpoint_resume": True,
+                        "step_failure": dict(step_failure),
+                    })
+                    action = str((decision or {}).get("action") if isinstance(decision, dict) else decision or "")
+                    if action == "cancel":
+                        pause_update = {
+                            "task_step_failure": None,
+                            "task_step_failure_retry": None,
+                            "task_model_step_retry": None,
+                            "task_retry_target_node": None,
+                            "task_cancel_requested": True,
+                            "task_controller_route": "cancel",
+                            "task_controller_reason": "user_cancelled",
+                            "hitl_gate_route": "reject",
+                            "hitl_gate_routes": {
+                                **(dict(state.get("hitl_gate_routes") or {}) if isinstance(state.get("hitl_gate_routes"), Mapping) else {}),
+                                "task_pause_gate": "reject",
+                            },
+                        }
+                    elif action == "retry":
+                        step_kind = str(step_failure.get("step_kind") or "").strip()
+                        if not step_kind:
+                            step_kind = (
+                                "model_step"
+                                if str(step_failure.get("step_id") or "") in {
+                                    "deep_task_planner",
+                                    "deep_task_synthesizer",
+                                    "evidence_critic",
+                                }
+                                and not str(step_failure.get("todo_id") or "").strip()
+                                else "todo"
+                            )
+                        gate_routes = {
+                            **(
+                                dict(state.get("hitl_gate_routes") or {})
+                                if isinstance(state.get("hitl_gate_routes"), Mapping)
+                                else {}
+                            ),
+                            "task_pause_gate": "approve",
+                        }
+                        if step_kind == "model_step":
+                            step_id = str(step_failure.get("step_id") or "").strip()
+                            pause_update = {
+                                "task_step_failure": None,
+                                "task_step_failure_retry": None,
+                                "task_model_step_retry": {"step_id": step_id},
+                                "task_retry_target_node": step_id,
+                                "hitl_gate_route": "approve",
+                                "hitl_gate_routes": gate_routes,
+                            }
+                        else:
+                            pause_update = {
+                                "task_step_failure": None,
+                                "task_model_step_retry": None,
+                                "task_retry_target_node": None,
+                                "task_step_failure_retry": dict(step_failure),
+                                "hitl_gate_route": "approve",
+                                "hitl_gate_routes": gate_routes,
+                            }
+                    else:
+                        raise AgentRuntimeError(
+                            "runtime_interrupt_mismatch",
+                            "A step failure pause accepts only retry or cancel",
+                        )
+                    enforce_node_return(pause_update, node_id=node_id, node_type=node_type)
+                    return pause_update
                 configurable = (config or {}).get("configurable") or {}
                 checker = configurable.get("pause_checker")
                 if checker is None or not await checker():
@@ -805,8 +885,14 @@ class NodeRegistry:
                     use_browser_access=bool(state.get("use_browser_access", False)),
                 ),
                 *clarification_contract_errors(value),
+                *execution_plan_contract_errors(
+                    value,
+                    worker_nodes=state.get("available_worker_nodes"),
+                    use_web_search=bool(state.get("use_web_search", False)),
+                    use_browser_access=bool(state.get("use_browser_access", False)),
+                    bypass_clarification=bool(state.get("bypass_clarification")),
+                ),
             ],
-            review_when=lambda value: worker_decisions_need_coverage_review(value),
         )
         normalized = normalize_execution_plan(
             parsed,
@@ -879,7 +965,26 @@ class NodeRegistry:
                 + ", ".join(configured_routes)
                 + ". Return exactly one of these route values."
             )
-        response, parsed, prompt_details, retry_attempts = await invoke_json_decision_node(
+        allowed_routes = set(ROUTER_ROUTES) - {RouterRoute.WEB.value}
+        if state.get("use_web_search", False) or state.get("use_browser_access", False):
+            allowed_routes.add(RouterRoute.WEB.value)
+        if bypass_clarification:
+            allowed_routes.discard(RouterRoute.CLARIFY.value)
+        if configured_routes:
+            allowed_routes &= set(configured_routes)
+        if not allowed_routes:
+            raise ValueError("Router has no configured route that is enabled for this test run")
+
+        def _validate_router(parsed_route: Dict[str, Any]) -> List[str]:
+            errors: List[str] = []
+            requested = parsed_route.get("route")
+            if requested not in allowed_routes:
+                errors.append(
+                    f"route must be one of {sorted(allowed_routes)}; got {requested!r}"
+                )
+            return errors
+
+        response, parsed, prompt_details, retry_attempts, _contract_trace = await invoke_validated_json_decision_node(
             state,
             config,
             started=started,
@@ -896,52 +1001,14 @@ class NodeRegistry:
                     },
                 },
             ),
+            validate=_validate_router,
             llm=llm,
             llm_retry_observer=_llm_retry_observer,
             prompt_summary=prompt_summary,
             invoke_llm_for_node=_invoke_llm_for_node,
             safe_json_object=_safe_json_object,
         )
-        allowed_routes = set(ROUTER_ROUTES) - {RouterRoute.WEB.value}
-        if state.get("use_web_search", False) or state.get("use_browser_access", False):
-            allowed_routes.add(RouterRoute.WEB.value)
-        if bypass_clarification:
-            allowed_routes.discard(RouterRoute.CLARIFY.value)
-        if configured_routes:
-            allowed_routes &= set(configured_routes)
-        if not allowed_routes:
-            raise ValueError("Router has no configured route that is enabled for this test run")
-        requested_route = parsed.get("route")
-        fallback_order = [
-            RouterRoute.DIRECT.value if bypass_clarification else RouterRoute.DOCUMENT.value,
-            RouterRoute.DOCUMENT.value if bypass_clarification else RouterRoute.DIRECT.value,
-            RouterRoute.CLARIFY.value,
-            RouterRoute.THREAD_CONVERSATION_HISTORY.value,
-            RouterRoute.DURABLE_MEMORY.value,
-            RouterRoute.THREAD_EVENTS.value,
-            RouterRoute.WEB.value,
-        ]
-        fallback_route = next((item for item in fallback_order if item in allowed_routes), None)
-        if requested_route not in allowed_routes:
-            if fallback_route is None:
-                raise AgentRuntimeError(
-                    "router_output_invalid",
-                    "The router returned an unavailable route",
-                    retryable=True,
-                    details={
-                        "requested_route": requested_route if requested_route is not None else "",
-                        "allowed_routes": sorted(allowed_routes),
-                    },
-                )
-            route = fallback_route
-        else:
-            route = requested_route
-        if (
-            thread_has_attached_documents(state)
-            and route == RouterRoute.DIRECT.value
-            and RouterRoute.DOCUMENT.value in allowed_routes
-        ):
-            route = RouterRoute.DOCUMENT.value
+        route = parsed.get("route")
         clarification_options = parsed.get("clarification_options")
         if route == RouterRoute.CLARIFY.value:
             clarification_options = _normalize_clarification_options(clarification_options)
@@ -956,18 +1023,8 @@ class NodeRegistry:
             if route == RouterRoute.CLARIFY.value and len(clarification_options or []) >= 2:
                 attachment_scope_decline = None
             elif route in {RouterRoute.DOCUMENT.value, RouterRoute.DIRECT.value} and thread_has_attached_documents(state):
-                # Let the document worker retrieve before any attachment scope decline.
-                route = RouterRoute.DOCUMENT.value
                 attachment_scope_decline = None
-            else:
-                route = RouterRoute.DIRECT.value
-                clarification_options = None
         route_reason = str(parsed.get("reason") or "")
-        if requested_route != route:
-            route_reason = (
-                f"The model selected unavailable route {requested_route!r}; "
-                f"the workflow used configured fallback {route!r}."
-            )
         data = build_decision_node_event_data(
             leading_fields={
                 "route": route,
@@ -1575,10 +1632,7 @@ class NodeRegistry:
 
     async def answer_evaluator(self, state: RouterRagState, config: RunnableConfig) -> Dict[str, Any]:
         started = time.perf_counter()
-        from runtime_protocol.research_gaps import (
-            canvas_absence_limitations_suppressed,
-            filter_false_canvas_absence_limitations,
-        )
+        from runtime_protocol.research_gaps import canvas_absence_limitations_suppressed
         from langgraph_runtime.workflows.answer_numeric_grounding import answer_numeric_grounding_issues
 
         revision_count = max(0, int(state.get("answer_revision_count") or 0))
@@ -1694,8 +1748,6 @@ class NodeRegistry:
             for item in parsed.get("issues") or []
             if str(item).strip()
         ][:MAX_ANSWER_QUALITY_ISSUES]
-        if canvas_absence_limitations_suppressed(state):
-            issues = filter_false_canvas_absence_limitations(issues)
         report = {
             "passed": passed,
             "reason": compact_preview(parsed.get("reason"), limit=800),
@@ -1727,7 +1779,7 @@ class NodeRegistry:
         started = time.perf_counter()
         llm = get_llm(state["llm_model"], http_async_client=execution_model_client(config))
         prompt = build_evaluator_prompt(state)
-        response, parsed, prompt_details, retry_attempts = await invoke_json_decision_node(
+        response, parsed, prompt_details, retry_attempts, contract_repair = await invoke_validated_json_decision_node(
             state,
             config,
             started=started,
@@ -1745,6 +1797,7 @@ class NodeRegistry:
                     },
                 },
             ),
+            validate=evaluator_report_contract_errors,
             llm=llm,
             llm_retry_observer=_llm_retry_observer,
             prompt_summary=prompt_summary,
@@ -1800,6 +1853,7 @@ class NodeRegistry:
                 "parsed": bool(parsed),
                 "evaluator_route": next_route,
                 "evaluator_report": report,
+                "structured_contract_repair": contract_repair,
                 "llm": _llm_result_metadata(
                     response,
                     model_name=state.get("llm_model"),
@@ -1974,14 +2028,22 @@ class NodeRegistry:
             prompt_summary=prompt_summary,
             invoke_llm_for_node=_invoke_llm_for_node,
             safe_json_object=_safe_json_object,
-            validate=lambda value: worker_decision_contract_errors(
-                value,
-                worker_nodes=state.get("available_worker_nodes"),
-                use_web_search=bool(state.get("use_web_search", False)),
-                use_browser_access=bool(state.get("use_browser_access", False)),
-                require_route=False,
+            validate=lambda value: (
+                worker_decision_contract_errors(
+                    value,
+                    worker_nodes=state.get("available_worker_nodes"),
+                    use_web_search=bool(state.get("use_web_search", False)),
+                    use_browser_access=bool(state.get("use_browser_access", False)),
+                    require_route=False,
+                )
+                + replanner_execution_plan_contract_errors(
+                    value,
+                    use_web_search=bool(state.get("use_web_search", False)),
+                    use_browser_access=bool(state.get("use_browser_access", False)),
+                    allowed_tool_ids=state.get("allowed_tool_ids"),
+                    worker_nodes=state.get("available_worker_nodes"),
+                )
             ),
-            review_when=lambda value: worker_decisions_need_coverage_review(value, require_route=False),
         )
         normalized = _normalize_replanner_execution_plan(
             parsed,
@@ -2088,3 +2150,4 @@ class NodeRegistry:
 
 
 from langgraph_runtime.compiler import WorkflowCompiler
+

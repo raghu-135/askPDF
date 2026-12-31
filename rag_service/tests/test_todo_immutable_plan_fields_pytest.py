@@ -39,7 +39,7 @@ def test_plan_review_rejects_evidence_expectations_drift_on_completed_todo():
         "success_criteria": ["Done"],
         "assumptions": [],
         "constraints": [],
-        "incorporated_correction_ids": [],
+        "plan_repair_warnings": [],
         "todos": [{
             "id": "todo-1",
             "title": "Read PDF",

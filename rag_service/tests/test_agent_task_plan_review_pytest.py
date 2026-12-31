@@ -128,6 +128,9 @@ async def test_persist_plan_user_revise_clears_plan_revise_context(test_session_
     plan = DeepResearchPlanProposal(
         objective="Revised",
         success_criteria=["done"],
+        assumptions=[],
+        constraints=[],
+        plan_repair_warnings=[],
         todos=[
             DeepResearchTodoProposal(
                 id="todo-1",
@@ -137,6 +140,8 @@ async def test_persist_plan_user_revise_clears_plan_revise_context(test_session_
                 priority=1,
                 required=True,
                 dependency_ids=[],
+                evidence_expectations=[],
+                requires_thread_capture=False,
                 profile_id=SubagentProfileId.DOCUMENT,
             ),
         ],
@@ -192,6 +197,9 @@ async def test_completed_revise_plan_does_not_leave_guidance_for_next_runtime_st
     plan = DeepResearchPlanProposal(
         objective="Replanned after revise",
         success_criteria=["done"],
+        assumptions=[],
+        constraints=[],
+        plan_repair_warnings=[],
         todos=[
             DeepResearchTodoProposal(
                 id="todo-replan",
@@ -201,6 +209,8 @@ async def test_completed_revise_plan_does_not_leave_guidance_for_next_runtime_st
                 priority=1,
                 required=True,
                 dependency_ids=[],
+                evidence_expectations=[],
+                requires_thread_capture=False,
                 profile_id=SubagentProfileId.DOCUMENT,
             ),
         ],

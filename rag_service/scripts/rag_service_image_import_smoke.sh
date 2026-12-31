@@ -45,7 +45,7 @@ filtered = _filter_interrupt_gaps(
     'Mara Quill (zephyr.pdf, page 1)',
     {'gaps': gaps},
 )
-assert filtered == [], filtered
+assert filtered == gaps, filtered
 
 warnings = [{
     'code': 'evidence_critic_issues',
@@ -53,7 +53,7 @@ warnings = [{
 }]
 scrubbed = _scrub_review_warnings(warnings, gaps)
 issues = scrubbed[0]['details']['issues']
-assert issues == ['Unique finding'], issues
+assert issues == ['document index not ready', 'Unique finding'], issues
 print('rag_service_projection_import_smoke: ok')
 "
 
@@ -99,3 +99,4 @@ for fmt, source in _samples.items():
     assert compiled.compiled_script and 'renderComponent' in compiled.compiled_script
 print('rag_service_canvas_v2_runtime_smoke: ok')
 "
+

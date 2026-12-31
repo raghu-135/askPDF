@@ -286,27 +286,25 @@ def test_outer_failure_result_contains_terminal_delta(monkeypatch):
     assert result.orchestration_delta.result == {"status": "failed", "error": error}
 
 
-def test_json_decision_parser_reads_reasoning_when_content_is_not_json():
+def test_json_decision_parser_rejects_non_json_content():
     from types import SimpleNamespace
 
-    from langgraph_runtime.agent.tool_contract import _safe_json_object
     from langgraph_runtime.workflows.decision_nodes import parse_json_decision
 
     response = SimpleNamespace(
         content="Hello there!\n",
-        additional_kwargs={
-            "reasoning_content": 'scratchpad\n{"route": "direct", "reason": "greeting", "tool_name": null, "query": null, "clarification_options": null}'
-        },
+        additional_kwargs={"reasoning_content": '{"route": "direct"}'},
         response_metadata={},
     )
-    parsed = parse_json_decision(response, _safe_json_object)
-    assert parsed["route"] == "direct"
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+    with pytest.raises(ModelOutputInvalid):
+        parse_json_decision(response)
 
 
-def test_json_decision_parser_prefers_visible_json_content():
+def test_json_decision_parser_reads_visible_json_content():
     from types import SimpleNamespace
 
-    from langgraph_runtime.agent.tool_contract import _safe_json_object
     from langgraph_runtime.workflows.decision_nodes import parse_json_decision
 
     response = SimpleNamespace(
@@ -314,5 +312,6 @@ def test_json_decision_parser_prefers_visible_json_content():
         additional_kwargs={"reasoning_content": '{"route": "direct"}'},
         response_metadata={},
     )
-    parsed = parse_json_decision(response, _safe_json_object)
+    parsed = parse_json_decision(response)
     assert parsed["route"] == "clarify"
+

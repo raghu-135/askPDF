@@ -17,6 +17,7 @@ def _valid_plan_json() -> str:
         "assumptions": [],
         "constraints": [],
         "incorporated_correction_ids": [],
+        "plan_repair_warnings": [],
         "todos": [
             {
                 "id": "todo-1",
@@ -28,6 +29,7 @@ def _valid_plan_json() -> str:
                 "required": True,
                 "profile_id": "document_researcher",
                 "evidence_expectations": [],
+                "requires_thread_capture": False,
             },
         ],
     }
@@ -36,8 +38,8 @@ def _valid_plan_json() -> str:
 
 
 @pytest.mark.asyncio
-async def test_deep_task_planner_returns_web_evidence_gaps_without_name_error(monkeypatch):
-    """Regression: planner must bind web_search_mode before _web_evidence_plan_gaps."""
+async def test_deep_task_planner_does_not_synthesize_web_gaps_heuristically(monkeypatch):
+    """Gaps are model-authored only; planner does not inject web-off heuristics."""
     plan_json = _valid_plan_json()
     persisted_todo = SimpleNamespace(
         id="todo-1",
@@ -92,8 +94,6 @@ async def test_deep_task_planner_returns_web_evidence_gaps_without_name_error(mo
     update = await deep_research_nodes.deep_task_planner(state, {"configurable": {}})
 
     assert "task_result_gaps" in update
-    gaps = update["task_result_gaps"]
-    assert gaps
-    assert any("web search is off" in str(line).casefold() for line in gaps)
+    assert update["task_result_gaps"] == []
     assert update["task_plan_revision"] == 1
     assert update["task_todos"]

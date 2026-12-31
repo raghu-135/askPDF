@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from app.agent.evidence_contract import SOURCE_IDENTIFIER_PATTERN
+from runtime_protocol.evidence_contract import SOURCE_IDENTIFIER_PATTERN
 from app.models.canvas_v2 import CanvasCitationV2
 
 

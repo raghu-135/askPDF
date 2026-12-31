@@ -1,9 +1,11 @@
+import pytest
+
 from runtime_protocol.evidence import tool_result_evidence
 from runtime_protocol.evidence_manifest import (
     SUBAGENT_RESULT_SUMMARY_MAX_CHARS,
     flatten_task_evidence_manifest,
     manifest_has_document_evidence,
-    truncate_subagent_summary,
+    validate_subagent_summary_size,
 )
 from runtime_protocol.research_gaps import augment_task_delivery_gaps, canvas_draft_grounded_in_manifest
 from runtime_protocol.task_results import runtime_delivery_answer_text
@@ -37,7 +39,7 @@ def test_tool_result_evidence_excludes_failed_navigation_unless_explicit_gap():
 
 def test_canvas_draft_grounded_v2_source_cites():
     file_hash = "b" * 32
-    source_id = f"doc:{file_hash}:c-real"
+    source_id = f"src_{file_hash}"
     manifest = persist_shaped_search_manifest(file_hash=file_hash, chunk_id="c-real")
     grounded = {
         "operation": "create",
@@ -53,19 +55,19 @@ def test_canvas_draft_grounded_v2_source_cites():
     assert canvas_draft_grounded_in_manifest(ungrounded, manifest) is False
 
 
-def test_truncate_subagent_summary_keeps_bound():
+def test_validate_subagent_summary_size_raises_when_over_limit():
+    from runtime_protocol.evidence_manifest import SubagentSummaryTooLarge
+
     text = "x" * (SUBAGENT_RESULT_SUMMARY_MAX_CHARS + 500)
-    assert len(truncate_subagent_summary(text)) == SUBAGENT_RESULT_SUMMARY_MAX_CHARS
+    with pytest.raises(SubagentSummaryTooLarge):
+        validate_subagent_summary_size(text)
 
 
-def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
-    from runtime_protocol.evidence_manifest import citation_aliases_for_source, manifest_citation_id_set
+def test_manifest_citation_id_set_uses_canonical_source_ids():
+    from runtime_protocol.evidence_manifest import manifest_citation_id_set
 
     file_hash = "d" * 32
     source = {"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-12"}
-    aliases = citation_aliases_for_source(source)
-    assert f"src_{file_hash}" in aliases
-    assert f"doc:{file_hash}:c-12" in aliases
     manifest = [
         {
             "id": "art-1",
@@ -73,27 +75,29 @@ def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
             "source_refs": {"sources": [source]},
         },
     ]
+    from runtime_protocol.canvas_citation_catalog import cite_id_for_retrieval_source
+
     cite_ids = manifest_citation_id_set(manifest)
-    assert f"doc:{file_hash}:c-12" in cite_ids
+    assert cite_ids == {cite_id_for_retrieval_source(source).lower()}
 
 
 def test_citation_menu_rows_skip_non_citeable_artifact_ids():
+    from runtime_protocol.canvas_citation_catalog import cite_id_for_retrieval_source
     from runtime_protocol.evidence_manifest import citation_menu_rows_from_manifest
 
     file_hash = "c" * 32
+    source = {"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-3"}
     rows = citation_menu_rows_from_manifest([
         {
             "id": "runtime:deadbeef",
             "kind": "tool_output",
             "sha256": "abc",
-            "source_refs": {
-                "sources": [{"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-3"}],
-            },
+            "source_refs": {"sources": [source]},
         },
     ])
     source_ids = {row["source_id"] for row in rows}
     assert "runtime:deadbeef" not in source_ids
-    assert f"doc:{file_hash}:c-3" in source_ids
+    assert cite_id_for_retrieval_source(source) in source_ids
 
 
 def test_manifest_has_document_evidence_persist_shaped_tool_output():

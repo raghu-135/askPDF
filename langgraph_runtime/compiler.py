@@ -315,7 +315,7 @@ class WorkflowMaterializer:
                 edge["to"] = gate_for[target]
             edges.append(edge)
         edges.extend(
-            {"from": gate_id, "to": node_id}
+            {"from": gate_id, "to": node_id, "synthetic_pause_gate": True}
             for node_id, gate_id in gate_for.items()
         )
         return {**graph_spec, "nodes": nodes, "edges": edges, "pause_gates_compiled": True}
@@ -417,8 +417,20 @@ class WorkflowCompiler(WorkflowMaterializer):
                 }
                 workflow.add_conditional_edges(source, route_fn, routes)
                 continue
+            if edge.get("synthetic_pause_gate"):
+                default_target = END if target == GraphSentinel.END.value else target
+
+                from langgraph_runtime.workflows.deep_research_nodes import synthetic_task_pause_gate_destination
+
+                def _synthetic_pause_gate_route(state: Dict[str, Any], *, _default: str = str(default_target)) -> str:
+                    return synthetic_task_pause_gate_destination(state, default_target=_default)
+
+                destinations = list(dict.fromkeys([str(default_target), *node_types.keys()]))
+                workflow.add_conditional_edges(source, _synthetic_pause_gate_route, destinations)
+                continue
             source_ref = START if source == GraphSentinel.START.value else source
             target_ref = END if target == GraphSentinel.END.value else target
             workflow.add_edge(source_ref, target_ref)
 
         return workflow.compile(checkpointer=checkpointer)
+

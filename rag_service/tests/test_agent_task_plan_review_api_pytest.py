@@ -165,6 +165,9 @@ async def test_plan_review_http_accept_edited(async_api_client, test_session_mak
     edited = DeepResearchPlanProposal(
         objective="Edited objective",
         success_criteria=["Ship edited plan"],
+        assumptions=[],
+        constraints=[],
+        plan_repair_warnings=[],
         todos=[
             DeepResearchTodoProposal(
                 id="todo-edited-1",
@@ -174,6 +177,8 @@ async def test_plan_review_http_accept_edited(async_api_client, test_session_mak
                 priority=1,
                 required=True,
                 dependency_ids=[],
+                evidence_expectations=[],
+                requires_thread_capture=False,
                 profile_id=SubagentProfileId.DOCUMENT,
             ),
         ],
@@ -427,6 +432,9 @@ async def test_plan_review_completed_todo_priority_change_rejected(test_session_
     plan = DeepResearchPlanProposal(
         objective="Obj",
         success_criteria=["ok"],
+        assumptions=[],
+        constraints=[],
+        plan_repair_warnings=[],
         todos=[
             DeepResearchTodoProposal(
                 id="todo-done",
@@ -436,6 +444,8 @@ async def test_plan_review_completed_todo_priority_change_rejected(test_session_
                 priority=9,
                 required=True,
                 dependency_ids=[],
+                evidence_expectations=[],
+                requires_thread_capture=False,
                 profile_id=SubagentProfileId.DOCUMENT,
             ),
         ],

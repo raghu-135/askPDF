@@ -21,16 +21,30 @@ def test_subagent_action_decision_requires_tool_name_when_action_is_tool():
         DeepResearchSubagentActionDecision(action="tool")
 
 
-def test_subagent_action_accepts_tool_name_as_action():
+def test_subagent_action_accepts_flat_provider_schema_fields():
     decision = _parse_subagent_action(
-        {"action": "inspect_document", "document_id": "file-hash-1"},
+        {
+            "action": "tool",
+            "tool": "inspect_document",
+            "document_id": "file-hash-1",
+        },
         ("inspect_document", "search_knowledge"),
     )
-    assert decision.action == "tool"
-    assert decision.tool == "inspect_document"
-    tool_input = _build_subagent_tool_input(decision, "inspect_document", "fallback query")
-    assert tool_input["document_id"] == "file-hash-1"
-    assert "query" not in tool_input
+    assert decision.document_id == "file-hash-1"
+
+
+def test_subagent_action_rejects_nested_arguments_object():
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+    with pytest.raises(ModelOutputInvalid, match='nested "arguments"'):
+        _parse_subagent_action(
+            {
+                "action": "tool",
+                "tool": "inspect_document",
+                "arguments": {"document_id": "file-hash-1"},
+            },
+            ("inspect_document", "search_knowledge"),
+        )
 
 
 def test_browser_navigate_action_parse_and_tool_input_require_full_url():
@@ -38,26 +52,33 @@ def test_browser_navigate_action_parse_and_tool_input_require_full_url():
         {
             "action": "tool",
             "tool": "browser_navigate",
-            "arguments": {"url": "https://example.com/report"},
+            "url": "https://example.com/report",
         },
         ("browser_navigate",),
     )
     assert decision.url == "https://example.com/report"
-    tool_input = _build_subagent_tool_input(decision, "browser_navigate", "default query must not apply")
+    tool_input = _build_subagent_tool_input(decision, "browser_navigate")
     assert tool_input == {"url": "https://example.com/report"}
     with pytest.raises(AgentRuntimeError) as error:
         missing = DeepResearchSubagentActionDecision(action="tool", tool="browser_navigate")
-        _build_subagent_tool_input(missing, "browser_navigate", "default query")
+        _build_subagent_tool_input(missing, "browser_navigate")
     assert error.value.code == "browser_invalid_url"
 
 
 def test_subagent_action_builds_query_for_search_tools():
     decision = _parse_subagent_action(
-        {"action": "tool", "tool": "search_knowledge", "arguments": {"query": "transformer layers"}},
+        {"action": "tool", "tool": "search_knowledge", "query": "transformer layers"},
         ("search_knowledge",),
     )
-    tool_input = _build_subagent_tool_input(decision, "search_knowledge", "fallback")
+    tool_input = _build_subagent_tool_input(decision, "search_knowledge")
     assert tool_input["query"] == "transformer layers"
+
+
+def test_subagent_search_tool_requires_query_from_model():
+    missing = DeepResearchSubagentActionDecision(action="tool", tool="search_knowledge")
+    with pytest.raises(AgentRuntimeError) as error:
+        _build_subagent_tool_input(missing, "search_knowledge")
+    assert error.value.code == "invalid_tool_arguments"
 
 
 def test_required_work_signature_detects_identical_replan():
@@ -71,6 +92,10 @@ def test_required_work_signature_detects_identical_replan():
     proposal = DeepResearchPlanProposal(
         objective="Compare papers",
         success_criteria=["Evidence"],
+        assumptions=[],
+        constraints=[],
+        incorporated_correction_ids=[],
+        plan_repair_warnings=[],
         todos=[
             DeepResearchTodoProposal(
                 id="todo-1",
@@ -78,8 +103,13 @@ def test_required_work_signature_detects_identical_replan():
                 description="Extract methods",
                 completion_criteria="Done",
                 dependency_ids=[],
+                priority=50,
+                required=True,
+                evidence_expectations=[],
+                requires_thread_capture=False,
                 profile_id="document_researcher",
             ),
         ],
     )
     assert _proposal_work_signature(proposal) == _required_work_signature(prior)
+

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Mapping
 
-from app.product_orchestration.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 
 
 TRACE_PREVIEW_LIMIT = 900
@@ -112,3 +112,4 @@ def _set_attributes(span: Any, attributes: Mapping[str, Any]) -> None:
         otel_value = _otel_attr_value(value)
         if otel_value is not None:
             span.set_attribute(key, otel_value)
+

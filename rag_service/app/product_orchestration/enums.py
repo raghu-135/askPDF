@@ -17,6 +17,8 @@ class AgentRunResumeAction(str, Enum):
     REJECT = "reject"
     EDIT = "edit"
     CONTINUE_WITHOUT = "continue_without"
+    RETRY = "retry"
+    CANCEL = "cancel"
 
 
 class HitlMode(str, Enum):
@@ -342,8 +344,11 @@ RESUME_ACTIONS = {
     AgentRunResumeAction.APPROVE.value,
     AgentRunResumeAction.APPROVE_FOR_SCOPE.value,
     AgentRunResumeAction.APPROVE_SELECTED.value,
+    AgentRunResumeAction.REJECT.value,
     AgentRunResumeAction.EDIT.value,
     AgentRunResumeAction.CONTINUE_WITHOUT.value,
+    AgentRunResumeAction.RETRY.value,
+    AgentRunResumeAction.CANCEL.value,
 }
 HITL_PHASES = {phase.value for phase in HitlPhase}
 HITL_MODES = {mode.value for mode in HitlMode}
@@ -353,3 +358,4 @@ TERMINAL_INTERRUPT_STATUSES = {
     InterruptStatus.REJECTED.value,
     InterruptStatus.EXPIRED.value,
 }
+

@@ -352,7 +352,7 @@ def create_app(*, execution_store: ExecutionStore | None = None, require_auth: b
         await dependency_monitor.refresh()
         dependency_task = asyncio.create_task(dependency_monitor.run(dependency_stop), name="agent-runtime-dependency-monitor")
         recovery_enabled = os.getenv("AGENT_RUNTIME_RECOVERY_LOOP_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
-        from langgraph_runtime.limits import required_positive_float, required_positive_int
+        from runtime_protocol.operational_limits import required_positive_float, required_positive_int
 
         recovery_interval = required_positive_float("AGENT_RUNTIME_RECOVERY_INTERVAL_SECONDS")
         recovery_batch_size = required_positive_int("AGENT_RUNTIME_RECOVERY_BATCH_SIZE")
@@ -440,7 +440,7 @@ def create_app(*, execution_store: ExecutionStore | None = None, require_auth: b
                 await recovery_task
             except asyncio.CancelledError:
                 pass
-        from langgraph_runtime.limits import required_positive_float
+        from runtime_protocol.operational_limits import required_positive_float
 
         grace = required_positive_float("AGENT_RUNTIME_SHUTDOWN_GRACE_SECONDS")
         deadline = time.monotonic() + grace
@@ -1278,7 +1278,7 @@ def create_app(*, execution_store: ExecutionStore | None = None, require_auth: b
                     continue
                 return
             yield ": keep-alive\n\n"
-            from langgraph_runtime.limits import required_positive_float
+            from runtime_protocol.operational_limits import required_positive_float
 
             await asyncio.sleep(required_positive_float("AGENT_EVENT_POLL_INTERVAL_SECONDS"))
 
@@ -1534,3 +1534,4 @@ def create_app(*, execution_store: ExecutionStore | None = None, require_auth: b
         return json_envelope(status="ok", request_id=request.headers.get("x-request-id"), result=cleanup_result.to_dict())
 
     return app
+

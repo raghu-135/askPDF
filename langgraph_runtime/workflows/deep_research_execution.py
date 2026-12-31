@@ -402,6 +402,78 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             )
         self.state["task_todos"] = todos
 
+    def apply_step_failure_retry(self) -> dict[str, Any]:
+        """Reset one failed required todo after a human retry decision."""
+
+        retry = self.state.get("task_step_failure_retry")
+        if not isinstance(retry, Mapping):
+            return {}
+        if str(retry.get("step_kind") or "").strip() == "model_step":
+            raise AgentRuntimeError(
+                "step_failure_retry_invalid",
+                "Model-step failures must retry from the failed node.",
+                retryable=False,
+                details={"step_id": retry.get("step_id")},
+            )
+        todo_id = str(retry.get("todo_id") or "").strip()
+        if not todo_id:
+            raise AgentRuntimeError(
+                "step_failure_retry_invalid",
+                "Step failure retry is missing todo_id.",
+                retryable=False,
+            )
+        todos = self._task_todos_state()
+        matched = False
+        dispatch_attempt = 1
+        for todo in todos:
+            if str(todo.get("id")) != todo_id:
+                continue
+            matched = True
+            if todo.get("status") not in self._FAILED_STATUSES:
+                raise AgentRuntimeError(
+                    "step_failure_retry_invalid",
+                    "Step failure retry targets a todo that is not in a failed state.",
+                    details={"todo_id": todo_id, "status": todo.get("status")},
+                    retryable=False,
+                )
+            dispatch_attempt = 1
+            todo["status"] = "pending"
+            todo["attempt"] = dispatch_attempt
+            todo["progress"] = 0
+            todo["terminal_reason"] = None
+            todo["error"] = None
+            todo["result_summary"] = None
+            todo["current_subagent_run_id"] = None
+            todo["version"] = int(todo.get("version") or 0) + 1
+            break
+        if not matched:
+            raise AgentRuntimeError(
+                "step_failure_retry_unknown_todo",
+                "Step failure retry references an unknown todo.",
+                details={"todo_id": todo_id},
+                retryable=False,
+            )
+        from runtime_protocol.deep_research_todo import todo_blocked_by_dependency_failure
+
+        unblocked_ids: list[str] = []
+        for other in todos:
+            if str(other.get("id")) == todo_id:
+                continue
+            if not todo_blocked_by_dependency_failure(other, todo_id):
+                continue
+            other["status"] = "pending"
+            other["result_summary"] = None
+            other["error"] = None
+            other["terminal_reason"] = None
+            unblocked_ids.append(str(other.get("id")))
+        self._write_task_todos(todos)
+        return {
+            "todo_id": todo_id,
+            "attempt": dispatch_attempt,
+            "manual_retry": True,
+            "affected_todo_ids": [todo_id, *unblocked_ids],
+        }
+
     @classmethod
     def _validate_dependencies(cls, todos: list[dict[str, Any]]) -> dict[str, list[str]]:
         by_id = {str(todo["id"]): todo for todo in todos}
@@ -636,7 +708,9 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     todo["status"] = "failed"
             packet_summary = str(packet.get("summary") or "").strip()
             if packet_summary:
-                todo["result_summary"] = packet_summary[:4000]
+                from runtime_protocol.evidence_manifest import validate_subagent_summary_size
+
+                todo["result_summary"] = validate_subagent_summary_size(packet_summary)
             elif todo.get("status") == "failed" and bool(packet.get("retryable")):
                 todo["result_summary"] = "max_attempts_exhausted"
             todo["artifact_ids"] = list(dict.fromkeys([*(todo.get("artifact_ids") or []), *(packet.get("artifact_ids") or [])]))
@@ -807,3 +881,4 @@ async def run_cancellable(
         timeout_seconds=timeout_seconds,
         poll_seconds=poll_seconds,
     )
+

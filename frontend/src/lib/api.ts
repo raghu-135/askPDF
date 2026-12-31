@@ -1434,6 +1434,14 @@ export interface AgentRunPendingInterrupt {
   provisional_answer?: string | null;
   approval_scope?: { todo_ids?: string[] };
   approval_scope_kind?: string;
+  step_failure?: {
+    step_kind?: string;
+    todo_id?: string;
+    step_id?: string;
+    error_code?: string;
+    error_message?: string;
+    attempts?: unknown[];
+  };
 }
 
 export interface AgentRunDetails {
@@ -3190,3 +3198,4 @@ export async function getThreadIndexStatus(threadId: string): Promise<{
     embeddingModelReady: raw.embedding_model_ready,
   };
 }
+

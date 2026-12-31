@@ -286,7 +286,7 @@ async def thread_chat_endpoint(
             try:
                 while True:
                     try:
-                        from app.runtime.operational_limits import required_positive_float
+                        from runtime_protocol.operational_limits import required_positive_float
 
                         item = await asyncio.wait_for(
                             sink.queue.get(),
@@ -349,3 +349,4 @@ def _chat_sse(event: dict[str, Any], sequence: int) -> str:
     name = str(event.get("event") or "message")
     payload = {"id": sequence, "event": name, "data": event.get("data") or {}}
     return f"id: {sequence}\nevent: {name}\ndata: {json.dumps(payload, default=str)}\n\n"
+

@@ -25,7 +25,7 @@ _RUNTIME_ERROR_DETAILS_ALLOWLIST = frozenset({
     "non_terminal_todo_ids",
     "framework",
     "builder_id",
-    "operation_id",
+    "model_output_retry",
     "support_level",
     "disabled_reason",
     "explanation",

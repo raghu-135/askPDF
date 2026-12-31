@@ -472,7 +472,7 @@ async def test_compiled_deep_coordinator_keeps_retry_attempts_distinct(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_deep_coordinator_synthesizes_when_replan_budget_exhausted_with_partial_work(monkeypatch):
+async def test_deep_coordinator_pauses_when_required_work_failed(monkeypatch):
     services_by_state = {}
 
     def services_factory(_config, state):
@@ -496,8 +496,40 @@ async def test_deep_coordinator_synthesizes_when_replan_budget_exhausted_with_pa
         {"configurable": {}},
     )
 
-    assert result["task_controller_route"] == "synthesize"
-    assert result["task_controller_reason"] == "replan_budget_exhausted"
+    assert result["task_controller_route"] == "pause"
+    assert result["task_controller_reason"] == "step_failure"
+    assert result.get("task_step_failure", {}).get("todo_id") == "todo-fail"
+
+
+def test_apply_step_failure_retry_resets_failed_todo():
+    state = {
+        "task_todos": [
+            {
+                "id": "todo-fail",
+                "status": "failed",
+                "attempt": 1,
+                "max_attempts": 3,
+                "version": 2,
+                "dependency_ids": [],
+            },
+        ],
+        "task_step_failure_retry": {"todo_id": "todo-fail"},
+        "task_limits": {"max_attempts": 3},
+    }
+    services = RuntimeExecutionServices(
+        todos=None,
+        artifacts=None,
+        budgets=None,
+        cancellation=Token(),
+        events=None,
+        memory=None,
+        state=state,
+    )
+    meta = services.apply_step_failure_retry()
+    assert meta["todo_id"] == "todo-fail"
+    assert meta["attempt"] == 1
+    assert state["task_todos"][0]["status"] == "pending"
+    assert state["task_todos"][0]["attempt"] == 1
 
 
 @pytest.mark.asyncio
@@ -747,3 +779,4 @@ async def test_call_model_gemini_skips_provider_json_schema_on_first_attempt(mon
     )
     assert '"objective":"planned"' in text
     model.ainvoke.assert_awaited()
+

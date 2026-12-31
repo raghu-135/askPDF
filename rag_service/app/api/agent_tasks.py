@@ -58,7 +58,7 @@ from runtime_protocol.contracts import AgentRuntimeRequest, RuntimeCourseCorrect
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from app.runtime.registry import adapter_for_definition, get_runtime_registry
 from app.runtime.builder_registry import builder_for_definition
-from app.runtime.operational_limits import required_positive_float
+from runtime_protocol.operational_limits import required_positive_float
 
 
 router = APIRouter(tags=["agent-tasks"])
@@ -490,6 +490,14 @@ async def command_agent_task(
                     resume_token=pending.get("resume_token"),
                     resume_version=int(pending.get("resume_version") or 1),
                     expected_thread_id=thread_id,
+                )
+            if pending.get("status") == "pending" and pending.get("type") == "task_step_failure":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "task_step_failure_requires_run_resume",
+                        "message": "Use run.resume with retry or cancel for a research step failure.",
+                    },
                 )
         if action == "cancel" and not duplicate:
             run = existing_run or await repository.get_task_run(task.id)
@@ -1379,3 +1387,4 @@ async def stream_agent_task_events(
             await asyncio.sleep(poll_interval)
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+

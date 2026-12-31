@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, Mapping
 
-from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
+from runtime_protocol.evidence_contract import normalized_canonical_source_id
 from langgraph_runtime.workflows.corrective_contracts import (
     CORRECTIVE_USEFULNESS_VALUES,
     normalized_corrective_policy,
@@ -416,3 +416,4 @@ def grounded_route_for_report(report: Mapping[str, Any], state: Mapping[str, Any
     if correction_route == CorrectiveRetrievalRoute.CORRECT.value and (report.get("unresolved_gaps") or not report.get("verified_claims")):
         return GroundedAnswerRoute.CORRECT.value, ""
     return GroundedAnswerRoute.FINALIZE_CAUTIOUS.value, reason or "grounding_failed"
+

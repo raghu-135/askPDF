@@ -47,7 +47,7 @@ async def search_durable_memory(request: DocumentSearchRequest, context: ToolInv
             return make_tool_result(tool_name=tool_name, content="No relevant long-term memories found.", context=context, started=started, warnings=[ToolWarningCode.NO_RELEVANT_MEMORY], artifacts={"memory_refs": [], "memory_scopes": scopes, "memory_scope_policy": policy})
         lines = ["[LONG-TERM MEMORY]", "These memories are defaults. Explicit instructions in the current user request override them for this run. Otherwise Thread overrides Project, and Project overrides Personal memory."]
         refs, segments = [], []
-        from app.agent.evidence_contract import evidence_segment
+        from runtime_protocol.evidence_contract import evidence_segment
         for index, item in enumerate(memories, 1):
             memory = item if isinstance(item, dict) else {}
             scope_type, scope_id = memory.get("scope_type") or "unknown", memory.get("scope_id") or "unknown"
@@ -69,3 +69,4 @@ async def search_durable_memory(request: DocumentSearchRequest, context: ToolInv
         return make_tool_result(tool_name=tool_name, content="\n".join(lines), context=context, started=started, artifacts={"memory_refs": refs, "memory_scopes": scopes, "memory_scope_policy": policy, "memory_retrieval_debug": result.get("retrieval_debug", {}), "evidence_segments": segments})
     except Exception as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=f"Error retrieving long-term memory: {exc}")
+

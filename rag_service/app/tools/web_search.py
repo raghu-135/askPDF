@@ -3,7 +3,7 @@
 import asyncio
 
 from app.agent.tool_contract import ToolWarningCode, make_tool_error_result, make_tool_result, tool_started
-from app.agent.evidence_contract import evidence_segment
+from runtime_protocol.evidence_contract import evidence_segment
 from app.services.web_search_service import DEFAULT_WEB_SEARCH_RESULTS, search_internet
 from app.time_utils import iso_utc_z
 from app.tools.contracts import QueryRequest
@@ -62,3 +62,4 @@ async def search_web(request: QueryRequest, context: ToolInvocationContext, *, s
             code=ToolWarningCode.WEB_SEARCH_FAILED.value,
             evidence_gap=True,
         )
+

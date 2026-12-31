@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from app.runtime.operational_limits import required_positive_float
+from runtime_protocol.operational_limits import required_positive_float
 
 
 T = TypeVar("T")
@@ -47,3 +47,4 @@ async def race_with_cancellation(
             if not task.done():
                 task.cancel()
         await asyncio.gather(work, cancellation, return_exceptions=True)
+

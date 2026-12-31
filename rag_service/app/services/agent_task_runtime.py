@@ -59,7 +59,7 @@ from app.runtime.catalog import (
 )
 from app.runtime.registry import RuntimeRegistry, adapter_for_definition, get_runtime_registry
 from app.runtime.builder_registry import builder_for_definition
-from app.runtime.task_results import normalize_runtime_task_result
+from runtime_protocol.task_results import normalize_runtime_task_result
 from app.runtime.behavior import (
     continuation_is_linked,
     product_owns_budget_boundary,
@@ -1345,7 +1345,7 @@ async def execute_claimed_task(task_id: str, worker_id: str) -> None:
                     metrics_json=metrics,
                     debug_trace_json=debug_payload,
                 )
-                if pending.get("type") == "task_pause":
+                if pending.get("type") in {"task_pause", "task_step_failure"}:
                     task_status = AgentTaskStatus.PAUSED.value
                     phase = "checkpointed_interrupt"
                 elif pending.get("type") == "plan_review":
@@ -1560,3 +1560,4 @@ async def run_task_worker(
             with suppress(Exception):
                 await run_task_maintenance()
             next_maintenance = time.monotonic() + task_maintenance_interval_seconds()
+

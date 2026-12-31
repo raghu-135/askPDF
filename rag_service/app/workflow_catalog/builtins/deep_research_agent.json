@@ -246,7 +246,8 @@
             "route_fn": "deep_task_planner_route",
             "routes": {
               "review": "task_plan_review_gate",
-              "schedule": "deep_task_scheduler"
+              "schedule": "deep_task_scheduler",
+              "pause": "task_pause_gate"
             }
           },
           {
@@ -285,7 +286,8 @@
               "replan": "deep_task_planner",
               "synthesize": "deep_task_synthesizer",
               "pause": "task_pause_gate",
-              "fail": "finalizer"
+              "fail": "finalizer",
+              "cancel": "finalizer"
             }
           },
           {
@@ -308,7 +310,8 @@
             "routes": {
               "continue": "deep_task_scheduler",
               "steer": "deep_task_planner",
-              "accept_partial": "finalizer"
+              "accept_partial": "finalizer",
+              "pause": "task_pause_gate"
             }
           },
           {

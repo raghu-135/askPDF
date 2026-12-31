@@ -125,7 +125,7 @@ def test_non_terminal_todo_ids_helper():
 
 
 @pytest.mark.asyncio
-async def test_invoke_tool_for_node_raises_browser_invalid_url(monkeypatch):
+async def test_invoke_tool_for_node_returns_browser_validation_error(monkeypatch):
     from langgraph_runtime.workflows import runtime_invocation
 
     class _FailingExecutor:
@@ -151,71 +151,6 @@ async def test_invoke_tool_for_node_raises_browser_invalid_url(monkeypatch):
             started=0.0,
         )
     assert error.value.code == "browser_invalid_url"
-
-
-@pytest.mark.asyncio
-async def test_subagent_browser_invalid_url_fails_without_second_model_turn(monkeypatch):
-    model_calls = 0
-
-    async def fake_call_model(*args, **kwargs):
-        nonlocal model_calls
-        model_calls += 1
-        return ('{"action":"tool","tool":"browser_navigate"}', {})
-
-    def fake_tool_input(decision, tool_name, default_query):
-        return {"url": "BLEU benchmark site"}, None
-
-    async def failing_tool(*args, **kwargs):
-        raise AgentRuntimeError(
-            "browser_invalid_url",
-            "URL must include a host.",
-            retryable=False,
-        )
-
-    monkeypatch.setattr(deep_research_nodes, "_call_model", fake_call_model)
-    monkeypatch.setattr(deep_research_nodes, "_subagent_tool_input_or_observation", fake_tool_input)
-    monkeypatch.setattr(deep_research_nodes, "invoke_tool_for_node", failing_tool)
-    monkeypatch.setattr(deep_research_nodes, "tool_config_for_node", lambda *args, **kwargs: config)
-    monkeypatch.setattr(deep_research_nodes, "append_tool_event_for_node", lambda *args, **kwargs: None)
-
-    from langgraph_runtime.workflows.deep_research_execution import CallbackCancellationToken
-
-    class _FakeServices:
-        cancellation = CallbackCancellationToken(lambda: False)
-
-        async def consume_budget(self, *args, **kwargs):
-            return {}
-
-        def execution_span(self):
-            return __import__("contextlib").nullcontext()
-
-    services = _FakeServices()
-    state = {
-        "question": "Research BLEU",
-        "task_plan": {"objective": "Research BLEU", "success_criteria": []},
-        "task_limits": {"max_tool_calls_per_subagent": 3},
-        "allowed_tool_ids": [],
-    }
-    config: dict = {"configurable": {"agent_run_id": "run-1"}}
-    item = {"todo": {"id": "todo-1", "profile_id": "browser_researcher", "title": "Browse"}}
-    with pytest.raises(AgentRuntimeError) as error:
-        await deep_research_nodes._invoke_profile_tools_loop(
-            state,
-            config,
-            item,
-            services,
-            ["browser_navigate"],
-            [],
-            3,
-            [],
-            objective="Research BLEU",
-            work_item="Browse",
-            query="Research BLEU",
-            todo=item["todo"],
-            tool_call_ids=[],
-        )
-    assert error.value.code == "browser_invalid_url"
-    assert model_calls == 1
 
 
 @pytest.mark.asyncio

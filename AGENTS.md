@@ -1,5 +1,16 @@
 # Agent notes
 
+## Model output (hard review rule)
+
+Never silently change model output: no rewriting, aliasing, coercion, guessing, defaults, normalization, JSON extracted from prose, or canned substitution. Follow the Pydantic AI / LangGraph ToolNode / Instructor pattern:
+
+1. **Constrain** — strict provider JSON schemas (structured outputs) wherever supported.
+2. **Validate strictly** — reject invalid shapes; do not repair in application code.
+3. **Feed back** — on validation failure, return the exact error to the model in the same conversation (for tools, as an error tool result tied to `tool_call_id`) via the shared `MODEL_OUTPUT_MAX_RETRIES` budget; record every attempt in the trace (`runtime_protocol/model_output_retry.py`, `langgraph_runtime/workflows/model_output_loop.py`).
+4. **Fail clearly** — when the budget is exhausted, fail with a code that lists all attempts. Infrastructure errors (connection, timeout, config, permission) fail immediately and are not sent back to the model.
+
+Improve prompts instead of adding compatibility shims.
+
 ## Context window and prefetch
 
 User-facing **initial retrieval budget** sliders apply only at `context_loader`
@@ -118,3 +129,4 @@ debug port (`control_backend: cdp` in `/health`). Pelorus / Pixelflux Computer U
 **deferred** on the current X11 + Brave image (`PELORUS=false` in Compose); do not add
 Pelorus-only paths in feature PRs unless the image gains a supported desktop-control
 stack again.
+

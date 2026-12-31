@@ -51,6 +51,10 @@ def test_product_todo_model_rejects_requires_thread_capture_on_non_browser():
             title="Doc",
             description="d",
             completion_criteria="c",
+            dependency_ids=[],
+            priority=50,
+            required=True,
+            evidence_expectations=[],
             profile_id=SubagentProfileId.DOCUMENT,
             requires_thread_capture=True,
         )
@@ -75,9 +79,9 @@ def test_product_manifest_reload_preserves_source_refs_for_grounding():
             },
         },
     ]
-    doc_cite = f"doc:{file_hash}:c-7"
-    assert doc_cite in manifest_citation_id_set(manifest)
-    draft = {"operation": "create", "title": "R", "source": f'<Cite id="{doc_cite}"/>'}
+    src_cite = f"src_{file_hash}"
+    assert src_cite in manifest_citation_id_set(manifest)
+    draft = {"operation": "create", "title": "R", "source": f'<Cite id="{src_cite}"/>'}
     assert canvas_draft_grounded_in_manifest(draft, manifest) is True
 
 

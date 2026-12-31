@@ -19,6 +19,7 @@ import {
   deepResearchReadOnlySeedHelperText,
 } from '../lib/composer-seed-routing';
 import { isAgentTaskContractInvalid, validateAgentTaskContract } from '../lib/agent-task-contract';
+import { buildDeepResearchTaskPanelResumePayload } from '../lib/deep-research-task-panel-resume';
 import {
   API_BASE,
   commandAgentTask,
@@ -46,6 +47,7 @@ import {
   type AgentRunResumeAction,
   type AgentDefinitionCatalogEntry,
 } from '../lib/api';
+import { AgentRunResumeAction as AgentRunResumeActionValue } from '../lib/enums';
 import {
   isRunOwnedBySelectedTask,
   isTerminalAgentTaskEvent,
@@ -752,14 +754,9 @@ export default function DeepResearchTaskPanel({
     setDecisionError('');
     try {
       await resumeAgentRun(selectedRun.id, {
-        action,
-        interrupt_id: pending.interrupt_id,
-        resume_token: pending.resume_token,
-        resume_version: pending.resume_version,
-        thread_id: threadId,
+        ...buildDeepResearchTaskPanelResumePayload(pending, action, threadId),
         selected_option_ids: options?.selectedOptionIds,
         edited_payload: options?.editedPayload,
-        client_metadata: { source: 'deep_research_task_panel' },
         approval_scope: options?.approvalScope === 'deny' ? undefined : options?.approvalScope,
       });
       await refresh();
@@ -1197,8 +1194,37 @@ export default function DeepResearchTaskPanel({
     </>}
     transcript={reviewPanelOpen ? undefined : timelineTranscript}
     decision={invalidInterruptContract ? <Alert severity="error" sx={{ m: 2 }}>This human-input request has an invalid runtime response contract.</Alert> : !decisionVisible ? undefined : pendingInterrupt && isTaskPauseInterrupt(pendingInterrupt) ? <Box sx={{ p: 2 }}>
-      <Typography variant="subtitle2">Deep research paused</Typography>
-      <Typography variant="body2" color="text.secondary">The task is paused at a durable checkpoint. Use Resume to continue or Cancel to stop the task.</Typography>
+      <Typography variant="subtitle2">
+        {pendingInterrupt.type === 'task_step_failure' ? 'Research step failed' : 'Deep research paused'}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {pendingInterrupt.type === 'task_step_failure'
+          ? 'A required step failed after exhausting model-output retries. Retry the step with a fresh budget or cancel the run.'
+          : 'The task is paused at a durable checkpoint. Use Resume to continue or Cancel to stop the task.'}
+      </Typography>
+      {pendingInterrupt.type === 'task_step_failure' && pendingInterrupt.step_failure ? (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {(pendingInterrupt.step_failure as { error_code?: string; error_message?: string }).error_code}:{' '}
+          {(pendingInterrupt.step_failure as { error_message?: string }).error_message}
+          {Array.isArray((pendingInterrupt.step_failure as { attempts?: unknown[] }).attempts)
+            && (pendingInterrupt.step_failure as { attempts: unknown[] }).attempts.length > 0 ? (
+              <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2 }}>
+                {(pendingInterrupt.step_failure as { attempts: Array<{ attempt?: number; validation_errors?: string[] }> }).attempts.map((entry) => (
+                  <Typography component="li" key={String(entry.attempt)} variant="caption" display="block">
+                    Attempt {entry.attempt ?? '?'}
+                    {entry.validation_errors?.length ? `: ${entry.validation_errors.join('; ')}` : ''}
+                  </Typography>
+                ))}
+              </Box>
+            ) : null}
+        </Alert>
+      ) : null}
+      {pendingInterrupt.type === 'task_step_failure' ? (
+        <Box sx={{ display: 'flex', gap: 1, mt: 1.5 }}>
+          <Button size="small" variant="contained" disabled={Boolean(decisionSubmitting)} onClick={() => void decide(AgentRunResumeActionValue.Retry)}>Retry step</Button>
+          <Button size="small" variant="outlined" color="error" disabled={Boolean(decisionSubmitting)} onClick={() => void decide(AgentRunResumeActionValue.Cancel)}>Cancel run</Button>
+        </Box>
+      ) : null}
       {decisionError ? <Alert severity="error" sx={{ mt: 1 }}>{decisionError}</Alert> : null}
     </Box> : pendingInterrupt && isBudgetReview ? <ResizableDecisionPanel
       title={pendingInterrupt.title || 'Research budget reached'}
@@ -1470,3 +1496,4 @@ export default function DeepResearchTaskPanel({
     </Box>}
   />;
 }
+

@@ -157,3 +157,4 @@ def evidence_segment(*, kind: str, content: Any, source: Dict[str, Any], raw_sco
         "locator": locator,
         "raw_score": raw_score,
     }
+

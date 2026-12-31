@@ -46,6 +46,8 @@ export const AgentRunResumeAction = {
   Reject: 'reject',
   Edit: 'edit',
   ContinueWithout: 'continue_without',
+  Retry: 'retry',
+  Cancel: 'cancel',
 } as const;
 export type AgentRunResumeAction = typeof AgentRunResumeAction[keyof typeof AgentRunResumeAction];
 
@@ -164,3 +166,4 @@ export const BuiltinAgentNodeType = {
   GroundedAnswerVerifier: 'grounded_answer_verifier',
 } as const;
 export type BuiltinAgentNodeType = typeof BuiltinAgentNodeType[keyof typeof BuiltinAgentNodeType];
+

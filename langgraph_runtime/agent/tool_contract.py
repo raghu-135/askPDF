@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from langchain_core.runnables import RunnableConfig
 
-from langgraph_runtime.workflows.trace import artifact_summary, compact_preview, refs_from_artifacts
+from runtime_protocol.trace import artifact_summary, compact_preview, refs_from_artifacts
 from runtime_protocol.tool_contract import (
     ToolError as _CanonicalToolError,
     ToolErrorCode as _CanonicalToolErrorCode,
@@ -313,3 +313,4 @@ ToolMetrics = _CanonicalToolMetrics
 ToolTrace = _CanonicalToolTrace
 ToolResult = _CanonicalToolResult
 normalize_tool_result = _canonical_normalize_tool_result
+

@@ -187,20 +187,25 @@ class DeepResearchTodoProposal(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     description: str = Field(min_length=1, max_length=4_000)
     completion_criteria: str = Field(min_length=1, max_length=2_000)
-    dependency_ids: List[str] = Field(default_factory=list, max_length=50)
-    priority: int = Field(default=50, ge=0, le=100)
-    required: bool = True
+    dependency_ids: List[str] = Field(max_length=50)
+    priority: int = Field(ge=0, le=100)
+    required: bool
     profile_id: SubagentProfileId
-    evidence_expectations: List[str] = Field(default_factory=list, max_length=20)
-    requires_thread_capture: bool = False
+    evidence_expectations: List[str] = Field(max_length=20)
+    requires_thread_capture: bool
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        todo_id = str(value or "").strip()
+        if not todo_id or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", todo_id):
+            raise ValueError("todo id must start with a letter or number and contain only letters, numbers, _, ., or -")
+        return todo_id
 
     @model_validator(mode="after")
-    def normalize_id(self):
-        normalized = re.sub(r"[^a-zA-Z0-9_.-]+", "-", self.id.strip()).strip("-")
-        if not normalized:
-            raise ValueError("todo id must contain a letter or number")
-        self.id = normalized
-        self.dependency_ids = list(dict.fromkeys(self.dependency_ids))
+    def validate_todo_constraints(self):
+        if len(self.dependency_ids) != len(set(self.dependency_ids)):
+            raise ValueError("dependency_ids must not contain duplicates")
         if self.id in self.dependency_ids:
             raise ValueError("todo cannot depend on itself")
         if self.profile_id != SubagentProfileId.BROWSER and self.requires_thread_capture:
@@ -212,11 +217,11 @@ class DeepResearchPlanProposal(BaseModel):
     model_config = ConfigDict(extra="forbid")
     objective: str = Field(min_length=1, max_length=20_000)
     success_criteria: List[str] = Field(min_length=1, max_length=20)
-    assumptions: List[str] = Field(default_factory=list, max_length=20)
-    constraints: List[str] = Field(default_factory=list, max_length=20)
+    assumptions: List[str] = Field(max_length=20)
+    constraints: List[str] = Field(max_length=20)
     todos: List[DeepResearchTodoProposal] = Field(min_length=1, max_length=50)
-    incorporated_correction_ids: List[str] = Field(default_factory=list, max_length=100)
-    plan_repair_warnings: List[str] = Field(default_factory=list, max_length=50)
+    incorporated_correction_ids: List[str] = Field(max_length=100)
+    plan_repair_warnings: List[str] = Field(max_length=50)
 
     @model_validator(mode="after")
     def validate_dag(self):
@@ -256,8 +261,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
     document_id: Optional[str] = Field(default=None, max_length=256)
     source_id: Optional[str] = Field(default=None, max_length=256)
     section_id: Optional[str] = Field(default=None, max_length=256)
-    page_start: Optional[int] = Field(default=None, ge=1, le=10_000)
-    page_end: Optional[int] = Field(default=None, ge=1, le=10_000)
+    pages: Optional[str] = Field(default=None, max_length=64)
     char_budget: Optional[int] = Field(default=None, ge=1_000, le=48_000)
     query: Optional[str] = Field(default=None, max_length=4000)
     url: Optional[str] = Field(default=None, max_length=4000)
@@ -291,8 +295,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
             "document_id",
             "source_id",
             "section_id",
-            "page_start",
-            "page_end",
+            "pages",
             "char_budget",
             "query",
             "url",
@@ -345,3 +348,4 @@ class DeepResearchSubagentResult(BaseModel):
             except (TypeError, ValueError):
                 continue
         return normalized
+

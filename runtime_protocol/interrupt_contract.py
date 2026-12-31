@@ -16,6 +16,7 @@ PENDING_INTERRUPT_RESPONSE_OPERATIONS = frozenset({
 
 PRODUCT_TASK_INTERRUPT_TYPES = frozenset({
     "task_pause",
+    "task_step_failure",
     "plan_review",
     "budget_review",
     "incomplete_result_review",
@@ -47,6 +48,7 @@ TOOL_APPROVAL_RESPONSE_OPERATIONS = frozenset({
 TYPE_TO_RESPONSE_OPERATIONS: dict[str, frozenset[str]] = {
     TOOL_APPROVAL_INTERRUPT_TYPE: TOOL_APPROVAL_RESPONSE_OPERATIONS,
     "task_pause": frozenset({"run.resume"}),
+    "task_step_failure": frozenset({"run.resume"}),
     "plan_review": frozenset({"task.plan_review.respond"}),
     "budget_review": frozenset({"task.budget_review.respond"}),
     "incomplete_result_review": frozenset({"task.result_review.respond"}),

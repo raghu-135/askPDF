@@ -1,6 +1,5 @@
 from langgraph_runtime.agent.citation_display import (
     build_citation_display_map,
-    doc_id_fallback_label,
     manifest_entry_display_label,
 )
 
@@ -42,6 +41,3 @@ def test_build_citation_display_map_persist_shaped_tool_output():
     assert mapping
     assert any("paper.pdf" in label for label in mapping.values())
 
-
-def test_doc_id_fallback_label_parses_locator():
-    assert doc_id_fallback_label("doc:abc:12") == "document, page 12"

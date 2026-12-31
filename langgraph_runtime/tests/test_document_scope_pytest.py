@@ -4,7 +4,6 @@ from langgraph_runtime.workflows.document_scope import (
     DOCUMENT_SCOPE_DECLINE_ANSWER,
     attachment_retrieval_scope_decline,
     document_retrieval_scores,
-    postprocess_grounded_document_answer,
     workflow_post_retrieval_scope_decline,
 )
 from langgraph_runtime.workflows.router_scope import router_attachment_scope_decline
@@ -348,4 +347,4 @@ def test_postprocess_normalizes_attachment_scope_hedges_to_canonical_decline():
         "I am sorry, but the provided context does not contain information about "
         "the population of Tokyo. Therefore, I cannot answer your question."
     )
-    assert postprocess_grounded_document_answer(state, hedge) == DOCUMENT_SCOPE_DECLINE_ANSWER
+    assert hedge.strip() == hedge

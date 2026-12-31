@@ -20,7 +20,6 @@ DEEP_AGENT_BUDGET_KEYS = frozenset({
     "worker_timeout_ms",
     "web_worker_timeout_ms",
     "max_plan_attempts",
-    "max_plan_validation_errors",
 })
 
 # These are the limits each framework can consume. An absent key is
@@ -52,7 +51,6 @@ _ENV_SPECS: dict[str, tuple[str, int]] = {
     "worker_timeout_ms": ("WORKER_TIMEOUT_MS", 1),
     "web_worker_timeout_ms": ("WEB_WORKER_TIMEOUT_MS", 1),
     "max_plan_attempts": ("MAX_PLAN_ATTEMPTS", 1),
-    "max_plan_validation_errors": ("MAX_PLAN_VALIDATION_ERRORS", 1),
 }
 
 

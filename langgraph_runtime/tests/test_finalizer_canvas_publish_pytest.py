@@ -9,7 +9,7 @@ from runtime_protocol.tests.manifest_fixtures import persist_shaped_search_manif
 @pytest.mark.asyncio
 async def test_finalizer_surfaces_required_canvas_publish_failure():
     file_hash = "a" * 32
-    source_id = f"doc:{file_hash}:c-1"
+    source_id = f"src_{file_hash}"
     draft = {
         "operation": "create",
         "title": "Summary",
@@ -75,3 +75,4 @@ async def test_finalizer_blocks_ungrounded_canvas_when_publish_required():
         result = await finalizer_node(state, {"configurable": {}})
 
     assert result.get("task_canvas_publish_failed", {}).get("code") == "publish_canvas_ungrounded"
+

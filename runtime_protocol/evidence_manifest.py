@@ -18,76 +18,69 @@ READ_CONTEXT_TOKEN_BUDGET_MAX = 8_000
 CONTENT_MANIFEST_KINDS = frozenset({"tool_output", "context_summary"})
 
 
-def truncate_subagent_summary(text: str) -> str:
-    return str(text or "")[:SUBAGENT_RESULT_SUMMARY_MAX_CHARS]
+class SubagentSummaryTooLarge(ValueError):
+    """Subagent summary exceeded the protocol limit."""
 
 
-def citation_aliases_for_source(source: Mapping[str, Any]) -> set[str]:
-    """All lowercase cite ids for one retrieval source (single source of truth for aliases)."""
+def validate_subagent_summary_size(text: str) -> str:
+    """Return summary text when within protocol limits; raise for model-output retry feedback."""
 
-    aliases: set[str] = set()
-    primary = cite_id_for_retrieval_source(source)
-    if primary:
-        aliases.add(primary.lower())
-    for key in ("source_id", "canonical_source_id", "id"):
-        raw = str(source.get(key) or "").strip().lower()
-        if not raw:
-            continue
-        if raw.startswith(("doc:", "web:", "src_", "memory:", "conversation:")):
-            aliases.add(raw)
-        elif SOURCE_IDENTIFIER_PATTERN.fullmatch(raw):
-            aliases.add(raw)
-    file_hash = str(source.get("file_hash") or source.get("document_id") or "").strip().lower()
-    chunk_id = source.get("chunk_id")
-    if file_hash and _FILE_HASH_OK(file_hash) and chunk_id not in (None, ""):
-        token = str(chunk_id).strip()
-        locator = token if token.startswith(("c-", "s-")) else f"c-{token}"
-        if SOURCE_IDENTIFIER_PATTERN.fullmatch(locator):
-            aliases.add(f"doc:{file_hash}:{locator}")
-    return aliases
+    value = str(text or "")
+    if len(value) > SUBAGENT_RESULT_SUMMARY_MAX_CHARS:
+        raise SubagentSummaryTooLarge(
+            f"subagent summary exceeds {SUBAGENT_RESULT_SUMMARY_MAX_CHARS} characters"
+        )
+    return value
 
 
-def _FILE_HASH_OK(value: str) -> bool:
-    return len(value) == 32 and all(ch in "0123456789abcdef" for ch in value)
-
-
-def citation_aliases_for_manifest_entry(entry: Mapping[str, Any]) -> set[str]:
-    aliases: set[str] = set()
-    kind = str(entry.get("kind") or "").strip()
-    if kind == "retrieval_source":
-        return citation_aliases_for_source(entry)
-    if kind in CONTENT_MANIFEST_KINDS or not kind:
-        source_refs = entry.get("source_refs")
-        sources: list[Any] = []
-        if isinstance(source_refs, Mapping):
-            sources = list(source_refs.get("sources") or [])
-        elif isinstance(entry.get("sources"), list):
-            sources = list(entry.get("sources") or [])
-        for source in sources:
-            if isinstance(source, Mapping):
-                aliases |= citation_aliases_for_source(source)
-        if entry.get("source_id") or entry.get("chunk_id") or entry.get("file_hash"):
-            aliases |= citation_aliases_for_source(entry)
-    else:
-        for key in ("source_id", "id", "canonical_source_id"):
-            raw = str(entry.get(key) or "").strip().lower()
-            if raw:
-                aliases.add(raw)
-    return aliases
 
 
 def manifest_citation_id_set(manifest: Any) -> set[str]:
-    """Lowercase cite ids for grounding, critic prompts, and canvas publish checks."""
+    """Exact canonical cite ids (lowercase) for grounding and validation — no alias expansion."""
 
     ids: set[str] = set()
     if not isinstance(manifest, list):
         return ids
+    entries: list[Mapping[str, Any]] = []
     for entry in manifest:
         if isinstance(entry, Mapping):
-            ids |= citation_aliases_for_manifest_entry(entry)
+            entries.append(entry)
     for entry in manifest_entries_for_grounding(manifest):
-        if isinstance(entry, Mapping):
-            ids |= citation_aliases_for_manifest_entry(entry)
+        if isinstance(entry, Mapping) and entry not in entries:
+            entries.append(entry)
+    for entry in entries:
+        ids |= _exact_cite_ids_for_manifest_entry(entry)
+    return ids
+
+
+def _exact_cite_ids_for_manifest_entry(entry: Mapping[str, Any]) -> set[str]:
+    ids: set[str] = set()
+    kind = str(entry.get("kind") or "").strip()
+    if kind == "retrieval_source":
+        cite_id = cite_id_for_retrieval_source(entry)
+        if cite_id:
+            ids.add(cite_id.lower())
+        return ids
+    sources: list[Any] = []
+    source_refs = entry.get("source_refs")
+    if isinstance(source_refs, Mapping):
+        sources = list(source_refs.get("sources") or [])
+    elif isinstance(entry.get("sources"), list):
+        sources = list(entry.get("sources") or [])
+    for source in sources:
+        if isinstance(source, Mapping):
+            cite_id = cite_id_for_retrieval_source(source)
+            if cite_id:
+                ids.add(cite_id.lower())
+    if not sources and (entry.get("source_id") or entry.get("file_hash") or entry.get("chunk_id")):
+        cite_id = cite_id_for_retrieval_source(entry)
+        if cite_id:
+            ids.add(cite_id.lower())
+    elif not sources:
+        for key in ("source_id", "canonical_source_id"):
+            raw = str(entry.get(key) or "").strip()
+            if raw:
+                ids.add(raw.lower())
     return ids
 
 
@@ -254,16 +247,17 @@ def manifest_has_document_evidence(manifest: Any) -> bool:
 
 
 def citation_menu_rows_from_manifest(manifest: Any, *, limit: int = 40) -> list[dict[str, Any]]:
-    """Build citation menu rows using only cite ids from the shared alias contract."""
+    """Build citation menu rows using one canonical cite id per manifest entry."""
 
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for entry in manifest_entries_for_grounding(manifest):
         if not isinstance(entry, Mapping):
             continue
-        cite_ids = sorted(citation_aliases_for_manifest_entry(entry))
-        if not cite_ids:
+        source_id = str(cite_id_for_retrieval_source(entry) or "").strip()
+        if not source_id or source_id in seen:
             continue
+        seen.add(source_id)
         summary = entry.get("summary")
         label = str(
             entry.get("file_name")
@@ -273,16 +267,12 @@ def citation_menu_rows_from_manifest(manifest: Any, *, limit: int = 40) -> list[
         )[:160]
         page = entry.get("page_start") or entry.get("page")
         sentence_ids = entry.get("sentence_ids") if isinstance(entry.get("sentence_ids"), list) else []
-        for source_id in cite_ids:
-            if source_id in seen:
-                continue
-            seen.add(source_id)
-            rows.append({
-                "source_id": source_id,
-                "label": label,
-                "page": page,
-                "sentence_ids": sentence_ids[:5] if sentence_ids else [],
-            })
-            if len(rows) >= limit:
-                return rows
+        rows.append({
+            "source_id": source_id,
+            "label": label,
+            "page": page,
+            "sentence_ids": sentence_ids[:5] if sentence_ids else [],
+        })
+        if len(rows) >= limit:
+            return rows
     return rows

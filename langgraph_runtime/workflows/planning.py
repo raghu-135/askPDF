@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from langgraph_runtime.workflows.enums import PlannerRiskLevel, PlannerRoute, PLANNER_ROUTES, ToolContractId, WorkflowNodeType
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 from langgraph_runtime.workflows.external_research import (
     BROWSER_TOOL_CONTRACT_IDS,
     web_worker_enabled_flags,
@@ -164,6 +164,12 @@ def worker_decision_contract_errors(
             errors.append(f"worker_decisions[{index}] must be an object")
             continue
         worker_id = decision.get("worker_node_id")
+        if not isinstance(worker_id, str):
+            errors.append(f"worker_decisions[{index}].worker_node_id must be a string")
+            continue
+        if worker_id != worker_id.strip():
+            errors.append(f"worker_decisions[{index}].worker_node_id must not contain leading or trailing whitespace")
+            continue
         if worker_id not in available:
             errors.append(f"worker_decisions[{index}].worker_node_id must be an exact available worker id")
             continue
@@ -204,50 +210,29 @@ def selected_worker_decisions(parsed: Dict[str, Any], *, worker_nodes: Any) -> L
         if not isinstance(decision, dict) or decision.get("selected") is not True:
             continue
         worker_id = decision.get("worker_node_id")
-        if worker_id not in available or worker_id in seen:
+        if not isinstance(worker_id, str) or worker_id not in available or worker_id in seen:
             continue
         seen.add(worker_id)
         selected.append(decision)
     return selected
 
 
-def worker_decisions_need_coverage_review(parsed: Dict[str, Any], *, require_route: bool = True) -> bool:
-    """Review every valid executable plan once; the review remains model-semantic."""
-
-    if require_route and parsed.get("route") != PlannerRoute.EXECUTE.value:
-        return False
-    decisions = parsed.get("worker_decisions")
-    if not isinstance(decisions, list):
-        return False
-    return bool(decisions)
-
-
 def _resolve_worker_reference(value: Any, *, by_id: Dict[str, Dict[str, Any]], by_type: Dict[str, List[Dict[str, Any]]]) -> Optional[str]:
-    node = None
-    if isinstance(value, str):
-        node = value
-    elif isinstance(value, dict):
-        node = value.get("node") or value.get("worker") or value.get("id")
-    if not isinstance(node, str) or not node:
+    del by_type
+    if isinstance(value, dict):
         return None
-    if node in by_id:
-        return node
-    matches = by_type.get(node) or []
-    if len(matches) == 1:
-        return str(matches[0]["id"])
-    return None
-
-
-def _resolve_required_worker_type(node_type: str, by_type: Dict[str, List[Dict[str, Any]]]) -> Optional[str]:
-    matches = by_type.get(node_type) or []
-    if len(matches) == 1:
-        return str(matches[0]["id"])
+    if not isinstance(value, str) or not value:
+        return None
+    if value != value.strip():
+        return None
+    if value in by_id:
+        return value
     return None
 
 
 def ordered_plan_steps(steps: List[str], worker_nodes: Any = None) -> List[str]:
-    ordered_ids = set(steps)
-    return [node_id for node_id in available_worker_node_ids(worker_nodes) if node_id in ordered_ids]
+    del worker_nodes
+    return list(steps)
 
 
 def normalize_clarification_options(value: Any, *, limit: int = 4, chars: int = 240) -> List[str]:
@@ -274,6 +259,88 @@ def clarification_contract_errors(parsed: Dict[str, Any]) -> List[str]:
     return []
 
 
+def execution_plan_contract_errors(
+    parsed: Dict[str, Any],
+    *,
+    use_web_search: bool,
+    use_browser_access: bool = False,
+    worker_nodes: Any = None,
+    bypass_clarification: bool = False,
+) -> List[str]:
+    """Reject legacy aliases and missing execute plans before normalization."""
+
+    errors: List[str] = []
+    route = parsed.get("route")
+    if route not in PLANNER_ROUTES:
+        errors.append("route must be one of execute, direct, or clarify")
+        return errors
+    if route == PlannerRoute.CLARIFY.value and bypass_clarification:
+        errors.append("route clarify is not allowed when clarification is disabled")
+    if "worker_decisions" in parsed and not isinstance(parsed.get("worker_decisions"), list):
+        errors.append("worker_decisions must be an array")
+        return errors
+    if isinstance(parsed.get("worker_decisions"), list):
+        errors.extend(
+            worker_decision_contract_errors(
+                parsed,
+                worker_nodes=worker_nodes,
+                use_web_search=use_web_search,
+                use_browser_access=use_browser_access,
+                require_route=False,
+            )
+        )
+        if route == PlannerRoute.EXECUTE.value and not any(
+            isinstance(item, dict) and item.get("selected") is True for item in (parsed.get("worker_decisions") or [])
+        ):
+            errors.append("execute route must select at least one worker")
+        if route in {PlannerRoute.DIRECT.value, PlannerRoute.CLARIFY.value} and any(
+            isinstance(item, dict) and item.get("selected") is True for item in (parsed.get("worker_decisions") or [])
+        ):
+            errors.append(f"{route} route must not select workers")
+        return errors
+    if "steps" in parsed and "execution_plan" not in parsed:
+        errors.append("use execution_plan instead of the legacy steps field")
+    if route == PlannerRoute.EXECUTE.value:
+        raw_steps = parsed.get("execution_plan")
+        if not isinstance(raw_steps, list) or not raw_steps:
+            errors.append("execute route requires a non-empty execution_plan array")
+        else:
+            by_type = _worker_nodes_by_type(worker_nodes)
+            by_id = {str(node["id"]): node for nodes in by_type.values() for node in nodes}
+            web_node_ids = {str(node["id"]) for node in by_type.get(WorkflowNodeType.WEB_WORKER.value, [])}
+            allow_web_worker = web_worker_enabled_flags(
+                use_web_search=use_web_search,
+                use_browser_access=use_browser_access,
+            )
+            resolved: List[str] = []
+            for step in raw_steps:
+                if isinstance(step, dict):
+                    errors.append("execution_plan entries must be worker node id strings, not objects")
+                    continue
+                if not isinstance(step, str):
+                    errors.append(f"execution_plan entry {step!r} must be a string")
+                    continue
+                if step != step.strip():
+                    errors.append("execution_plan entries must not contain leading or trailing whitespace")
+                    continue
+                node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
+                if not node_id:
+                    errors.append(f"execution_plan entry {step!r} is not a known worker id")
+                    continue
+                if node_id in resolved:
+                    errors.append(f"execution_plan contains duplicate worker id {node_id}")
+                    continue
+                resolved.append(node_id)
+            if allow_web_worker is False and any(step in web_node_ids for step in resolved):
+                errors.append("execution_plan must not include web workers when web search and browser access are disabled")
+            catalog_order = [
+                node_id for node_id in available_worker_node_ids(worker_nodes) if node_id in set(resolved)
+            ]
+            if resolved != catalog_order:
+                errors.append("execution_plan must list worker node ids in catalog order without reordering")
+    return errors
+
+
 def normalize_execution_plan(
     parsed: Dict[str, Any],
     *,
@@ -283,49 +350,26 @@ def normalize_execution_plan(
     bypass_clarification: bool = False,
     worker_nodes: Any = None,
 ) -> Dict[str, Any]:
-    route = parsed.get("route") if parsed.get("route") in PLANNER_ROUTES else PlannerRoute.EXECUTE.value
+    del question, use_web_search, use_browser_access
+    # Contract errors run before this; normalization must not invent routes or steps.
+    route = str(parsed.get("route"))
     has_worker_decisions = isinstance(parsed.get("worker_decisions"), list)
-    required_steps = [] if has_worker_decisions else infer_required_plan_steps(question)
-    normalization_notes: List[str] = []
-    if route == PlannerRoute.CLARIFY.value and bypass_clarification:
-        route = PlannerRoute.DIRECT.value
-        normalization_notes.append("clarify_route_bypassed_by_user")
-    if route == PlannerRoute.DIRECT.value and required_steps:
-        route = PlannerRoute.EXECUTE.value
-        normalization_notes.append("direct_route_clamped_to_execute")
     selected_decisions = selected_worker_decisions(parsed, worker_nodes=worker_nodes)
     raw_steps = (
         [decision.get("worker_node_id") for decision in selected_decisions]
         if has_worker_decisions
-        else parsed.get("execution_plan") or parsed.get("steps") or []
+        else list(parsed.get("execution_plan") or [])
     )
     steps: List[str] = []
     by_type = _worker_nodes_by_type(worker_nodes)
     by_id = {str(node["id"]): node for nodes in by_type.values() for node in nodes}
-    if isinstance(raw_steps, list):
-        for step in raw_steps:
+    for step in raw_steps:
+        if has_worker_decisions:
+            node_id = step if isinstance(step, str) else None
+        else:
             node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
-            if node_id and node_id not in steps:
-                steps.append(node_id)
-    web_node_ids = {str(node["id"]) for node in by_type.get(WorkflowNodeType.WEB_WORKER.value, [])}
-    allow_web_worker = web_worker_enabled_flags(
-        use_web_search=use_web_search,
-        use_browser_access=use_browser_access,
-    )
-    if not allow_web_worker and any(step in web_node_ids for step in steps):
-        steps = [step for step in steps if step not in web_node_ids]
-        normalization_notes.append("web_worker_removed_when_web_search_disabled")
-    if route == PlannerRoute.EXECUTE.value:
-        for required_step in required_steps:
-            required_node_id = _resolve_required_worker_type(required_step, by_type)
-            if required_node_id and required_node_id not in steps:
-                steps.append(required_node_id)
-            elif required_node_id is None:
-                normalization_notes.append(f"required_{required_step}_ambiguous_or_unavailable")
-    if route == PlannerRoute.EXECUTE.value and not steps:
-        default_node_id = _resolve_required_worker_type(WorkflowNodeType.RETRIEVAL_WORKER.value, by_type)
-        steps = [default_node_id] if default_node_id else []
-        normalization_notes.append("empty_execute_plan_defaulted_to_retrieval_worker")
+        if isinstance(node_id, str) and node_id and node_id not in steps:
+            steps.append(node_id)
     steps = ordered_plan_steps(steps, worker_nodes)
     if route != PlannerRoute.EXECUTE.value:
         steps = []
@@ -344,14 +388,16 @@ def normalize_execution_plan(
         "route_reason": str(parsed.get("reason") or parsed.get("route_reason") or ""),
         "execution_plan": steps,
         "clarification_options": clarification_options if route == PlannerRoute.CLARIFY.value else None,
-        "normalization_notes": normalization_notes,
+        "normalization_notes": [],
     }
 
 
 def risk_level(value: Any) -> str:
     text = str(value or "").strip().lower()
     allowed = {level.value for level in PlannerRiskLevel}
-    return text if text in allowed else PlannerRiskLevel.MEDIUM.value
+    if text not in allowed:
+        raise ValueError(f"risk level must be one of {sorted(allowed)}")
+    return text
 
 
 def bounded_string_list(value: Any, *, limit: int = 5, chars: int = 240) -> List[str]:
@@ -390,10 +436,40 @@ def current_replan_count(state: Dict[str, Any]) -> int:
         return 0
 
 
+def evaluator_report_contract_errors(parsed: Dict[str, Any]) -> List[str]:
+    errors: List[str] = []
+    if not isinstance(parsed.get("sufficient"), bool):
+        errors.append("sufficient must be a boolean")
+    confidence = parsed.get("confidence")
+    if not isinstance(confidence, (int, float)):
+        errors.append("confidence must be a number from 0 to 1")
+    elif not 0 <= float(confidence) <= 1:
+        errors.append("confidence must be between 0 and 1")
+    for field in ("missing_evidence", "recommended_next_steps"):
+        value = parsed.get(field)
+        if not isinstance(value, list):
+            errors.append(f"{field} must be an array of strings with at most 5 items")
+        elif len(value) > 5:
+            errors.append(f"{field} must have at most 5 items")
+        elif any(not isinstance(item, str) for item in value):
+            errors.append(f"{field} items must be strings")
+    for field in ("citation_risk", "contradiction_risk"):
+        if parsed.get(field) not in {
+            PlannerRiskLevel.LOW.value,
+            PlannerRiskLevel.MEDIUM.value,
+            PlannerRiskLevel.HIGH.value,
+        }:
+            errors.append(f"{field} must be one of low, medium, or high")
+    if not isinstance(parsed.get("reason"), str):
+        errors.append("reason must be a string")
+    return errors
+
+
 def normalize_evaluator_report(parsed: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
+    del state
     sufficient = parsed.get("sufficient")
     if not isinstance(sufficient, bool):
-        sufficient = bool(state.get("evidence")) and bool(state.get("document_sources") or state.get("web_sources") or state.get("used_chat_ids"))
+        raise ValueError("sufficient must be a boolean")
     confidence = bounded_confidence(parsed.get("confidence"))
     missing_evidence = bounded_string_list(parsed.get("missing_evidence"))
     recommended_next_steps = bounded_string_list(parsed.get("recommended_next_steps"))
@@ -408,6 +484,27 @@ def normalize_evaluator_report(parsed: Dict[str, Any], state: Dict[str, Any]) ->
     }
 
 
+def replanner_execution_plan_contract_errors(
+    parsed: Dict[str, Any],
+    *,
+    use_web_search: bool,
+    use_browser_access: bool = False,
+    allowed_tool_ids: Any,
+    worker_nodes: Any = None,
+) -> List[str]:
+    errors: List[str] = []
+    if "steps" in parsed and "execution_plan" not in parsed and "worker_decisions" not in parsed:
+        errors.append("use execution_plan or worker_decisions instead of the legacy steps field")
+    if not str(parsed.get("reason") or "").strip():
+        errors.append("reason must be a non-empty string")
+    return errors + execution_plan_contract_errors(
+        parsed,
+        use_web_search=use_web_search,
+        use_browser_access=use_browser_access,
+        worker_nodes=worker_nodes,
+    )
+
+
 def normalize_replanner_execution_plan(
     parsed: Dict[str, Any],
     *,
@@ -416,12 +513,12 @@ def normalize_replanner_execution_plan(
     allowed_tool_ids: Any,
     worker_nodes: Any = None,
 ) -> Dict[str, Any]:
-    normalization_notes: List[str] = []
+    del allowed_tool_ids
     selected_decisions = selected_worker_decisions(parsed, worker_nodes=worker_nodes)
     raw_steps = (
         [decision.get("worker_node_id") for decision in selected_decisions]
         if isinstance(parsed.get("worker_decisions"), list)
-        else parsed.get("execution_plan") or parsed.get("steps") or []
+        else list(parsed.get("execution_plan") or [])
     )
     steps: List[str] = []
     by_type = _worker_nodes_by_type(worker_nodes)
@@ -431,23 +528,9 @@ def normalize_replanner_execution_plan(
             node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
             if node_id and node_id not in steps:
                 steps.append(node_id)
-    web_node_ids = {str(node["id"]) for node in by_type.get(WorkflowNodeType.WEB_WORKER.value, [])}
-    allow_web_worker = web_worker_enabled_flags(
-        use_web_search=use_web_search,
-        use_browser_access=use_browser_access,
-    )
-    if not allow_web_worker and any(step in web_node_ids for step in steps):
-        steps = [step for step in steps if step not in web_node_ids]
-        normalization_notes.append("web_worker_removed_when_web_search_disabled")
-    allowed_ids = set(allowed_tool_ids if isinstance(allowed_tool_ids, list) else [])
-    web_tools_allowed = ToolContractId.LIVE_WEB_RECON.value in allowed_ids or bool(
-        allowed_ids & BROWSER_TOOL_CONTRACT_IDS
-    )
-    if not web_tools_allowed and any(step in web_node_ids for step in steps):
-        steps = [step for step in steps if step not in web_node_ids]
-        normalization_notes.append("web_worker_removed_when_tool_disallowed")
     return {
         "execution_plan": ordered_plan_steps(steps, worker_nodes),
-        "reason": str(parsed.get("reason") or parsed.get("route_reason") or ""),
-        "normalization_notes": normalization_notes,
+        "reason": str(parsed.get("reason") or ""),
+        "normalization_notes": [],
     }
+

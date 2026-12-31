@@ -73,7 +73,6 @@ UNIT_TEST_FILES = [
     "test_canvas_v2_iframe_bundle_pytest.py",
     "test_pdf_figures_pytest.py",
     "test_view_pdf_page_pytest.py",
-    "test_canvas_v2_repair_pytest.py",
     "test_research_canvas_tool_pytest.py",
     "test_research_canvas_citation_catalog_pytest.py",
     "test_research_canvas_task_linking_pytest.py",
@@ -103,6 +102,7 @@ UNIT_TEST_FILES = [
     "test_python_undefined_names_pytest.py",
     "test_corrective_search_knowledge_evidence_pytest.py",
     "test_research_gaps_protocol_pytest.py",
+    "test_task_step_failure_resume_pytest.py",
     "test_document_visual_inspection_protocol_pytest.py",
     "test_runtime_protocol_package_pytest.py",
     "test_runtime_provider_usage_budget_pytest.py",
@@ -637,3 +637,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

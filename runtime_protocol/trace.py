@@ -231,3 +231,4 @@ def selected_and_skipped_workers(plan: Iterable[str], all_workers: Iterable[str]
     selected = [item for item in all_workers if item in set(plan)]
     skipped = [item for item in all_workers if item not in set(plan)]
     return {"selected_workers": selected, "skipped_workers": skipped}
+

@@ -37,11 +37,7 @@ from runtime_protocol.deep_research_errors import deep_research_incomplete_todos
 from runtime_protocol.deep_research_todo import NON_TERMINAL_TODO_STATUSES, non_terminal_todo_ids
 from runtime_protocol.research_gaps import (
     canvas_gap_blocks_result_acceptance,
-    dedupe_critic_issues,
-    filter_stale_index_readiness_gaps,
     gap_display_line,
-    guidance_waives_web_benchmarks,
-    limitation_topic_keys,
     reconcile_research_canvas_delivery_gates,
 )
 from app.services.agent_task_presentation import merge_delivery_evidence_into_gap_context
@@ -425,29 +421,13 @@ def _merge_review_display_gaps(gaps: list[str], warnings: list[dict[str, Any]]) 
 
 
 def _filter_interrupt_gaps(gaps: list[str], provisional_answer: str, task_result: Mapping[str, Any]) -> list[str]:
-    manifest: list[Any] = []
-    for key in ("task_evidence_manifest", "evidence_manifest", "artifact_manifest"):
-        value = task_result.get(key)
-        if isinstance(value, list):
-            manifest.extend(item for item in value if isinstance(item, Mapping))
-    return filter_stale_index_readiness_gaps(
-        gaps,
-        manifest=manifest,
-        evidence_texts=[provisional_answer],
-    )
+    del provisional_answer, task_result
+    return list(dict.fromkeys(gap for gap in gaps if str(gap).strip()))
 
 
 def _scrub_review_warnings(warnings: list[dict[str, Any]], gaps: list[str]) -> list[dict[str, Any]]:
-    scrubbed: list[dict[str, Any]] = []
-    for entry in warnings:
-        if str(entry.get("code") or "") != "evidence_critic_issues":
-            scrubbed.append(entry)
-            continue
-        details = dict(entry.get("details") or {})
-        issues = [str(value) for value in details.get("issues") or [] if str(value).strip()]
-        details["issues"] = dedupe_critic_issues(issues, gaps)
-        scrubbed.append({**entry, "details": details})
-    return scrubbed
+    del gaps
+    return list(warnings)
 
 
 def _task_guidance_texts(task_config: Mapping[str, Any] | None) -> list[str]:
@@ -460,13 +440,6 @@ def _task_guidance_texts(task_config: Mapping[str, Any] | None) -> list[str]:
     return texts
 
 
-def _drop_waived_web_gaps(gaps: list[str], guidance_texts: list[str]) -> list[str]:
-    if not guidance_waives_web_benchmarks(*guidance_texts):
-        return gaps
-    return [
-        gap for gap in gaps
-        if "web_off" not in limitation_topic_keys(gap)
-    ]
 
 
 async def _resolved_delivery_gap_context(
@@ -529,7 +502,6 @@ def _enrich_result_gaps(
         for value in gaps
         if gap_display_line(value)
     ))
-    merged = _drop_waived_web_gaps(merged, guidance_texts or [])
     limits = budget.get("tranche_limits") if isinstance(budget.get("tranche_limits"), Mapping) else {}
     usage = budget.get("tranche_usage") if isinstance(budget.get("tranche_usage"), Mapping) else {}
     tool_limit = int(limits.get("tool_calls") or 0) if limits else 0
@@ -1227,10 +1199,28 @@ async def apply_runtime_task_delta(
                 if todo.status == "completed" and status != "completed":
                     continue
                 changed = status != todo.status
+                manual_retry = bool(change.get("manual_step_failure_retry"))
+                prior_status = str(todo.status or "")
                 todo.status = status
                 todo.progress = 100 if status == "completed" else max(0, min(100, int(change.get("progress") or todo.progress)))
-                todo.attempt = max(todo.attempt, int(change.get("attempt") or 0))
-                todo.result_summary = str(change.get("result_summary") or todo.result_summary or "")[:12_000] or None
+                if manual_retry or (prior_status in {"failed", "blocked"} and status == "pending"):
+                    todo.attempt = max(1, int(change.get("attempt") or 1))
+                    if change.get("result_summary") is None:
+                        todo.result_summary = None
+                    if change.get("terminal_reason") is None and "terminal_reason" in change:
+                        todo.terminal_reason = None
+                else:
+                    todo.attempt = max(todo.attempt, int(change.get("attempt") or 0))
+                if change.get("result_summary") is not None:
+                    summary_text = str(change.get("result_summary") or "").strip()
+                    if summary_text:
+                        from runtime_protocol.evidence_manifest import validate_subagent_summary_size
+
+                        todo.result_summary = validate_subagent_summary_size(summary_text)
+                    else:
+                        todo.result_summary = None
+                elif not manual_retry and prior_status not in {"failed", "blocked"}:
+                    pass
                 replace_jsonb_field(todo, "artifact_ids_json", translated_artifacts(change.get("artifact_ids") or todo.artifact_ids_json or []))
                 todo.updated_revision, todo.version, todo.updated_at = max(todo.updated_revision, plan_revision), todo.version + 1, utc_now()
                 if changed:
@@ -1636,3 +1626,4 @@ async def apply_runtime_task_delta(
                 applied_runtime_plan_revision=applied_runtime_plan_revision,
             ))
     return artifact_ids
+

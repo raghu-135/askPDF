@@ -19,7 +19,7 @@ from langgraph_runtime.workflows.evidence import (
     state_evidence_refs,
 )
 from langgraph_runtime.workflows.enums import NodeEventStatus, RouterRoute, WorkflowNodeType
-from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
+from runtime_protocol.evidence_contract import normalized_canonical_source_id
 from langgraph_runtime.workflows.corrective_contracts import CORRECTIVE_BUDGET_REASONS, CORRECTIVE_WORKFLOW_ID
 from langgraph_runtime.workflows.parallel_contracts import PARALLEL_REFERENCE_WORKFLOW_ID
 from langgraph_runtime.workflows.corrective_nodes import (
@@ -32,7 +32,6 @@ from langgraph_runtime.workflows.clarification_terminal import clarification_ter
 from langgraph_runtime.workflows.workers import _evidence_packet_scores_for_trace
 from langgraph_runtime.workflows.document_scope import (
     merged_state_document_sources,
-    postprocess_grounded_document_answer,
     suppress_attachment_scope_decline_for_dialogue,
 )
 from langgraph_runtime.workflows.router_scope import router_attachment_scope_decline
@@ -53,7 +52,7 @@ from langgraph_runtime.workflows.runtime_invocation import (
     log_node_end,
 )
 from langgraph_runtime.workflows.state import RouterRagState
-from langgraph_runtime.workflows.trace import compact_preview, prompt_summary
+from runtime_protocol.trace import compact_preview, prompt_summary
 from langgraph_runtime.models.llm import execution_model_client, get_llm as _default_get_llm
 
 
@@ -176,7 +175,6 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         },
         "prompt_summary": prompt_details,
     }
-    previous_answer = str(state.get("final_answer") or "").strip()
     published = await synthesize_with_canvas_publish(
         llm,
         [
@@ -189,24 +187,6 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         started=started,
         failure_data=failure_data,
     )
-    if node_name in {
-        WorkflowNodeType.SYNTHESIZER.value,
-        WorkflowNodeType.ANSWER_REVISER.value,
-        WorkflowNodeType.DIRECT_ANSWER.value,
-    } and not str(published.get("answer") or "").strip():
-        published = await synthesize_with_canvas_publish(
-            llm,
-            [
-                SystemMessage(content=messages["system"]),
-                HumanMessage(content=messages["human"]),
-            ],
-            state=state,
-            config=config,
-            node=node_name,
-            started=started,
-            failure_data=failure_data,
-            bind_publish_tools=False,
-        )
     response = published["response"]
     answer_revision_empty = False
     answer_text_raw = str(published.get("answer") or "").strip()
@@ -216,16 +196,12 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         WorkflowNodeType.DIRECT_ANSWER.value,
     }:
         if not answer_text_raw:
-            if previous_answer:
-                published = {**published, "answer": previous_answer}
-                answer_revision_empty = node_name == WorkflowNodeType.ANSWER_REVISER.value
-            else:
-                raise AgentRuntimeError(
-                    "answer_empty",
-                    "The answer synthesizer returned no user-facing content.",
-                    retryable=True,
-                    details={"node": node_name},
-                )
+            raise AgentRuntimeError(
+                "answer_empty",
+                "The answer synthesizer returned no user-facing content.",
+                retryable=True,
+                details={"node": node_name},
+            )
     data = {
         "status": NodeEventStatus.COMPLETED.value,
         "input_refs": state_evidence_refs(state) or prefetch_refs(state.get("pre_fetch_bundle") or {}),
@@ -262,13 +238,9 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         "synthesizer_context_chars": len(str(context or "")),
     }
     log_node_end(state, node_name, started, data)
-    from runtime_protocol.research_gaps import finalize_canvas_answer_prose
-
     answer_text = published["answer"]
     if published.get("published"):
-        answer_text = finalize_canvas_answer_prose(answer_text, canvas_published=True)
-    if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
-        answer_text = postprocess_grounded_document_answer(state, answer_text)
+        answer_text = str(answer_text or "").strip()
     update: Dict[str, Any] = {
         "final_answer": answer_text,
         "reasoning": published["reasoning"],
@@ -292,6 +264,18 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
 
 async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[str, Any]:
     started = time.perf_counter()
+    if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
+        data = {
+            "status": NodeEventStatus.COMPLETED.value,
+            "event_name": "task_cancelled",
+            "answer_chars": 0,
+        }
+        log_node_end(state, WorkflowNodeType.FINALIZER.value, started, data)
+        return {
+            "status": "cancelled",
+            "final_answer": "",
+            "node_events": append_event(state, WorkflowNodeType.FINALIZER.value, data, started=started, config=config),
+        }
     if state.get("workflow_id") == CORRECTIVE_WORKFLOW_ID and (
         state.get("grounded_answer_route") == "finalize_cautious"
         or state.get("corrective_retrieval_route") == "insufficient"
@@ -385,7 +369,6 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
             )
         if gaps:
             answer += "\n\nUnresolved evidence gaps:\n" + "\n".join(f"- {gap}" for gap in gaps)
-        answer = postprocess_grounded_document_answer(state, answer)
         reason = str(state.get("corrective_budget_exhausted_reason") or "")
         if (
             reason in CORRECTIVE_BUDGET_REASONS
@@ -522,12 +505,8 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
     if canvas_update.get("task_canvas_ref"):
         data["canvas_ref"] = canvas_update["task_canvas_ref"]
     final_answer = str(state.get("final_answer") or "")
-    if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
-        final_answer = postprocess_grounded_document_answer(state, final_answer)
     if canvas_update.get("task_canvas_published"):
-        from runtime_protocol.research_gaps import finalize_canvas_answer_prose
-
-        final_answer = finalize_canvas_answer_prose(final_answer, canvas_published=True)
+        final_answer = str(final_answer or "").strip()
         data["answer_chars"] = len(final_answer)
         data["output_preview"] = {"answer": compact_preview(final_answer)}
     log_node_end(state, WorkflowNodeType.FINALIZER.value, started, data)
@@ -536,3 +515,4 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
         **({"final_answer": final_answer} if canvas_update.get("task_canvas_published") else {}),
         "node_events": append_event(state, WorkflowNodeType.FINALIZER.value, data, started=started, config=config),
     }
+

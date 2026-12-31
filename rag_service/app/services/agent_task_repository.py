@@ -1807,7 +1807,11 @@ async def record_subagent_result(
             replace_jsonb_field(subagent, "output_artifact_ids_json", artifact_ids)
             if error is not None:
                 replace_jsonb_field(subagent, "error_json", error)
-            todo.result_summary = summary[:12_000]
+            if summary is not None:
+                from runtime_protocol.evidence_manifest import validate_subagent_summary_size
+
+                summary_text = str(summary or "").strip()
+                todo.result_summary = validate_subagent_summary_size(summary_text) if summary_text else None
             replace_jsonb_field(todo, "artifact_ids_json", list(dict.fromkeys([*(todo.artifact_ids_json or []), *artifact_ids])))
             if status == "completed":
                 todo.status = "completed"
@@ -4045,3 +4049,4 @@ async def expire_stale_tasks(*, limit: int = 100) -> int:
                         })
                 await _append_event(session, task, "task.expired", agent_run_id=task.active_run_id, payload={"reason": task.terminal_reason})
             return len(rows)
+

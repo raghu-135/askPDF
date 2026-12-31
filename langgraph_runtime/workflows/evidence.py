@@ -9,8 +9,8 @@ from langchain_core.runnables import RunnableConfig
 
 from langgraph_runtime.workflows.enums import EvidenceCompressionMode
 from langgraph_runtime.workflows.corrective_contracts import CORRECTIVE_WORKFLOW_ID, normalized_corrective_policy
-from langgraph_runtime.agent.evidence_contract import canonical_source_id, normalized_canonical_source_id, normalized_source_url
-from langgraph_runtime.workflows.trace import (
+from runtime_protocol.evidence_contract import canonical_source_id, normalized_canonical_source_id, normalized_source_url
+from runtime_protocol.trace import (
     available_document_refs,
     compact_preview,
     compact_refs,
@@ -594,3 +594,4 @@ def state_evidence_refs(state: Dict[str, Any]) -> Dict[str, Any]:
             "memories": [{"memory_id": item} for item in state.get("used_memory_ids", []) if item],
         }
     )
+
