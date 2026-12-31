@@ -37,7 +37,7 @@ def test_read_context_request_rejects_invalid_cursors():
     from app.tools.contracts import ReadContextRequest
     from pydantic import ValidationError
 
-    for cursor in ("page_size", "start", "0", "section"):
+    for cursor in ("page_size", "start", "0", "section", ""):
         with pytest.raises(ValidationError):
             ReadContextRequest(source_id="src_abc", cursor=cursor)
 

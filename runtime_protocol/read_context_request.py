@@ -8,6 +8,31 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from runtime_protocol.read_context_pages import parse_pages_spec
 
+_READ_CONTEXT_CURSOR_PARAM_NAMES = frozenset({
+    "cursor",
+    "page_size",
+    "start",
+    "offset",
+    "limit",
+    "token_budget",
+    "source_id",
+    "expansion",
+    "section",
+    "chunk",
+    "table",
+})
+
+
+def _validate_read_context_cursor(value: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError("cursor must be a non-empty continuation token")
+    if stripped.casefold() in _READ_CONTEXT_CURSOR_PARAM_NAMES:
+        raise ValueError("cursor must be a read_context continuation token, not a parameter name")
+    if stripped.isdigit():
+        raise ValueError("cursor must be a read_context continuation token, not a numeric offset")
+    return stripped
+
 
 class ReadContextRequest(BaseModel):
     source_id: str | None = Field(default=None, max_length=256, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
@@ -16,6 +41,17 @@ class ReadContextRequest(BaseModel):
     expansion: Literal["chunk", "section", "table"] = "chunk"
     token_budget: int = Field(default=2000, ge=1, le=8000)
     cursor: str | None = Field(default=None, max_length=512)
+
+    @field_validator("cursor", mode="before")
+    @classmethod
+    def _validate_cursor(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, int):
+            raise ValueError("cursor must be a read_context continuation token")
+        if isinstance(value, str):
+            return _validate_read_context_cursor(value)
+        raise ValueError("cursor must be a string continuation token")
 
     @field_validator("source_id", mode="before")
     @classmethod

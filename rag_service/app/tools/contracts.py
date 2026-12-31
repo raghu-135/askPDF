@@ -74,21 +74,6 @@ class InspectDocumentRequest(BaseModel):
         return value
 
 
-_READ_CONTEXT_CURSOR_PARAM_NAMES = frozenset({
-    "cursor",
-    "page_size",
-    "start",
-    "offset",
-    "limit",
-    "token_budget",
-    "source_id",
-    "expansion",
-    "section",
-    "chunk",
-    "table",
-})
-
-
 from runtime_protocol.read_context_request import ReadContextRequest  # noqa: E402
 
 
