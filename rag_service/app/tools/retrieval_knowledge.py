@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import replace
 from typing import Any, Mapping
 
-from app.agent.evidence_contract import evidence_segment
+from runtime_protocol.evidence_contract import evidence_segment
 from app.agent.tool_contract import ToolWarningCode, make_tool_error_result, make_tool_result, tool_started
 from app.db.repositories.canonical_document_repo import get_canonical_document_repo
 from app.rag.retrieval import (

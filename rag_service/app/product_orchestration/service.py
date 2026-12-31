@@ -48,7 +48,7 @@ from app.runtime.capability_resolver import (
 )
 from runtime_protocol.errors import RuntimeError as RuntimeContractError
 from app.runtime.registry import adapter_for_definition, get_runtime_registry
-from app.runtime.operational_limits import chat_resume_deadline_seconds, validate_bounded_json
+from runtime_protocol.operational_limits import chat_resume_deadline_seconds, validate_bounded_json
 from app.runtime.builder_registry import builder_for_definition
 from app.services.agent_runtime_projection import AgentRuntimeProjection
 from app.services.embedding_model_service import (

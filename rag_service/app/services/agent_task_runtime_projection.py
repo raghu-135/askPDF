@@ -1199,10 +1199,28 @@ async def apply_runtime_task_delta(
                 if todo.status == "completed" and status != "completed":
                     continue
                 changed = status != todo.status
+                manual_retry = bool(change.get("manual_step_failure_retry"))
+                prior_status = str(todo.status or "")
                 todo.status = status
                 todo.progress = 100 if status == "completed" else max(0, min(100, int(change.get("progress") or todo.progress)))
-                todo.attempt = max(todo.attempt, int(change.get("attempt") or 0))
-                todo.result_summary = str(change.get("result_summary") or todo.result_summary or "")[:12_000] or None
+                if manual_retry or (prior_status in {"failed", "blocked"} and status == "pending"):
+                    todo.attempt = max(1, int(change.get("attempt") or 1))
+                    if change.get("result_summary") is None:
+                        todo.result_summary = None
+                    if change.get("terminal_reason") is None and "terminal_reason" in change:
+                        todo.terminal_reason = None
+                else:
+                    todo.attempt = max(todo.attempt, int(change.get("attempt") or 0))
+                if change.get("result_summary") is not None:
+                    summary_text = str(change.get("result_summary") or "").strip()
+                    if summary_text:
+                        from runtime_protocol.evidence_manifest import truncate_subagent_summary
+
+                        todo.result_summary = truncate_subagent_summary(summary_text)
+                    else:
+                        todo.result_summary = None
+                elif not manual_retry and prior_status not in {"failed", "blocked"}:
+                    pass
                 replace_jsonb_field(todo, "artifact_ids_json", translated_artifacts(change.get("artifact_ids") or todo.artifact_ids_json or []))
                 todo.updated_revision, todo.version, todo.updated_at = max(todo.updated_revision, plan_revision), todo.version + 1, utc_now()
                 if changed:

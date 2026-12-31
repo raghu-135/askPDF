@@ -10,7 +10,7 @@ from typing import Any, Mapping
 
 import httpx
 
-from langgraph_runtime.limits import required_positive_float
+from runtime_protocol.operational_limits import required_positive_float
 from runtime_protocol.configuration import parse_bounded_ratio
 from langgraph_runtime.models.llm import provider_configuration
 

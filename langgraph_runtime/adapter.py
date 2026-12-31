@@ -32,7 +32,7 @@ from runtime_protocol.contracts import (
 from runtime_protocol.events import create_runtime_event
 from runtime_protocol.research_gaps import augment_task_delivery_gaps
 from langgraph_runtime.runtime_support.observability import normalize_runtime_event
-from langgraph_runtime.runtime_support.task_results import normalize_runtime_task_result
+from runtime_protocol.task_results import normalize_runtime_task_result
 from langgraph_runtime.bindings import issue_binding, resolve_binding
 from langgraph_runtime.models.llm import model_client_scope
 

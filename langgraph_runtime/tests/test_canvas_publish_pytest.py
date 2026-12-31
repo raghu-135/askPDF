@@ -18,9 +18,6 @@ from langgraph_runtime.workflows.canvas_publish import (
     canvas_idempotency_key,
     prepare_research_canvas_create_input,
     sanitize_supersedes_id_for_publish,
-    strip_false_canvas_absence_prose,
-    strip_prose_publish_canvas,
-    strip_unpublished_canvas_claims,
     synthesize_with_canvas_publish,
 )
 
@@ -68,34 +65,6 @@ def test_research_canvas_arguments_accept_create():
         source="# Skills\n\nContent.",
     )
     assert args.title == "Resume Skills Matrix"
-
-
-def test_strip_prose_research_canvas_removes_fake_calls():
-    text = 'Findings.\n\nresearch_canvas(title="Research Summary")\n\nDone.'
-    assert "research_canvas" not in strip_prose_publish_canvas(text)
-    assert "Findings." in strip_prose_publish_canvas(text)
-
-
-def test_strip_false_canvas_absence_prose_passthrough():
-    text = (
-        "Summary of findings.\n\n"
-        "No research canvas content provided.\n"
-        "Transformer BLEU is 28.4."
-    )
-    assert strip_false_canvas_absence_prose(text) == text
-    limitations_only = (
-        "Limitations: No draft answer content present for evaluation; "
-        "No citations or document references are provided in the draft answer."
-    )
-    assert strip_false_canvas_absence_prose(limitations_only, canvas_published=True) == limitations_only
-
-
-def test_strip_unpublished_canvas_claims_removes_false_publish_narration():
-    text = "Here is a research canvas comparing the two papers.\n\nThe BLEU score is 28.4."
-    cleaned = strip_unpublished_canvas_claims(text)
-    assert "research canvas" not in cleaned.casefold()
-    assert "28.4" in cleaned
-
 
 
 @pytest.mark.asyncio
@@ -301,7 +270,7 @@ async def test_helper_rejects_legacy_block_shaped_args(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_helper_strips_fake_call_after_admission_failure(monkeypatch):
+async def test_helper_keeps_prose_after_admission_failure(monkeypatch):
     async def fake_llm(func, messages, **_kwargs):
         return await func(messages)
 
@@ -358,7 +327,7 @@ async def test_helper_strips_fake_call_after_admission_failure(monkeypatch):
         started=0.0,
     )
     assert result["published"] is False
-    assert "research_canvas" not in result["answer"]
+    assert "research_canvas" in result["answer"]
     assert "Fallback." in result["answer"]
     assert "could not be published" in result["answer"]
 

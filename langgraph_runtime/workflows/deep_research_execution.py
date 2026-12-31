@@ -446,19 +446,26 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 details={"todo_id": todo_id},
                 retryable=False,
             )
-        blocked_prefix = f"dependency_failed:{todo_id}"
+        from runtime_protocol.deep_research_todo import todo_blocked_by_dependency_failure
+
+        unblocked_ids: list[str] = []
         for other in todos:
             if str(other.get("id")) == todo_id:
                 continue
-            if other.get("status") != "blocked":
+            if not todo_blocked_by_dependency_failure(other, todo_id):
                 continue
-            summary = str(other.get("result_summary") or "")
-            if todo_id in summary or summary.startswith(blocked_prefix):
-                other["status"] = "pending"
-                other["result_summary"] = None
-                other["error"] = None
+            other["status"] = "pending"
+            other["result_summary"] = None
+            other["error"] = None
+            other["terminal_reason"] = None
+            unblocked_ids.append(str(other.get("id")))
         self._write_task_todos(todos)
-        return {"todo_id": todo_id, "attempt": dispatch_attempt, "manual_retry": True}
+        return {
+            "todo_id": todo_id,
+            "attempt": dispatch_attempt,
+            "manual_retry": True,
+            "affected_todo_ids": [todo_id, *unblocked_ids],
+        }
 
     @classmethod
     def _validate_dependencies(cls, todos: list[dict[str, Any]]) -> dict[str, list[str]]:

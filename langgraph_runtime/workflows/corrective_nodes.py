@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Iterable, Mapping
 
-from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
+from runtime_protocol.evidence_contract import normalized_canonical_source_id
 from langgraph_runtime.workflows.corrective_contracts import (
     CORRECTIVE_USEFULNESS_VALUES,
     normalized_corrective_policy,

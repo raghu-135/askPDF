@@ -135,6 +135,31 @@ def runtime_task_todo_state_dict(todo: Any) -> dict[str, Any]:
     return payload
 
 
+DEPENDENCY_FAILED_SUMMARY_PREFIX = "dependency_failed:"
+
+
+def parse_dependency_failed_summary(summary: str) -> frozenset[str]:
+    text = str(summary or "").strip()
+    if not text.startswith(DEPENDENCY_FAILED_SUMMARY_PREFIX):
+        return frozenset()
+    body = text[len(DEPENDENCY_FAILED_SUMMARY_PREFIX) :]
+    return frozenset(part.strip() for part in body.split(",") if part.strip())
+
+
+def todo_blocked_by_dependency_failure(todo: Mapping[str, Any], failed_todo_id: str) -> bool:
+    if str(todo.get("status") or "") != "blocked":
+        return False
+    failed_id = str(failed_todo_id or "").strip()
+    if not failed_id:
+        return False
+    if failed_id in parse_dependency_failed_summary(str(todo.get("result_summary") or "")):
+        return True
+    raw_deps = todo.get("dependency_ids") or todo.get("dependency_ids_json") or []
+    if isinstance(raw_deps, list):
+        return failed_id in {str(value).strip() for value in raw_deps if str(value).strip()}
+    return False
+
+
 def completed_todo_repair_snapshot(todo: Mapping[str, Any]) -> dict[str, Any]:
     """Fields the planner repair prompt must copy verbatim for completed todos."""
 

@@ -81,13 +81,15 @@ def normalize_runtime_task_result(
     if text is not None and not isinstance(text, str):
         raise RuntimeTaskResultValidationError("text must be a string when present")
     text = str(text).strip() if isinstance(text, str) else None
+    if isinstance(data.get("structured"), Mapping) or data.get("uncovered_gaps") is not None:
+        raise RuntimeTaskResultValidationError(
+            "runtime task result must use structured_output and gaps, not structured or uncovered_gaps"
+        )
     structured = data.get("structured_output")
-    if structured is None and isinstance(data.get("structured"), Mapping):
-        structured = data["structured"]
     if structured is not None and not isinstance(structured, Mapping):
         raise RuntimeTaskResultValidationError("structured_output must be an object when present")
     warnings = list(_objects(data.get("warnings")))
-    gaps = _strings(data.get("gaps", data.get("uncovered_gaps")))
+    gaps = _strings(data.get("gaps"))
     if structured_validation_error is not None:
         raise RuntimeTaskResultValidationError(str(structured_validation_error)) from structured_validation_error
     if structured_output_requested and structured is None:

@@ -17,7 +17,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
-from langgraph_runtime.limits import required_positive_int
+from runtime_protocol.operational_limits import required_positive_int
 
 
 TERMINAL_STATUSES = frozenset({"completed", "clarification_required", "failed", "cancelled", "no_continuation"})

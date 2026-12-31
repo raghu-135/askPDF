@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from langgraph_runtime.limits import required_positive_float
+from runtime_protocol.operational_limits import required_positive_float
 from langgraph_runtime.workflows.cancellation import ChatRunCancellationRequested
 
 

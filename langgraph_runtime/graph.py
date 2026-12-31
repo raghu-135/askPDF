@@ -139,7 +139,7 @@ from langgraph_runtime.workflows.routes import (
     route_function_for_edge as _route_function_for_edge,
     router_route,
 )
-from langgraph_runtime.workflows.trace import (
+from runtime_protocol.trace import (
     compact_preview,
     compact_refs,
     normalize_warnings,
@@ -160,7 +160,7 @@ from langgraph_runtime.workflows.state import (
     WorkflowBudgetExceeded,
 )
 from langgraph_runtime.time_utils import iso_utc_z, utc_now
-from langgraph_runtime.workflows.execution_contracts import DEFAULT_PREFETCH_MODE, MAX_ANSWER_QUALITY_ISSUES, MAX_ANSWER_REVISIONS, WORKER_TERMINAL_STATUSES
+from runtime_protocol.execution_contracts import DEFAULT_PREFETCH_MODE, MAX_ANSWER_QUALITY_ISSUES, MAX_ANSWER_REVISIONS, WORKER_TERMINAL_STATUSES
 from langgraph_runtime.workflows.deep_research_nodes import (
     deep_coordinator,
     deep_research_subagent,
@@ -952,36 +952,17 @@ class NodeRegistry:
         if not allowed_routes:
             raise ValueError("Router has no configured route that is enabled for this test run")
         requested_route = parsed.get("route")
-        fallback_order = [
-            RouterRoute.DIRECT.value if bypass_clarification else RouterRoute.DOCUMENT.value,
-            RouterRoute.DOCUMENT.value if bypass_clarification else RouterRoute.DIRECT.value,
-            RouterRoute.CLARIFY.value,
-            RouterRoute.THREAD_CONVERSATION_HISTORY.value,
-            RouterRoute.DURABLE_MEMORY.value,
-            RouterRoute.THREAD_EVENTS.value,
-            RouterRoute.WEB.value,
-        ]
-        fallback_route = next((item for item in fallback_order if item in allowed_routes), None)
         if requested_route not in allowed_routes:
-            if fallback_route is None:
-                raise AgentRuntimeError(
-                    "router_output_invalid",
-                    "The router returned an unavailable route",
-                    retryable=True,
-                    details={
-                        "requested_route": requested_route if requested_route is not None else "",
-                        "allowed_routes": sorted(allowed_routes),
-                    },
-                )
-            route = fallback_route
-        else:
-            route = requested_route
-        if (
-            thread_has_attached_documents(state)
-            and route == RouterRoute.DIRECT.value
-            and RouterRoute.DOCUMENT.value in allowed_routes
-        ):
-            route = RouterRoute.DOCUMENT.value
+            raise AgentRuntimeError(
+                "router_output_invalid",
+                "The router returned an unavailable route",
+                retryable=True,
+                details={
+                    "requested_route": requested_route if requested_route is not None else "",
+                    "allowed_routes": sorted(allowed_routes),
+                },
+            )
+        route = requested_route
         clarification_options = parsed.get("clarification_options")
         if route == RouterRoute.CLARIFY.value:
             clarification_options = _normalize_clarification_options(clarification_options)

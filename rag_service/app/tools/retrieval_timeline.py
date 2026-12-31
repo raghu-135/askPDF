@@ -66,7 +66,7 @@ async def search_thread_events(request: TimelineRequest, context: ToolInvocation
                 if item.get("web_search_performed_at"):
                     events.append({"source_type": TimelineSourceType.WEB_CACHE.value, "timeline_event_at": item["web_search_performed_at"], "timeline_event_type": TimelineEventType.WEB_SEARCH_PERFORMED.value, "web_search_performed_at": item["web_search_performed_at"], "url": item.get("url", ""), "title": item.get("title") or "Internet Search", "label": f"Cached web result: \"{item.get('title') or 'Internet Search'}\"", "excerpt": _excerpt(item.get("text")), "score": item.get("rerank_score", item.get("score"))})
         events = sorted(events, key=lambda item: _sort_key(item, order))[:request.max_results]
-        from app.agent.evidence_contract import evidence_segment
+        from runtime_protocol.evidence_contract import evidence_segment
         timeline_parts = [f"- {item.get('timeline_event_at') or 'unknown time'} | {item.get('timeline_event_type') or 'unknown_event'} | {item.get('label') or item.get('source_type')}: {item.get('excerpt') or ''}" for item in events]
         bounded_events: list[dict[str, Any]] = []
         selected_lines: list[str] = []

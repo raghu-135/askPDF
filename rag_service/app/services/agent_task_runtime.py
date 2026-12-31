@@ -59,7 +59,7 @@ from app.runtime.catalog import (
 )
 from app.runtime.registry import RuntimeRegistry, adapter_for_definition, get_runtime_registry
 from app.runtime.builder_registry import builder_for_definition
-from app.runtime.task_results import normalize_runtime_task_result
+from runtime_protocol.task_results import normalize_runtime_task_result
 from app.runtime.behavior import (
     continuation_is_linked,
     product_owns_budget_boundary,

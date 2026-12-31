@@ -83,8 +83,7 @@ from app.runtime.capability_resolver import (
 )
 from runtime_protocol.errors import RuntimeError
 from app.runtime.registry import RuntimeSelectionError, get_runtime_registry
-from app.runtime.operational_limits import required_positive_float
-from app.runtime.operational_limits import validate_bounded_json
+from runtime_protocol.operational_limits import required_positive_float, validate_bounded_json
 from app.db import AgentRunStatus, get_thread, get_thread_settings
 from app.models.llm_server_client import DEFAULT_TOKEN_BUDGET
 from app.models.requests import ThreadChatRequest

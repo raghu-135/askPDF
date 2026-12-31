@@ -20,7 +20,7 @@ from langgraph_runtime.workflows.auto_limit_errors import AutoLimitExceeded, wor
 from langgraph_runtime.workflows.state import merge_parallel_deltas, merge_task_result_packets, WorkflowBudgetExceeded
 from langgraph_runtime.workflows.workflow_runtime import runtime_execution_options, workflow_runtime_features
 from langgraph_runtime.models.llm import current_execution_model_client, runtime_limits
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 from runtime_protocol.errors import RuntimeError as RuntimeExecutionError
 from runtime_protocol.context_budget import resolve_context_budget
 from runtime_protocol.permission_modes import derive_web_search_mode, resolve_browser_access_mode

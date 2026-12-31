@@ -58,7 +58,7 @@ from runtime_protocol.contracts import AgentRuntimeRequest, RuntimeCourseCorrect
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from app.runtime.registry import adapter_for_definition, get_runtime_registry
 from app.runtime.builder_registry import builder_for_definition
-from app.runtime.operational_limits import required_positive_float
+from runtime_protocol.operational_limits import required_positive_float
 
 
 router = APIRouter(tags=["agent-tasks"])

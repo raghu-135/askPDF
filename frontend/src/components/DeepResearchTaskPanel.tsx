@@ -1210,6 +1210,17 @@ export default function DeepResearchTaskPanel({
         <Alert severity="error" sx={{ mt: 1 }}>
           {(pendingInterrupt.step_failure as { error_code?: string; error_message?: string }).error_code}:{' '}
           {(pendingInterrupt.step_failure as { error_message?: string }).error_message}
+          {Array.isArray((pendingInterrupt.step_failure as { attempts?: unknown[] }).attempts)
+            && (pendingInterrupt.step_failure as { attempts: unknown[] }).attempts.length > 0 ? (
+              <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2 }}>
+                {(pendingInterrupt.step_failure as { attempts: Array<{ attempt?: number; validation_errors?: string[] }> }).attempts.map((entry) => (
+                  <Typography component="li" key={String(entry.attempt)} variant="caption" display="block">
+                    Attempt {entry.attempt ?? '?'}
+                    {entry.validation_errors?.length ? `: ${entry.validation_errors.join('; ')}` : ''}
+                  </Typography>
+                ))}
+              </Box>
+            ) : null}
         </Alert>
       ) : null}
       {pendingInterrupt.type === 'task_step_failure' ? (

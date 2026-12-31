@@ -19,7 +19,7 @@ from langgraph_runtime.workflows.evidence import (
     state_evidence_refs,
 )
 from langgraph_runtime.workflows.enums import NodeEventStatus, RouterRoute, WorkflowNodeType
-from langgraph_runtime.agent.evidence_contract import normalized_canonical_source_id
+from runtime_protocol.evidence_contract import normalized_canonical_source_id
 from langgraph_runtime.workflows.corrective_contracts import CORRECTIVE_BUDGET_REASONS, CORRECTIVE_WORKFLOW_ID
 from langgraph_runtime.workflows.parallel_contracts import PARALLEL_REFERENCE_WORKFLOW_ID
 from langgraph_runtime.workflows.corrective_nodes import (
@@ -53,7 +53,7 @@ from langgraph_runtime.workflows.runtime_invocation import (
     log_node_end,
 )
 from langgraph_runtime.workflows.state import RouterRagState
-from langgraph_runtime.workflows.trace import compact_preview, prompt_summary
+from runtime_protocol.trace import compact_preview, prompt_summary
 from langgraph_runtime.models.llm import execution_model_client, get_llm as _default_get_llm
 
 
@@ -239,11 +239,9 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         "synthesizer_context_chars": len(str(context or "")),
     }
     log_node_end(state, node_name, started, data)
-    from runtime_protocol.research_gaps import finalize_canvas_answer_prose
-
     answer_text = published["answer"]
     if published.get("published"):
-        answer_text = finalize_canvas_answer_prose(answer_text, canvas_published=True)
+        answer_text = str(answer_text or "").strip()
     if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
         answer_text = postprocess_grounded_document_answer(state, answer_text)
     update: Dict[str, Any] = {
@@ -502,9 +500,7 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
     if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
         final_answer = postprocess_grounded_document_answer(state, final_answer)
     if canvas_update.get("task_canvas_published"):
-        from runtime_protocol.research_gaps import finalize_canvas_answer_prose
-
-        final_answer = finalize_canvas_answer_prose(final_answer, canvas_published=True)
+        final_answer = str(final_answer or "").strip()
         data["answer_chars"] = len(final_answer)
         data["output_preview"] = {"answer": compact_preview(final_answer)}
     log_node_end(state, WorkflowNodeType.FINALIZER.value, started, data)

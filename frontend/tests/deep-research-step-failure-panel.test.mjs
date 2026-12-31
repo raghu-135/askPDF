@@ -8,6 +8,9 @@ const panelSource = fs.readFileSync(
   'utf8',
 );
 
-test('deep research panel references step failure pause copy', () => {
-  assert.match(panelSource, /step failure|step_failure|Retry/i);
+test('deep research panel renders step failure pause with retry attempts', () => {
+  assert.match(panelSource, /task_step_failure/);
+  assert.match(panelSource, /Retry step/);
+  assert.match(panelSource, /validation_errors/);
+  assert.match(panelSource, /Attempt /);
 });

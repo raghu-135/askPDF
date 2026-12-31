@@ -9,7 +9,6 @@ from app.models.llm_server_client import get_llm
 from app.prompts.loaders import load_prompt
 
 _REPAIR_PROMPT = load_prompt("product_orchestration/canvas_v2_repair.md").strip()
-_MDX_REGEN_PROMPT = load_prompt("product_orchestration/canvas_v2_tsx_to_mdx.md").strip()
 _FENCE_RE = re.compile(r"^```(?:mdx|tsx|markdown)?\s*\n?", re.IGNORECASE)
 
 
@@ -54,25 +53,3 @@ async def repair_canvas_source_via_llm(
     )
     repaired = _strip_model_fences(getattr(response, "content", str(response)))
     return repaired if repaired.strip() else None
-
-
-async def regenerate_canvas_mdx_via_llm(
-    *,
-    title: str,
-    tsx_source: str,
-    errors: list[str],
-    model_name: str,
-    allowed_cite_ids: set[str],
-) -> str | None:
-    llm = get_llm(model_name, temperature=0)
-    human = (
-        f"Title: {title}\n"
-        f"Allowed cite ids: {', '.join(sorted(allowed_cite_ids))}\n"
-        f"TSX validation errors:\n- " + "\n- ".join(errors or ["TSX could not be validated"]) + "\n\n"
-        f"Failed TSX source:\n{tsx_source}"
-    )
-    response = await llm.ainvoke(
-        [SystemMessage(content=_MDX_REGEN_PROMPT), HumanMessage(content=human)],
-    )
-    body = _strip_model_fences(getattr(response, "content", str(response)))
-    return body if body.strip() else None

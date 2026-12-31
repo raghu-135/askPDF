@@ -297,16 +297,17 @@ def manifest_has_document_evidence(manifest: Any) -> bool:
 
 
 def citation_menu_rows_from_manifest(manifest: Any, *, limit: int = 40) -> list[dict[str, Any]]:
-    """Build citation menu rows using only cite ids from the shared alias contract."""
+    """Build citation menu rows using one canonical cite id per manifest entry."""
 
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for entry in manifest_entries_for_grounding(manifest):
         if not isinstance(entry, Mapping):
             continue
-        cite_ids = sorted(citation_aliases_for_manifest_entry(entry))
-        if not cite_ids:
+        source_id = str(cite_id_for_retrieval_source(entry) or "").strip()
+        if not source_id or source_id in seen:
             continue
+        seen.add(source_id)
         summary = entry.get("summary")
         label = str(
             entry.get("file_name")
@@ -316,16 +317,12 @@ def citation_menu_rows_from_manifest(manifest: Any, *, limit: int = 40) -> list[
         )[:160]
         page = entry.get("page_start") or entry.get("page")
         sentence_ids = entry.get("sentence_ids") if isinstance(entry.get("sentence_ids"), list) else []
-        for source_id in cite_ids:
-            if source_id in seen:
-                continue
-            seen.add(source_id)
-            rows.append({
-                "source_id": source_id,
-                "label": label,
-                "page": page,
-                "sentence_ids": sentence_ids[:5] if sentence_ids else [],
-            })
-            if len(rows) >= limit:
-                return rows
+        rows.append({
+            "source_id": source_id,
+            "label": label,
+            "page": page,
+            "sentence_ids": sentence_ids[:5] if sentence_ids else [],
+        })
+        if len(rows) >= limit:
+            return rows
     return rows

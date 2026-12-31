@@ -10,7 +10,7 @@ from langgraph_runtime.workflows.parallel_contracts import (
 )
 from langgraph_runtime.workflows.workflow_runtime import ALLOWED_WORKFLOW_CONFIG_KEYS
 from langgraph_runtime.models.llm import runtime_limits
-from langgraph_runtime.workflows.execution_contracts import PREFETCH_MODES
+from runtime_protocol.execution_contracts import PREFETCH_MODES
 from langgraph_runtime.workflows.corrective_contracts import collect_corrective_policy_errors
 
 

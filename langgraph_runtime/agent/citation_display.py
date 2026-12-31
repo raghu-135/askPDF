@@ -57,16 +57,3 @@ def build_citation_display_map(manifest: Any) -> dict[str, str]:
             if raw:
                 result[raw] = label
     return result
-
-
-def doc_id_fallback_label(source_id: str) -> str | None:
-    text = str(source_id or "").strip()
-    if not text.startswith("doc:"):
-        return None
-    parts = text.split(":", 2)
-    if len(parts) != 3:
-        return None
-    locator = parts[2]
-    if locator.isdigit():
-        return f"document, page {locator}"
-    return f"document, section {locator}"

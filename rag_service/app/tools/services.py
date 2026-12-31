@@ -35,7 +35,7 @@ class DefaultToolServices:
         return await fetch_semantic_history(**kwargs)
 
     def evidence_segment(self, **kwargs: Any) -> dict[str, Any] | None:
-        from app.agent.evidence_contract import evidence_segment
+        from runtime_protocol.evidence_contract import evidence_segment
         return evidence_segment(**kwargs)
 
 

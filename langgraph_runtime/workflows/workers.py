@@ -12,7 +12,7 @@ from langgraph_runtime.workflows.corrective_contracts import CORRECTIVE_WORKFLOW
 from langgraph_runtime.workflows.parallel_contracts import PARALLEL_REFERENCE_WORKFLOW_ID
 from langgraph_runtime.workflows.evidence import append_corrective_evidence_packets
 from langgraph_runtime.workflows.state import runtime_node_id
-from langgraph_runtime.workflows.trace import refs_from_timeline
+from runtime_protocol.trace import refs_from_timeline
 
 
 def _retrieval_score_from_source(source: Dict[str, Any]) -> float | None:

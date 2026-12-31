@@ -1,4 +1,4 @@
-from app.agent.evidence_contract import (
+from runtime_protocol.evidence_contract import (
     canonical_source_id,
     format_document_source_locator,
     parse_document_source_locator,

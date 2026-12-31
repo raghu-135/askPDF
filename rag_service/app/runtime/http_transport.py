@@ -24,7 +24,7 @@ from runtime_protocol.contracts import (
     AgentRuntimeResult,
 )
 from runtime_protocol.errors import RuntimeError
-from app.runtime.operational_limits import required_positive_float, required_positive_int
+from runtime_protocol.operational_limits import required_positive_float, required_positive_int
 from runtime_protocol.transport import event_from_dict, result_from_dict, iter_sse
 from runtime_protocol.protocol import json_payload
 from runtime_protocol.validation import validate_runtime_result_for_event

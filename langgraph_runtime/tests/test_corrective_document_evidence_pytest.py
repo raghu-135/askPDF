@@ -101,7 +101,7 @@ async def test_corrective_retrieval_worker_run_builds_packets_from_tool_artifact
         }
     }
     from langgraph_runtime.workflows.evidence import combine_evidence, evidence_text_limit
-    from langgraph_runtime.workflows.trace import compact_preview, compact_refs, normalize_warnings
+    from runtime_protocol.trace import compact_preview, compact_refs, normalize_warnings
 
     spec = tool_worker_spec(WorkflowNodeType.RETRIEVAL_WORKER.value)
     result = await run_tool_worker(

@@ -37,18 +37,6 @@ from langgraph_runtime.workflows.runtime_invocation import (
 )
 
 _PUBLISH_TOOL = ToolName.PUBLISH_CANVAS.value
-_FAKE_FENCE = re.compile(r"```(?:\w+)?\s*research_canvas[\s\S]*?```", re.IGNORECASE)
-_FAKE_CALL = re.compile(r"research_canvas\s*\([^)]*\)", re.IGNORECASE)
-_UNPUBLISHED_CANVAS_CLAIM_LINE = re.compile(
-    r"^\s*here(?:'s| is)\s+(?:a\s+)?(?:the\s+)?research canvas\b.*$",
-    re.IGNORECASE,
-)
-_FALSE_CANVAS_ABSENCE_LINE = re.compile(
-    r"^\s*no\s+(?:research\s+)?canvas(?:\s+content)?\s+provided\b.*$|"
-    r"^\s*no\s+document\s+citations?\b.*$|"
-    r"^\s*(?:research\s+)?canvas\s+(?:was\s+)?not\s+(?:provided|available)\b.*$",
-    re.IGNORECASE,
-)
 _MAX_ROUNDS = 2
 _DRAFT_ERROR_CODES = frozenset({
     "invalid_canvas",
@@ -144,28 +132,6 @@ def prepare_research_canvas_create_input(
             raise CanvasDraftNormalizeError("rewrite requires canvas_id")
         payload["canvas_id"] = canvas_id
     return payload
-
-
-def strip_prose_publish_canvas(text: str) -> str:
-    cleaned = _FAKE_FENCE.sub("", str(text or ""))
-    cleaned = _FAKE_CALL.sub("", cleaned)
-    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-
-
-def strip_false_canvas_absence_prose(text: str, *, canvas_published: bool = False) -> str:
-    del canvas_published
-    return str(text or "").strip()
-
-
-def strip_unpublished_canvas_claims(text: str) -> str:
-    """Remove prose that claims a canvas was published when no publish occurred."""
-
-    kept = [
-        line
-        for line in str(text or "").splitlines()
-        if not _UNPUBLISHED_CANVAS_CLAIM_LINE.match(line)
-    ]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
 
 
 def apply_canvas_publish_identity(
@@ -382,18 +348,16 @@ async def synthesize_with_canvas_publish(
         break
 
     normalized = normalize_ai_response(last_response)
-    answer = strip_prose_publish_canvas(normalized["answer"])
+    answer = str(normalized["answer"] or "").strip()
     if emit_enabled and publish_calls > 0 and not published and not str(answer or "").strip():
         await _invoke_model(llm)
         normalized = normalize_ai_response(last_response)
-        answer = strip_prose_publish_canvas(normalized["answer"])
+        answer = str(normalized["answer"] or "").strip()
     if emit_enabled and publish_calls > 0 and not published:
         notice = "The research canvas could not be published for this answer."
         if last_publish_error:
             notice = f"{notice} {last_publish_error}"
         answer = f"{answer}\n\n{notice}".strip() if answer else notice
-    elif emit_enabled and not published and publish_calls == 0:
-        answer = strip_unpublished_canvas_claims(answer)
     metadata = llm_result_metadata(last_response, model_name=state.get("llm_model"), retry_attempts=retry_attempts)
     return {
         "answer": answer,
@@ -497,10 +461,7 @@ async def synthesize_with_canvas_draft(
         break
 
     normalized = normalize_ai_response(last_response)
-    answer = strip_prose_publish_canvas(normalized["answer"])
-    answer = strip_unpublished_canvas_claims(answer)
-    if captured_draft is not None:
-        answer = strip_false_canvas_absence_prose(answer)
+    answer = str(normalized["answer"] or "").strip()
     return {
         "answer": answer,
         "response": last_response,

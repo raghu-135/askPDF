@@ -34,7 +34,7 @@ from langgraph_runtime.workflows.runtime_invocation import (
     skipped_worker_update,
 )
 from langgraph_runtime.workflows.state import RouterRagState, runtime_visit_index
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 
 
 from langgraph_runtime.workflows.hitl_materializer import (

@@ -286,7 +286,7 @@ async def thread_chat_endpoint(
             try:
                 while True:
                     try:
-                        from app.runtime.operational_limits import required_positive_float
+                        from runtime_protocol.operational_limits import required_positive_float
 
                         item = await asyncio.wait_for(
                             sink.queue.get(),

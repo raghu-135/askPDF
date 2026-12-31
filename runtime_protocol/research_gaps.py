@@ -150,15 +150,6 @@ def canvas_publish_outcome_note(state: Mapping[str, Any] | None) -> str:
     return "Canvas publish outcome: not attempted (no published research canvas for this run)."
 
 
-def finalize_canvas_answer_prose(
-    text: str,
-    *,
-    canvas_published: bool = False,
-) -> str:
-    del canvas_published
-    return str(text or "").strip()
-
-
 def manifest_source_id_set(manifest: Any) -> set[str]:
     from runtime_protocol.evidence_manifest import manifest_citation_id_set
 

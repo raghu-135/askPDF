@@ -29,7 +29,7 @@ from langgraph_runtime.workflows.state import (
     runtime_node_type,
     runtime_visit_index,
 )
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 from langgraph_runtime.models.retry import invoke_with_retry
 from runtime_protocol.model_output_retry import is_tool_argument_validation_error
 from runtime_protocol.model_errors import (
@@ -40,7 +40,7 @@ from runtime_protocol.model_errors import (
 from langgraph_runtime.time_utils import iso_utc_z, utc_now
 from langgraph_runtime.mcp_client import create_mcp_langchain_tool
 from langgraph_runtime.mcp_client import MCPUnavailableError
-from langgraph_runtime.runtime_support.evidence import evidence_event_fields
+from runtime_protocol.evidence import evidence_event_fields
 
 
 logger = logging.getLogger(__name__)

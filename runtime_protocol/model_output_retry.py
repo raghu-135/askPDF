@@ -75,6 +75,41 @@ def retries_exhausted_details(
     }
 
 
+def step_failure_from_model_output_error(
+    exc: BaseException,
+    *,
+    step_id: str,
+    todo_id: str | None = None,
+) -> dict[str, Any]:
+    """Graph state fragment for pause-after-exhausted model-output retries."""
+
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
+    if isinstance(exc, AgentRuntimeError):
+        code = str(exc.code or MODEL_OUTPUT_RETRIES_EXHAUSTED)
+        message = str(getattr(exc, "safe_message", None) or exc)
+        details = dict(exc.details) if isinstance(exc.details, Mapping) else {}
+    else:
+        code = MODEL_OUTPUT_RETRIES_EXHAUSTED
+        message = str(exc)
+        details = {}
+    trace = details.get("model_output_retry") if isinstance(details.get("model_output_retry"), Mapping) else {}
+    attempts = trace.get("attempts") if isinstance(trace.get("attempts"), list) else []
+    target_todo = str(todo_id or step_id)
+    return {
+        "task_controller_route": "pause",
+        "task_controller_reason": "step_failure",
+        "task_step_failure": {
+            "todo_id": target_todo,
+            "step_id": step_id,
+            "error_code": code,
+            "error_message": message,
+            "attempts": list(attempts),
+            "model_output_retry": trace,
+        },
+    }
+
+
 def is_tool_argument_validation_error(exc: BaseException) -> bool:
     """Distinguish fixable tool argument mistakes from infrastructure failures."""
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError

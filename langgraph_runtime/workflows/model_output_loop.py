@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import ValidationError
 
 from langgraph_runtime.workflows.runtime_invocation import invoke_llm_for_node, llm_retry_observer
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.model_output_retry import (
     ModelOutputAttempt,

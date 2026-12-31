@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from langgraph_runtime.workflows.enums import PlannerRiskLevel, PlannerRoute, PLANNER_ROUTES, ToolContractId, WorkflowNodeType
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 from langgraph_runtime.workflows.external_research import (
     BROWSER_TOOL_CONTRACT_IDS,
     web_worker_enabled_flags,
@@ -340,7 +340,9 @@ def normalize_execution_plan(
 def risk_level(value: Any) -> str:
     text = str(value or "").strip().lower()
     allowed = {level.value for level in PlannerRiskLevel}
-    return text if text in allowed else PlannerRiskLevel.MEDIUM.value
+    if text not in allowed:
+        raise ValueError(f"risk level must be one of {sorted(allowed)}")
+    return text
 
 
 def bounded_string_list(value: Any, *, limit: int = 5, chars: int = 240) -> List[str]:

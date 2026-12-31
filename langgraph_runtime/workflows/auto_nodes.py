@@ -29,7 +29,7 @@ from langgraph_runtime.workflows.runtime_invocation import append_event, log_nod
 from runtime_protocol.auto_limits import AUTO_LIMIT_MAX_DELEGATES_PER_TURN
 from runtime_protocol.permission_modes import resolve_browser_access_mode
 from langgraph_runtime.workflows.state import RouterRagState
-from langgraph_runtime.workflows.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 from langgraph_runtime.workflows.auto_handoff_sources import merge_auto_handoff_sources
 from langgraph_runtime.workflows.delegated_child_nodes import await_delegated_child_human_review
 from langgraph_runtime.workflows.clarification_terminal import (
