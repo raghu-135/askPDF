@@ -1,3 +1,4 @@
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
 from runtime_protocol.model_output_retry import (
     format_validation_feedback,
     is_tool_argument_validation_error,
@@ -23,7 +24,7 @@ def test_tool_argument_validation_classification():
     from runtime_protocol.model_output_invalid import ModelOutputInvalid
     from runtime_protocol.model_output_retry import is_model_output_validation_error
 
-    assert is_tool_argument_validation_error(ValidationError.from_exception_data("x", [])) is True
+    assert is_tool_argument_validation_error(ValidationError.from_exception_data("x", [])) is False
     assert is_tool_argument_validation_error(ValueError("bad")) is False
     assert is_model_output_validation_error(ModelOutputInvalid("bad")) is True
     assert is_model_output_validation_error(ValueError("bad")) is False
@@ -31,8 +32,11 @@ def test_tool_argument_validation_classification():
         AgentRuntimeError("browser_invalid_url", "nope", retryable=False)
     ) is False
     assert is_tool_argument_validation_error(
-        AgentRuntimeError("invalid_tool_arguments", "nope", retryable=True)
+        AgentRuntimeError(TOOL_ARGUMENTS_INVALID, "nope", retryable=True)
     ) is True
+    assert is_tool_argument_validation_error(
+        AgentRuntimeError("invalid_tool_arguments", "nope", retryable=True)
+    ) is False
     assert is_tool_argument_validation_error(
         AgentRuntimeError("mcp_unavailable", "down", retryable=True)
     ) is False

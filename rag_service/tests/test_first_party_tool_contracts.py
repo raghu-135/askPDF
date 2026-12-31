@@ -572,8 +572,8 @@ async def test_read_context_reserves_hit_before_section_expansion(monkeypatch):
 
     assert payload["ok"] is True
     assert payload["content"].startswith("requested evidence")
-    assert payload["artifacts"]["document_sources"][0]["evidence_role"] == "evidence"
-    assert all(source["manifest_id"] == "manifest-file-1" for source in payload["artifacts"]["document_sources"])
+    assert payload["sources"][0]["evidence_role"] == "evidence"
+    assert all(source["manifest_id"] == "manifest-file-1" for source in payload["sources"])
 
 
 def test_search_knowledge_rejects_path_and_url_identifiers():
@@ -885,7 +885,7 @@ async def test_read_context_uses_selected_chunk_manifest_version(monkeypatch):
 
     assert payload["ok"] is True
     assert payload["content"] == "selected evidence"
-    assert all(source["manifest_id"] == "manifest-file-1" for source in payload["artifacts"]["document_sources"])
+    assert all(source["manifest_id"] == "manifest-file-1" for source in payload["sources"])
     if cursor:
         assert cursor["source_version"] == "version-selected"
         assert cursor["manifest_id"] == "manifest-file-1"

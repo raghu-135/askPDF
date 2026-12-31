@@ -31,7 +31,31 @@ from runtime_protocol.read_context_pages import (
     printed_page_labels,
 )
 
+from runtime_protocol.tool_contract import ToolErrorCode, ToolResult, validate_tool_result_payload
+
 logger = logging.getLogger(__name__)
+
+
+def _read_context_transport_fits(
+    *,
+    content: str,
+    sources: list[dict[str, Any]],
+    warnings: list[str],
+    artifacts: dict[str, Any],
+    tool_name: str,
+) -> bool:
+    payload = ToolResult(
+        content=content,
+        sources=sources,
+        artifacts=artifacts,
+        warnings=warnings,
+        trace={"tool_name": tool_name},
+    ).model_dump(mode="json", exclude_none=False)
+    try:
+        validate_tool_result_payload(payload)
+        return True
+    except ValueError:
+        return False
 
 
 async def _with_thread_embedding(context: ToolInvocationContext) -> ToolInvocationContext | None:
@@ -775,6 +799,43 @@ async def _read_context_for_pages(
         candidate = "\n\n".join([*parts, body])
         if counter.count(candidate) > token_budget:
             break
+        provisional_sources = list(sources)
+        if chunk is not None:
+            chunk_id = str(chunk.chunk_id or "")
+            if chunk_id not in seen_chunk_ids:
+                provisional_sources.append(
+                    _source_from_chunk(
+                        chunk,
+                        role="evidence",
+                        generation=canonical.generation,
+                        manifest_id=manifest_id,
+                        extraction_fingerprint=canonical.extraction_fingerprint,
+                        chunking_fingerprint=str(getattr(manifest, "chunking_fingerprint", "") or ""),
+                        document_lookup=lookup,
+                    )
+                )
+        if not _read_context_transport_fits(
+            content=candidate,
+            sources=provisional_sources[:200],
+            warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if parts else [],
+            artifacts={
+                "readiness": "ready",
+                "read_mode": "pages",
+                "token_count": counter.count(candidate),
+            },
+            tool_name=tool_name,
+        ):
+            if not parts:
+                return make_tool_error_result(
+                    tool_name=tool_name,
+                    error=ValueError("read_context segment exceeds transport limits"),
+                    context=context,
+                    started=started,
+                    user_message="A single evidence segment exceeds the tool response size limit.",
+                    code=ToolErrorCode.RESULT_TOO_LARGE.value,
+                    evidence_gap=True,
+                )
+            break
         parts.append(body)
         used = counter.count(candidate)
         consumed += 1
@@ -845,7 +906,6 @@ async def _read_context_for_pages(
         )
     gap_lines = page_coverage_gap_lines(coverage)
     artifacts = {
-        "document_sources": sources,
         "readiness": "ready",
         "token_count": used,
         "truncated": truncated,
@@ -1036,10 +1096,9 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             candidate = "\n\n".join([*parts, body])
             if counter.count(candidate) > token_budget:
                 break
-            parts.append(body)
-            used = counter.count(candidate)
             evidence = chunk.chunk_id == source_chunk.chunk_id or chunk.source_id == source_chunk.source_id
-            sources.append(
+            provisional_sources = [
+                *sources,
                 _source_from_chunk(
                     chunk,
                     role="evidence" if evidence else "surrounding_context",
@@ -1048,10 +1107,37 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                     extraction_fingerprint=canonical.extraction_fingerprint,
                     chunking_fingerprint=str(selected_manifest.chunking_fingerprint or ""),
                     document_lookup=lookup,
-                )
-            )
+                ),
+            ]
+            truncated_flag = offset + consumed < total_segments or bool(parts)
+            if not _read_context_transport_fits(
+                content=candidate,
+                sources=provisional_sources,
+                warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if truncated_flag else [],
+                artifacts={
+                    "expansion": request.expansion,
+                    "readiness": "ready",
+                    "token_count": counter.count(candidate),
+                },
+                tool_name=tool_name,
+            ):
+                if not parts:
+                    return make_tool_error_result(
+                        tool_name=tool_name,
+                        error=ValueError("read_context segment exceeds transport limits"),
+                        context=context,
+                        started=started,
+                        user_message="A single evidence segment exceeds the tool response size limit.",
+                        code=ToolErrorCode.RESULT_TOO_LARGE.value,
+                        evidence_gap=True,
+                    )
+                break
+            parts.append(body)
+            used = counter.count(candidate)
+            sources.append(provisional_sources[-1])
             consumed += 1
         content = "\n\n".join(parts)
+        truncated_source = offset + consumed < total_segments
         next_cursor = (
             _context_cursor(
                 manifest_id=manifest_id,
@@ -1063,10 +1149,15 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                 tokenizer_fingerprint=tokenizer_config.fingerprint,
                 segment_index=offset + consumed,
             )
-            if offset + consumed < total_segments else None
+            if truncated_source else None
         )
+        if truncated_source and next_cursor:
+            content += (
+                f"\n\n[Response truncated at {token_budget} tokens or transport limits. "
+                f"Call read_context again with the same source_id, expansion, "
+                f"and cursor={next_cursor!r} to continue.]"
+            )
         artifacts = {
-            "document_sources": sources,
             "expansion": request.expansion,
             "readiness": "ready",
             "token_count": used,

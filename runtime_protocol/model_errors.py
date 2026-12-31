@@ -56,12 +56,26 @@ def redact_provider_error_text(message: str) -> str:
 
 def classify_transport_exception(exc: BaseException) -> Mapping[str, Any] | None:
     name = type(exc).__name__
+    timeout = False
     if "ReadTimeout" in name or "WriteTimeout" in name or "ConnectTimeout" in name:
-        return {"code": "llm_request_timeout", "retryable": True}
-    text = str(exc)
-    if "timed out" in text.casefold() and "read" in text.casefold():
-        return {"code": "llm_request_timeout", "retryable": True}
-    return None
+        timeout = True
+    else:
+        text = str(exc)
+        if "timed out" in text.casefold():
+            timeout = True
+    if not timeout:
+        return None
+    seconds: int | None = None
+    request = getattr(exc, "request", None)
+    timeout_cfg = getattr(exc, "timeout", None)
+    for candidate in (timeout_cfg, getattr(request, "extensions", None) and request.extensions.get("timeout")):
+        if candidate is not None:
+            try:
+                seconds = int(float(candidate))
+                break
+            except (TypeError, ValueError):
+                continue
+    return {"code": "llm_request_timeout", "retryable": True, "timeout_seconds": seconds}
 
 
 def user_facing_model_error(
@@ -92,7 +106,18 @@ def user_facing_model_error(
     elif code == "provider_request_rejected":
         safe_message = "The model provider rejected this request. Check the model name and try again."
     elif code == "llm_request_timeout":
-        safe_message = redacted[:700] if redacted else "The model request timed out before a response arrived."
+        seconds = metadata.get("timeout_seconds")
+        model_label = ""
+        if exc is not None:
+            model_label = str(getattr(exc, "model_name", None) or getattr(exc, "model", None) or "").strip()
+        if seconds and model_label:
+            safe_message = f"LLM request timed out after {seconds} s (model {model_label})."
+        elif seconds:
+            safe_message = f"LLM request timed out after {seconds} s."
+        elif redacted:
+            safe_message = redacted[:700]
+        else:
+            safe_message = "The model request timed out before a response arrived."
     elif code == "model_output_retries_exhausted":
         safe_message = redacted[:700] if redacted else message[:700]
     elif code == "answer_empty":

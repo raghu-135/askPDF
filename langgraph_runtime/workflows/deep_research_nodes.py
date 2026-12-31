@@ -63,11 +63,11 @@ from langgraph_runtime.models.deep_research import (
     SubagentProfileId,
 )
 from langgraph_runtime.models.llm import execution_model_client, get_llm
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
 from runtime_protocol.model_output_retry import (
     MODEL_OUTPUT_RETRIES_EXHAUSTED,
     STEP_KIND_MODEL,
     STEP_KIND_TODO,
-    is_tool_argument_validation_error,
     model_output_max_retries,
     step_failure_from_model_output_error,
 )
@@ -732,12 +732,7 @@ def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, 
             "property_names": contract.get("property_names") or [],
             "enums": contract.get("enums") or {},
         }
-        if tool_name == "read_context":
-            entry["notes"] = (
-                "Provide exactly one of source_id or pages (with document_id); "
-                "expansion must be chunk, section, or table."
-            )
-        elif tool_name == "browser_navigate":
+        if tool_name == "browser_navigate":
             entry["notes"] = (
                 "url must be a full http:// or https:// URL. Never pass a search query or page title."
             )
@@ -1705,14 +1700,15 @@ async def _invoke_profile_tools_loop(
     page_ranges = extract_page_ranges(f"{objective}\n{work_item}")
     decisions = 0
     tool_feedback_messages: list[Any] = []
+    model_output_retry_budget = model_output_max_retries()
     tool_argument_retries = 0
-    tool_argument_retry_budget = model_output_max_retries()
     while len(used_tools) < max_actions and decisions < max_actions + 1:
         decisions += 1
         observations = [
             {
                 "tool": value.get("trace", {}).get("tool_name"),
                 "content": str(value.get("content") or "")[:4_000],
+                "warnings": list(value.get("warnings") or []),
             }
             for value in outputs
         ]
@@ -1727,7 +1723,7 @@ Attached documents (use document_id values exactly for inspect_document): {json.
 Permitted tools and argument contracts: {json.dumps(tool_hints, ensure_ascii=True)}
 Detected page ranges in objective/work item: {json.dumps(page_ranges, ensure_ascii=True)}. When non-empty, call read_context with document_id and pages before finishing instead of search_knowledge.
 Tools already used: {json.dumps(used_tools)}
-Bounded observations: {json.dumps(observations, ensure_ascii=True)}
+Bounded observations (include tool warnings when present): {json.dumps(observations, ensure_ascii=True)}
 Premature finish previously rejected: {json.dumps(finish_rejected)}
 Return JSON only with top-level fields matching the schema (no nested "arguments" object):
 {{"action":"tool","tool":string,...optional tool fields...}} or {{"action":"finish"}}.
@@ -1825,19 +1821,20 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 error_code or "tool_execution_failed",
                 str(normalized.get("content") or error.get("message") or ""),
             )
-            if error_code in {"invalid_tool_arguments", "tool_arguments_invalid"} or is_tool_argument_validation_error(
-                argument_exc
-            ):
+            if error_code == TOOL_ARGUMENTS_INVALID:
                 tool_argument_retries += 1
-                if tool_argument_retries > tool_argument_retry_budget:
+                if tool_argument_retries > model_output_retry_budget:
                     raise AgentRuntimeError(
-                        "model_output_retries_exhausted",
-                        "Tool argument validation did not pass within the configured retry budget.",
+                        MODEL_OUTPUT_RETRIES_EXHAUSTED,
+                        (
+                            f"Tool {tool_name!r} argument validation did not pass within the configured "
+                            f"retry budget ({model_output_retry_budget} retries)."
+                        ),
                         retryable=False,
                         details={
                             "tool": tool_name,
                             "tool_argument_retries": tool_argument_retries,
-                            "max_retries": tool_argument_retry_budget,
+                            "max_retries": model_output_retry_budget,
                         },
                     )
                 feedback_trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
@@ -1850,6 +1847,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                         ),
                     )
                 )
+                decisions -= 1
                 continue
             raise AgentRuntimeError(
                 error_code or "tool_execution_failed",

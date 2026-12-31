@@ -8,10 +8,11 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
-MAX_TOOL_RESULT_BYTES = 256_000
-MAX_TOOL_RESULT_STRING_LENGTH = 20_000
-MAX_TOOL_RESULT_COLLECTION_ITEMS = 2_000
+from runtime_protocol.operational_limits import (
+    MAX_RUNTIME_JSON_BYTES as MAX_TOOL_RESULT_BYTES,
+    MAX_RUNTIME_JSON_COLLECTION_ITEMS as MAX_TOOL_RESULT_COLLECTION_ITEMS,
+    MAX_RUNTIME_JSON_STRING_LENGTH as MAX_TOOL_RESULT_STRING_LENGTH,
+)
 
 
 class ToolWarningCode(str, Enum):
@@ -100,10 +101,7 @@ class ToolResult(BaseModel):
 
     def to_payload(self) -> Dict[str, Any]:
         value = self.model_dump(mode="json", exclude_none=False)
-        return clamp_tool_result_for_transport(
-            validate_tool_result_envelope(value),
-            tool_name=str(value.get("trace", {}).get("tool_name") or ""),
-        )
+        return validate_tool_result_payload(validate_tool_result_envelope(value))
 
     def to_json(self) -> str:
         return json.dumps(self.to_payload(), ensure_ascii=False)
@@ -147,68 +145,6 @@ def tool_result_size(value: Dict[str, Any]) -> Dict[str, int]:
     }
 
 
-def clamp_tool_result_for_transport(payload: Dict[str, Any], *, tool_name: str = "unknown_tool") -> Dict[str, Any]:
-    """Fit a canonical envelope under shared size limits (tool-side, traced)."""
-
-    value = dict(payload)
-    validate_tool_result_envelope(value)
-    warnings = list(value.get("warnings") or [])
-    warnings_added = False
-
-    def _truncate_content() -> None:
-        nonlocal warnings_added
-        content = str(value.get("content") or "")
-        if len(content) > MAX_TOOL_RESULT_STRING_LENGTH:
-            value["content"] = content[:MAX_TOOL_RESULT_STRING_LENGTH]
-            if ToolWarningCode.RESPONSE_TRUNCATED.value not in warnings:
-                warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
-                warnings_added = True
-
-    _truncate_content()
-    sources = list(value.get("sources") or [])
-    if len(sources) > MAX_TOOL_RESULT_COLLECTION_ITEMS:
-        value["sources"] = sources[:MAX_TOOL_RESULT_COLLECTION_ITEMS]
-        if ToolWarningCode.RESPONSE_TRUNCATED.value not in warnings:
-            warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
-            warnings_added = True
-    if len(warnings) > MAX_TOOL_RESULT_COLLECTION_ITEMS:
-        value["warnings"] = warnings[:MAX_TOOL_RESULT_COLLECTION_ITEMS]
-    else:
-        value["warnings"] = warnings
-
-    while True:
-        try:
-            validate_tool_result_payload(value)
-            break
-        except ValueError as exc:
-            cause = str(exc)
-            if "content exceeds" in cause or "maximum serialized size" in cause:
-                content = str(value.get("content") or "")
-                if not content:
-                    raise
-                next_len = max(1, int(len(content) * 0.85))
-                value["content"] = content[:next_len]
-                if ToolWarningCode.RESPONSE_TRUNCATED.value not in value["warnings"]:
-                    value["warnings"] = [*list(value.get("warnings") or []), ToolWarningCode.RESPONSE_TRUNCATED.value]
-                trace = dict(value.get("trace") or {})
-                artifacts = dict(value.get("artifacts") or {})
-                artifacts["transport_clamp"] = {
-                    "tool_name": tool_name,
-                    "reason": cause[:200],
-                    "content_chars": len(value["content"]),
-                }
-                value["artifacts"] = artifacts
-                value["trace"] = trace
-                continue
-            raise
-    if warnings_added:
-        metrics = dict(value.get("metrics") or {})
-        metrics["warning_count"] = len(value.get("warnings") or [])
-        metrics["result_chars"] = len(str(value.get("content") or ""))
-        value["metrics"] = metrics
-    return value
-
-
 def validate_tool_result_payload(value: Dict[str, Any]) -> Dict[str, Any]:
     """Reject oversized neutral tool results instead of truncating them."""
 
@@ -246,4 +182,5 @@ def normalize_tool_result(raw: Any, *, tool_name: str = "unknown_tool", config: 
         raise ValueError(f"tool {tool_name} returned legacy fields: {', '.join(legacy)}")
     value = dict(raw)
     validate_tool_result_envelope(value)
-    return ToolResult.model_validate(value, strict=True).to_payload()
+    validated = ToolResult.model_validate(value, strict=True).model_dump(mode="json", exclude_none=False)
+    return validate_tool_result_payload(validated)

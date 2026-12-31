@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.tools.contracts import ReadContextRequest
 from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 
@@ -266,7 +267,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
     query: Optional[str] = Field(default=None, max_length=4000)
     url: Optional[str] = Field(default=None, max_length=4000)
     level: Optional[str] = Field(default=None, max_length=32)
-    expansion: Optional[Literal["chunk", "section", "table"]] = None
+    expansion: Optional[ReadContextRequest.model_fields["expansion"].annotation] = None  # type: ignore[name-defined]
     max_results: Optional[int] = Field(default=None, ge=1, le=30)
     token_budget: Optional[int] = Field(default=None, ge=1, le=8000)
     cursor: Optional[str] = Field(default=None, max_length=512)

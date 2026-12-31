@@ -24,7 +24,6 @@ from runtime_protocol.trace import compact_preview
 from runtime_protocol.errors import RuntimeError as RuntimeExecutionError
 from runtime_protocol.context_budget import resolve_context_budget
 from runtime_protocol.permission_modes import derive_web_search_mode, resolve_browser_access_mode
-from runtime_protocol.model_errors import classify_model_error_message
 from langgraph_runtime.time_utils import iso_utc_z, parse_datetime_utc, utc_now
 
 
@@ -1100,13 +1099,12 @@ async def _handle_compiled_rag_chat(
         else:
             from runtime_protocol.model_errors import user_facing_model_error
 
-            classified = classify_model_error_message(str(exc))
             error_payload = {
-                **user_facing_model_error(str(exc), classified, exc=exc),
+                **user_facing_model_error(str(exc), None, exc=exc),
                 "partial": False,
             }
             if not error_payload.get("code"):
-                error_payload["code"] = str(classified.get("code") or failure_code)
+                error_payload["code"] = failure_code
         error_payload.setdefault("raw_message", error_payload.get("safe_message"))
         if budget_exhausted:
             error_payload["workflow_budget"] = exc.as_dict()

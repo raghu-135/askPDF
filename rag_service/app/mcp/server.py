@@ -42,8 +42,8 @@ from app.services.agent_task_repository import run_cancel_requested
 from runtime_protocol.tool_contract import ToolError, ToolResult, ToolTrace, ToolMetrics
 from runtime_protocol.mcp_tool_errors import (
     TOOL_ARGUMENTS_INVALID,
-    exception_looks_like_tool_argument_validation,
-    tool_argument_validation_message,
+    format_pydantic_validation_message,
+    structured_tool_argument_error,
 )
 from pydantic import ValidationError
 from runtime_protocol.tool_approval import ApprovalMode
@@ -172,6 +172,30 @@ class MCPServer:
                     **context.as_dict(), "mcp_request_id": invocation_id,
                 })
             validate_mcp_invocation(name, context)
+            request_model = definition.request_model
+            try:
+                request = request_model.model_validate(arguments)
+            except ValidationError as exc:
+                message = format_pydantic_validation_message(exc)
+                failure = ToolResult.model_validate(
+                    structured_tool_argument_error(
+                        tool_name=name,
+                        message=message,
+                        validation_errors=list(exc.errors()),
+                    )
+                )
+                await persist_tool_audit(
+                    run_id=str(context.run_id or ""),
+                    request_id=str(context.mcp_request_id or request_context.request_id),
+                    phase="failed",
+                    tool_name=name,
+                    result=failure,
+                    payload={
+                        "failure_stage": "arguments",
+                        "error": {"code": TOOL_ARGUMENTS_INVALID, "retryable": True},
+                    },
+                )
+                return call_tool_result_from_tool_result(failure)
             from app.services.tool_approval import check_tool_approval, execute_tool_once
             approval_mode, approval_request = await check_tool_approval(
                 name, arguments, context, invocation_id=invocation_id,
@@ -210,14 +234,14 @@ class MCPServer:
                     thread_id=context.thread_id,
                 ):
                     try:
-                        request_model = definition.request_model
-                        request = request_model.model_validate(arguments)
                         run_id = str(context.run_id or "").strip()
+
                         async def invoke_handler():
                             return await execute_tool_once(
                                 name, arguments, context, invocation_id=invocation_id,
                                 invoke=lambda: definition.handler(request, context),
                             )
+
                         if run_id:
                             result = await race_with_cancellation(
                                 invoke_handler(),
@@ -240,51 +264,16 @@ class MCPServer:
                             )
                         raise
                     except Exception as exc:
-                        missing_fields = []
-                        invalid_fields = []
-                        if hasattr(exc, "errors"):
-                            for issue in exc.errors():
-                                field = ".".join(str(value) for value in issue.get("loc") or [])
-                                if issue.get("type") == "missing":
-                                    missing_fields.append(field)
-                                elif field:
-                                    invalid_fields.append(field)
-                        argument_failure = isinstance(exc, ValidationError) or exception_looks_like_tool_argument_validation(exc)
-                        failure_code = TOOL_ARGUMENTS_INVALID if argument_failure or missing_fields or invalid_fields else "tool_execution_failed"
-                        message = tool_argument_validation_message(exc) if argument_failure else str(exc)[:700]
                         await persist_tool_audit(
-                            run_id=str(context.run_id or ""), request_id=audit_request_id,
-                            phase="failed", tool_name=name,
+                            run_id=str(context.run_id or ""),
+                            request_id=audit_request_id,
+                            phase="failed",
+                            tool_name=name,
                             payload={
-                                "failure_stage": "arguments" if argument_failure or missing_fields or invalid_fields else "handler",
-                                "missing_arguments": sorted(missing_fields),
-                                "invalid_arguments": sorted(invalid_fields),
-                                "error": {"code": failure_code, "retryable": argument_failure or bool(missing_fields or invalid_fields)},
+                                "failure_stage": "handler",
+                                "error": {"code": "tool_execution_failed", "retryable": False},
                             },
                         )
-                        if argument_failure or missing_fields or invalid_fields:
-                            failure = ToolResult(
-                                ok=False,
-                                content=message,
-                                sources=[],
-                                artifacts={},
-                                warnings=[failure_code],
-                                error=ToolError(
-                                    code=failure_code,
-                                    message=message,
-                                    type=type(exc).__name__,
-                                    retryable=True,
-                                ),
-                                metrics=ToolMetrics(result_chars=len(message), warning_count=1),
-                                trace=ToolTrace(
-                                    tool_name=name,
-                                    thread_id=context.thread_id,
-                                    agent_run_id=context.run_id,
-                                    tool_call_id=context.tool_call_id,
-                                    mcp_request_id=context.mcp_request_id,
-                                ),
-                            )
-                            return call_tool_result_from_tool_result(failure)
                         raise
             # MCP structuredContent is the shared runtime_protocol tool
             # envelope.  Registry and transport metadata belongs in the
@@ -304,10 +293,10 @@ class MCPServer:
                     artifacts={},
                     warnings=["tool_result_boundary_failure"],
                     error=ToolError(
-                        code="tool_result_size_exceeded" if "size" in cause or "length" in cause or "maximum" in cause else "mcp_protocol_error",
+                        code="mcp_protocol_error",
                         message=cause,
                         type=type(exc).__name__,
-                        retryable=("size" in cause or "length" in cause or "maximum" in cause),
+                        retryable=False,
                     ),
                     metrics=ToolMetrics(result_chars=min(len(cause), 700), warning_count=1),
                     trace=ToolTrace(tool_name=name, thread_id=context.thread_id, agent_run_id=context.run_id, tool_call_id=context.tool_call_id, mcp_request_id=context.mcp_request_id),

@@ -11,12 +11,7 @@ from json import JSONDecodeError
 from pydantic import ValidationError
 
 from runtime_protocol.model_output_invalid import ModelOutputInvalid
-from runtime_protocol.mcp_tool_errors import (
-    TOOL_ARGUMENTS_INVALID,
-    exception_looks_like_tool_argument_validation,
-    is_tool_argument_error_code,
-    looks_like_tool_argument_message,
-)
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID, is_tool_argument_error_code
 
 MODEL_OUTPUT_RETRIES_EXHAUSTED = "model_output_retries_exhausted"
 
@@ -87,10 +82,23 @@ def retries_exhausted_details(
     trace: ModelOutputRetryTrace,
     *,
     code: str = MODEL_OUTPUT_RETRIES_EXHAUSTED,
+    message: str | None = None,
 ) -> dict[str, Any]:
+    if message is None:
+        attempts = trace.attempts
+        last_errors: tuple[str, ...] = ()
+        if attempts:
+            last_errors = attempts[-1].validation_errors
+        if last_errors and any("no user-facing content" in item.casefold() for item in last_errors):
+            message = (
+                f"Model returned an empty answer after {len(attempts)} attempt"
+                f"{'' if len(attempts) == 1 else 's'}."
+            )
+        else:
+            message = "Model output did not pass validation within the configured retry budget."
     return {
         "code": code,
-        "message": "Model output did not pass validation within the configured retry budget.",
+        "message": message,
         "model_output_retry": trace.to_dict(),
     }
 
@@ -144,16 +152,8 @@ def is_tool_argument_validation_error(exc: BaseException) -> bool:
     """Distinguish fixable tool argument mistakes from infrastructure failures."""
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
-    if exception_looks_like_tool_argument_validation(exc):
-        return True
     if isinstance(exc, AgentRuntimeError):
         return is_tool_argument_error_code(str(exc.code or ""))
-    message = str(exc)
-    if looks_like_tool_argument_message(message):
-        return True
-    cause = getattr(exc, "cause", None) or getattr(exc, "__cause__", None)
-    if isinstance(cause, BaseException) and cause is not exc:
-        return is_tool_argument_validation_error(cause)
     return False
 
 

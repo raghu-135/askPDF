@@ -2,29 +2,11 @@
 
 from __future__ import annotations
 
-import re
-from typing import Any, Mapping
+from typing import Any
 
 from pydantic import ValidationError
 
 TOOL_ARGUMENTS_INVALID = "tool_arguments_invalid"
-INVALID_TOOL_ARGUMENTS = "invalid_tool_arguments"
-
-_TOOL_ARGUMENT_CODES = frozenset({
-    TOOL_ARGUMENTS_INVALID,
-    INVALID_TOOL_ARGUMENTS,
-    "subagent_action_invalid",
-    "input_validation_error",
-})
-
-_ARGUMENT_VALIDATION_MARKERS = (
-    re.compile(r"validation error for \w+", re.IGNORECASE),
-    re.compile(r"input validation error", re.IGNORECASE),
-    re.compile(r"provide exactly one of", re.IGNORECASE),
-    re.compile(r"is not one of \[", re.IGNORECASE),
-    re.compile(r"field required", re.IGNORECASE),
-    re.compile(r"missing argument", re.IGNORECASE),
-)
 
 
 def format_pydantic_validation_message(exc: ValidationError) -> str:
@@ -39,37 +21,26 @@ def format_pydantic_validation_message(exc: ValidationError) -> str:
     return "; ".join(lines) if lines else str(exc)
 
 
-def looks_like_tool_argument_message(message: str) -> bool:
-    text = str(message or "").strip()
-    if not text:
-        return False
-    return any(pattern.search(text) for pattern in _ARGUMENT_VALIDATION_MARKERS)
-
-
 def is_tool_argument_error_code(code: str | None) -> bool:
-    return str(code or "").strip() in _TOOL_ARGUMENT_CODES
-
-
-def exception_looks_like_tool_argument_validation(exc: BaseException) -> bool:
-    if isinstance(exc, ValidationError):
-        return True
-    if isinstance(exc, ValueError) and looks_like_tool_argument_message(str(exc)):
-        return True
-    return looks_like_tool_argument_message(str(exc))
+    return str(code or "").strip() == TOOL_ARGUMENTS_INVALID
 
 
 def structured_tool_argument_error(
     *,
     tool_name: str,
     message: str,
+    validation_errors: list[dict[str, Any]] | None = None,
     code: str = TOOL_ARGUMENTS_INVALID,
 ) -> dict[str, Any]:
-    text = str(message or "Tool arguments are invalid.")[:700]
+    text = str(message or "Tool arguments are invalid.")
+    artifacts: dict[str, Any] = {}
+    if validation_errors:
+        artifacts["validation_errors"] = validation_errors
     return {
         "ok": False,
         "content": text,
         "sources": [],
-        "artifacts": {},
+        "artifacts": artifacts,
         "warnings": [code],
         "error": {
             "code": code,
@@ -90,16 +61,5 @@ def structured_tool_argument_error(
 
 def tool_argument_validation_message(exc: BaseException) -> str:
     if isinstance(exc, ValidationError):
-        return format_pydantic_validation_message(exc)[:700]
-    return str(exc)[:700]
-
-
-def error_mapping_from_envelope(error: Mapping[str, Any] | None) -> tuple[str, str, bool] | None:
-    if not isinstance(error, Mapping):
-        return None
-    code = str(error.get("code") or "")
-    message = str(error.get("message") or error.get("content") or "")
-    if not code and not message:
-        return None
-    retryable = bool(error.get("retryable", is_tool_argument_error_code(code)))
-    return code or "tool_execution_failed", message, retryable
+        return format_pydantic_validation_message(exc)
+    return str(exc)

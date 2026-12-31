@@ -31,6 +31,7 @@ from langgraph_runtime.workflows.state import (
 )
 from runtime_protocol.trace import compact_preview
 from langgraph_runtime.models.retry import invoke_with_retry
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
 from runtime_protocol.model_output_retry import is_tool_argument_validation_error, tool_argument_validation_code
 from runtime_protocol.model_errors import (
     CONTEXT_LENGTH_EXCEEDED,
@@ -330,7 +331,7 @@ async def invoke_tool_for_node(
         if is_tool_argument_validation_error(exc):
             code = tool_argument_validation_code(
                 exc,
-                default=str(getattr(exc, "code", None) or failure.get("code") or "invalid_tool_arguments"),
+                default=str(getattr(exc, "code", None) or failure.get("code") or TOOL_ARGUMENTS_INVALID),
             )
             message = str(
                 getattr(exc, "safe_message", None) or failure.get("message") or exc
