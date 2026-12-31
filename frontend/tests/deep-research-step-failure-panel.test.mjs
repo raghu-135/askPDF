@@ -10,6 +10,7 @@ test('task step failure interrupt is a task pause with retry and cancel resume a
     kind: 'pause',
     status: 'pending',
     response_operation: 'run.resume',
+    resume_version: 1,
     allowed_actions: ['retry', 'cancel'],
     step_failure: {
       step_kind: 'model_step',
