@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { AgentRunResumeActionValue } from '../src/lib/enums.ts';
+import { AgentRunResumeAction } from '../src/lib/enums.ts';
 import { buildDeepResearchTaskPanelResumePayload } from '../src/lib/deep-research-task-panel-resume.ts';
 import { isTaskPauseInterrupt } from '../src/lib/interrupt-contract.ts';
 
@@ -35,7 +35,7 @@ test('step failure Retry and Cancel build run.resume payloads for the task panel
   };
   const retryBody = buildDeepResearchTaskPanelResumePayload(
     pending,
-    AgentRunResumeActionValue.Retry,
+    AgentRunResumeAction.Retry,
     'thread-abc',
   );
   assert.equal(retryBody.action, 'retry');
@@ -46,7 +46,7 @@ test('step failure Retry and Cancel build run.resume payloads for the task panel
 
   const cancelBody = buildDeepResearchTaskPanelResumePayload(
     pending,
-    AgentRunResumeActionValue.Cancel,
+    AgentRunResumeAction.Cancel,
     'thread-abc',
   );
   assert.equal(cancelBody.action, 'cancel');
