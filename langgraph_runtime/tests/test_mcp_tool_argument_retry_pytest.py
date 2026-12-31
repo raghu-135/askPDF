@@ -104,11 +104,12 @@ async def test_empty_answer_uses_model_output_retry(monkeypatch):
 
     class LLM:
         async def ainvoke(self, _messages):
-            return {"content": "", "tool_calls": [], "usage_metadata": {}}
+            return AIMessage(content="")
 
     monkeypatch.setenv("MODEL_OUTPUT_MAX_RETRIES", "1")
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
     monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.canvas_publish_synthesis_enabled", lambda _state: False)
+    monkeypatch.setattr("langgraph_runtime.workflows.model_output_loop._raw_model_text", lambda *_a, **_k: "")
 
     with pytest.raises(AgentRuntimeError) as error:
         await synthesize_with_canvas_publish(
