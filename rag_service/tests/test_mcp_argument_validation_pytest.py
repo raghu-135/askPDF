@@ -10,9 +10,9 @@ def test_read_context_request_rejects_source_id_and_pages_together():
         ReadContextRequest(source_id="src_a", pages="1", document_id="doc-1")
 
 
-def test_read_context_request_rejects_invalid_expansion_before_handler():
-    with pytest.raises(ValidationError):
-        ReadContextRequest(source_id="src_a", expansion="full")  # type: ignore[arg-type]
+def test_read_context_coerces_full_expansion_alias_at_handler_boundary():
+    request = ReadContextRequest(source_id="src_a", expansion="full")  # type: ignore[arg-type]
+    assert request.expansion == "section"
 
 
 def test_tool_result_clamp_never_exceeds_transport_limit():
