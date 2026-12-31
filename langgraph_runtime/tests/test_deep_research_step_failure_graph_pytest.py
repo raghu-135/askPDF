@@ -225,7 +225,18 @@ async def test_compiled_workflow_step_failure_interrupt_retry_reruns_node(
         calls["target"] += 1
         if calls["target"] == 1:
             return failure_state
-        return {"task_controller_route": "fail", "agent_error": {"code": "test_done"}}
+        if node_type == DEEP_NODE_PLANNER:
+            return {
+                "task_plan_revision": 1,
+                "task_todos": list(_COMPLETED_TODO),
+                "task_identical_replan_skipped": True,
+            }
+        if node_type == DEEP_NODE_SYNTHESIZER:
+            return {"final_answer": "retry ok", "task_canvas_publish_required": False}
+        return {
+            "final_answer": str(state.get("final_answer") or "retry ok"),
+            "task_critic_report": {"pass": True, "issues": []},
+        }
 
     stubs = {node_type: failing_node}
     if node_type != DEEP_NODE_PLANNER:
