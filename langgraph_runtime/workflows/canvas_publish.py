@@ -24,6 +24,7 @@ from langgraph_runtime.agent.reasoning import normalize_ai_response
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
 from langgraph_runtime.mcp_client import create_mcp_langchain_tool
 from langgraph_runtime.workflows.cancellation import ChatRunCancellationRequested
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.canvas_reference import extract_canvas_references
 from langgraph_runtime.workflows.enums import ToolName
@@ -41,7 +42,19 @@ _PUBLISH_TOOL = ToolName.PUBLISH_CANVAS.value
 _DRAFT_ERROR_CODES = frozenset({
     "invalid_canvas",
     "research_canvas_invalid_request",
+    "research_canvas_missing_citations",
+    "research_canvas_invalid_spec",
 })
+
+
+def _raise_canvas_publish_tool_failure(*, error_code: str, message: str) -> None:
+    if error_code in _DRAFT_ERROR_CODES:
+        raise ModelOutputInvalid(message or error_code)
+    raise AgentRuntimeError(
+        error_code or "research_canvas_publish_failed",
+        message or "research_canvas publish failed",
+        retryable=False,
+    )
 
 _CANVAS_ARTIFACT_ID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -294,8 +307,6 @@ async def synthesize_with_canvas_publish(
                     normalized_tool = normalize_tool_result(raw, tool_name=_PUBLISH_TOOL, config=tool_runtime)
                 except (ChatRunCancellationRequested, GraphBubbleUp):
                     raise
-                except Exception as exc:
-                    raise ModelOutputInvalid(str(exc)) from exc
                 append_tool_event_for_node(
                     state,
                     {**normalized_tool, "tool_name": _PUBLISH_TOOL, "caller_node": node},
@@ -312,9 +323,10 @@ async def synthesize_with_canvas_publish(
                     or _tool_message_body(normalized_tool)
                 )
                 last_publish_error = turn_publish_error
-                if error_code in _DRAFT_ERROR_CODES:
-                    raise ModelOutputInvalid(turn_publish_error or error_code)
-                raise ModelOutputInvalid(turn_publish_error or "research_canvas publish failed")
+                _raise_canvas_publish_tool_failure(
+                    error_code=error_code,
+                    message=turn_publish_error or error_code or "research_canvas publish failed",
+                )
         normalized_ai = normalize_ai_response(last_response)
         return {
             "response": last_response,

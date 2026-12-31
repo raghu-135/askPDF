@@ -29,6 +29,33 @@ def test_execution_plan_contract_rejects_invalid_route():
     assert any("route must be one of" in error for error in errors)
 
 
+def test_execution_plan_contract_rejects_whitespace_and_duplicate_worker_ids():
+    errors = execution_plan_contract_errors(
+        {"route": PlannerRoute.EXECUTE.value, "execution_plan": [" retrieval_worker", "retrieval_worker"]},
+        use_web_search=False,
+        worker_nodes=[{"id": "retrieval_worker", "type": "retrieval_worker"}],
+    )
+    assert any("whitespace" in error for error in errors)
+    dup_errors = execution_plan_contract_errors(
+        {
+            "route": PlannerRoute.EXECUTE.value,
+            "execution_plan": ["retrieval_worker", "retrieval_worker"],
+        },
+        use_web_search=False,
+        worker_nodes=[{"id": "retrieval_worker", "type": "retrieval_worker"}],
+    )
+    assert any("duplicate" in error for error in dup_errors)
+
+
+def test_execution_plan_contract_rejects_non_list_worker_decisions():
+    errors = execution_plan_contract_errors(
+        {"route": PlannerRoute.EXECUTE.value, "worker_decisions": {"bad": True}},
+        use_web_search=False,
+        worker_nodes=[],
+    )
+    assert any("worker_decisions must be an array" in error for error in errors)
+
+
 def test_execution_plan_contract_requires_non_empty_execute_plan():
     errors = execution_plan_contract_errors(
         {"route": PlannerRoute.EXECUTE.value, "execution_plan": []},

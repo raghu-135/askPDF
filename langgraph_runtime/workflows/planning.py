@@ -164,6 +164,12 @@ def worker_decision_contract_errors(
             errors.append(f"worker_decisions[{index}] must be an object")
             continue
         worker_id = decision.get("worker_node_id")
+        if not isinstance(worker_id, str):
+            errors.append(f"worker_decisions[{index}].worker_node_id must be a string")
+            continue
+        if worker_id != worker_id.strip():
+            errors.append(f"worker_decisions[{index}].worker_node_id must not contain leading or trailing whitespace")
+            continue
         if worker_id not in available:
             errors.append(f"worker_decisions[{index}].worker_node_id must be an exact available worker id")
             continue
@@ -204,9 +210,9 @@ def selected_worker_decisions(parsed: Dict[str, Any], *, worker_nodes: Any) -> L
         if not isinstance(decision, dict) or decision.get("selected") is not True:
             continue
         worker_id = decision.get("worker_node_id")
-        if worker_id not in available or worker_id in seen:
+        if not isinstance(worker_id, str) or worker_id not in available or worker_id in seen:
             continue
-        seen.add(str(worker_id))
+        seen.add(worker_id)
         selected.append(decision)
     return selected
 
@@ -215,11 +221,12 @@ def _resolve_worker_reference(value: Any, *, by_id: Dict[str, Dict[str, Any]], b
     del by_type
     if isinstance(value, dict):
         return None
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str) or not value:
         return None
-    node = value.strip()
-    if node in by_id:
-        return node
+    if value != value.strip():
+        return None
+    if value in by_id:
+        return value
     return None
 
 
@@ -269,6 +276,9 @@ def execution_plan_contract_errors(
         return errors
     if route == PlannerRoute.CLARIFY.value and bypass_clarification:
         errors.append("route clarify is not allowed when clarification is disabled")
+    if "worker_decisions" in parsed and not isinstance(parsed.get("worker_decisions"), list):
+        errors.append("worker_decisions must be an array")
+        return errors
     if isinstance(parsed.get("worker_decisions"), list):
         errors.extend(
             worker_decision_contract_errors(
@@ -307,12 +317,20 @@ def execution_plan_contract_errors(
                 if isinstance(step, dict):
                     errors.append("execution_plan entries must be worker node id strings, not objects")
                     continue
+                if not isinstance(step, str):
+                    errors.append(f"execution_plan entry {step!r} must be a string")
+                    continue
+                if step != step.strip():
+                    errors.append("execution_plan entries must not contain leading or trailing whitespace")
+                    continue
                 node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
                 if not node_id:
                     errors.append(f"execution_plan entry {step!r} is not a known worker id")
                     continue
-                if node_id not in resolved:
-                    resolved.append(node_id)
+                if node_id in resolved:
+                    errors.append(f"execution_plan contains duplicate worker id {node_id}")
+                    continue
+                resolved.append(node_id)
             if allow_web_worker is False and any(step in web_node_ids for step in resolved):
                 errors.append("execution_plan must not include web workers when web search and browser access are disabled")
             catalog_order = [
@@ -346,9 +364,12 @@ def normalize_execution_plan(
     by_type = _worker_nodes_by_type(worker_nodes)
     by_id = {str(node["id"]): node for nodes in by_type.values() for node in nodes}
     for step in raw_steps:
-        node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type) if not has_worker_decisions else str(step)
-        if node_id and node_id not in steps:
-            steps.append(str(node_id))
+        if has_worker_decisions:
+            node_id = step if isinstance(step, str) else None
+        else:
+            node_id = _resolve_worker_reference(step, by_id=by_id, by_type=by_type)
+        if isinstance(node_id, str) and node_id and node_id not in steps:
+            steps.append(node_id)
     steps = ordered_plan_steps(steps, worker_nodes)
     if route != PlannerRoute.EXECUTE.value:
         steps = []

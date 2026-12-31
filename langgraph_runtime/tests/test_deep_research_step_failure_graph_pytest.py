@@ -9,11 +9,14 @@ from langgraph.types import Command
 
 from langgraph_runtime.compiler import WorkflowCompiler
 from langgraph_runtime.graph import NodeRegistry
+from langgraph_runtime.workflows.deep_research_execution import RuntimeBudgetMeter, runtime_execution_services_factory
 from langgraph_runtime.workflows.deep_research_nodes import (
     DEEP_NODE_CRITIC,
     DEEP_NODE_PLANNER,
     DEEP_NODE_SYNTHESIZER,
     DEEP_NODE_COORDINATOR,
+    DEEP_NODE_SCHEDULER,
+    DEEP_NODE_SUBAGENT,
     deep_task_planner_route,
 )
 from runtime_protocol.model_output_retry import (
@@ -58,21 +61,10 @@ def _default_workflow_stubs() -> dict:
     async def stub_subagent(_state, _config):
         return {"task_result_packets": []}
 
-    async def stub_coordinator(state, _config):
-        if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
-            return {"task_controller_route": "cancel"}
-        retry = str(state.get("task_retry_target_node") or "").strip()
-        if retry == DEEP_NODE_PLANNER:
-            return {"task_controller_route": "replan", "task_todos": list(_COMPLETED_TODO)}
-        if retry in {DEEP_NODE_SYNTHESIZER, DEEP_NODE_CRITIC}:
-            return {"task_controller_route": "synthesize", "task_todos": list(_COMPLETED_TODO)}
-        return {"task_controller_route": "fail", "task_controller_reason": "test_path_complete", "final_answer": ""}
-
     return {
         DEEP_NODE_PLANNER: stub_planner,
         DEEP_NODE_SCHEDULER: stub_scheduler,
         DEEP_NODE_SUBAGENT: stub_subagent,
-        DEEP_NODE_COORDINATOR: stub_coordinator,
     }
 
 
@@ -87,11 +79,6 @@ def _upstream_stubs_for(target_node: str) -> dict:
     async def stub_coordinator(state, _config):
         if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
             return {"task_controller_route": "cancel"}
-        retry = str(state.get("task_retry_target_node") or "").strip()
-        if retry == DEEP_NODE_PLANNER:
-            return {"task_controller_route": "replan", "task_todos": list(_COMPLETED_TODO)}
-        if retry in {DEEP_NODE_SYNTHESIZER, DEEP_NODE_CRITIC}:
-            return {"task_controller_route": "synthesize", "task_todos": list(_COMPLETED_TODO)}
         if target_node in {DEEP_NODE_SYNTHESIZER, DEEP_NODE_CRITIC}:
             return {"task_controller_route": "synthesize", "task_todos": list(_COMPLETED_TODO)}
         return {"task_controller_route": "fail", "task_controller_reason": "test_path_complete", "final_answer": ""}
@@ -132,10 +119,12 @@ def _todo_step_failure(todo_id: str = "todo-fail") -> dict:
     return step_failure_from_model_output_error(exc, step_id=todo_id, todo_id=todo_id)
 
 
-def _compile_with_stubs(monkeypatch, *, stubs: dict[str, object]):
+def _compile_with_stubs(monkeypatch, *, stubs: dict[str, object], exclude_defaults: set[str] | None = None):
     registry = NodeRegistry()
     original_get = registry.get
-    merged_stubs = {**_default_workflow_stubs(), **stubs}
+    skip = exclude_defaults or set()
+    defaults = {key: value for key, value in _default_workflow_stubs().items() if key not in skip}
+    merged_stubs = {**defaults, **stubs}
 
     async def stub_context_loader(state, config):
         return {"pre_fetch_bundle": {}, "hitl_policy": _HITL_POLICY}
@@ -258,8 +247,8 @@ async def test_compiled_workflow_step_failure_interrupt_retry_reruns_node(
     }
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
-    resumed = await app.ainvoke(Command(resume={"action": "retry"}), config)
-    assert calls["target"] >= 2
+    await app.ainvoke(Command(resume={"action": "retry"}), config)
+    assert calls["target"] == 2
 
 
 @pytest.mark.asyncio
@@ -282,3 +271,91 @@ async def test_compiled_workflow_todo_failure_interrupt_cancel(monkeypatch):
     await app.ainvoke(Command(resume={"action": "cancel"}), config)
     final_state = (await app.aget_state(config)).values
     assert final_state.get("status") == "cancelled"
+
+
+class _CancellationToken:
+    async def requested(self) -> bool:
+        return False
+
+
+_PENDING_TODO = {
+    "id": "todo-fail",
+    "status": "pending",
+    "required": True,
+    "dependency_ids": [],
+    "profile_id": "document_researcher",
+    "attempt": 0,
+    "max_attempts": 2,
+}
+
+
+@pytest.mark.asyncio
+async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_scheduler(monkeypatch):
+    subagent_calls = {"count": 0}
+    coordinator_calls = {"count": 0}
+
+    async def stub_planner(_state, _config):
+        return {
+            "task_plan_revision": 1,
+            "task_todos": [dict(_PENDING_TODO)],
+            "task_identical_replan_skipped": True,
+        }
+
+    async def counting_subagent(state, _config):
+        subagent_calls["count"] += 1
+        work = state.get("task_work_item") if isinstance(state.get("task_work_item"), dict) else {}
+        todo = work.get("todo") if isinstance(work.get("todo"), dict) else _PENDING_TODO
+        return {
+            "task_result_packets": [{
+                "todo_id": todo.get("id", "todo-fail"),
+                "attempt": int(todo.get("attempt") or 1),
+                "execution_key": work.get("execution_key"),
+                "status": "completed",
+            }],
+        }
+
+    async def coord_fail_once(_state, _config):
+        coordinator_calls["count"] += 1
+        if coordinator_calls["count"] == 1:
+            return _todo_step_failure("todo-fail")
+        return {"task_controller_route": "fail", "task_controller_reason": "test_done", "final_answer": ""}
+
+    stubs = {
+        DEEP_NODE_PLANNER: stub_planner,
+        DEEP_NODE_SUBAGENT: counting_subagent,
+        DEEP_NODE_COORDINATOR: coord_fail_once,
+    }
+    app = _compile_with_stubs(
+        monkeypatch,
+        stubs=stubs,
+        exclude_defaults={DEEP_NODE_SCHEDULER},
+    )
+    config = {
+        "configurable": {
+            "thread_id": "retry-todo-scheduler",
+            "cancellation_checker": _CancellationToken().requested,
+            "deep_research_services_factory": runtime_execution_services_factory,
+            "runtime_budget_meter": RuntimeBudgetMeter(
+                {"model_calls": 0, "model_tokens": 0, "tool_calls": 0, "elapsed_active_ms": 0},
+                {"max_attempts": 2},
+            ),
+        },
+    }
+    initial = {
+        "agent_task_id": "task-todo-retry",
+        "question": "research question",
+        "hitl_policy": _HITL_POLICY,
+        "task_enabled_profiles": ["document_researcher"],
+        "context_window": 128_000,
+        "task_limits": {"max_attempts": 2},
+        "task_plan_revision": 1,
+        "task_todos": [dict(_PENDING_TODO)],
+    }
+    paused = await app.ainvoke(initial, config)
+    assert paused.get("__interrupt__")
+    await app.ainvoke(Command(resume={"action": "retry"}), config)
+    final_state = (await app.aget_state(config)).values
+    assert subagent_calls["count"] == 2
+    todos = final_state.get("task_todos") or []
+    todo_row = next(row for row in todos if str(row.get("id")) == "todo-fail")
+    assert int(todo_row.get("max_attempts") or 0) == 2

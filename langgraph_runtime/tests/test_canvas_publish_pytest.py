@@ -393,6 +393,110 @@ async def test_failed_publish_exhausts_model_output_retries_without_prose_recove
     assert unbound_calls == 0
 
 
+@pytest.mark.asyncio
+async def test_canvas_publish_re_raises_tool_transport_errors(monkeypatch):
+    async def fake_llm(func, messages, **_kwargs):
+        return await func(messages)
+
+    async def fake_tool(*_args, **_kwargs):
+        raise ConnectionError("mcp transport down")
+
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_tool_for_node", fake_tool)
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.append_tool_event_for_node", lambda *args, **kwargs: [])
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.tool_config_for_node", lambda *args, **kwargs: {})
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.normalize_tool_result", lambda raw, **kwargs: raw)
+
+    draft = {
+        "operation": "create",
+        "title": "Advisor Models",
+        "source": "# Advisor Models\n\nClaim one with enough characters for validation. <Cite id=\"src_web\"/>",
+        "allowed_cite_ids": ["src_web"],
+    }
+
+    class Bound:
+        async def ainvoke(self, _messages):
+            return SimpleNamespace(
+                content="",
+                tool_calls=[{"name": "research_canvas", "id": "call-1", "args": draft}],
+                usage_metadata={},
+            )
+
+    class LLM:
+        def bind_tools(self, _tools):
+            return Bound()
+
+    with pytest.raises(ConnectionError, match="mcp transport"):
+        await synthesize_with_canvas_publish(
+            LLM(),
+            [HumanMessage(content="Compare")],
+            state={
+                "allowed_tool_ids": ["research_canvas_publish"],
+                "agent_run_id": "run-1",
+                "llm_model": "test",
+                **_CANVAS_SYNTHESIS_STATE,
+            },
+            config={},
+            node="synthesizer",
+            started=0.0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_canvas_publish_infra_tool_error_code_fails_without_model_retry(monkeypatch):
+    async def fake_llm(func, messages, **_kwargs):
+        return await func(messages)
+
+    async def fake_tool(*_args, **_kwargs):
+        return {
+            "ok": False,
+            "content": "service unavailable",
+            "error": {"code": "mcp_unavailable", "message": "MCP host unreachable"},
+            "trace": {},
+        }
+
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_tool_for_node", fake_tool)
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.append_tool_event_for_node", lambda *args, **kwargs: [])
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.tool_config_for_node", lambda *args, **kwargs: {})
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.normalize_tool_result", lambda raw, **kwargs: raw)
+
+    draft = {
+        "operation": "create",
+        "title": "Advisor Models",
+        "source": "# Advisor Models\n\nClaim one with enough characters for validation. <Cite id=\"src_web\"/>",
+        "allowed_cite_ids": ["src_web"],
+    }
+
+    class Bound:
+        async def ainvoke(self, _messages):
+            return SimpleNamespace(
+                content="",
+                tool_calls=[{"name": "research_canvas", "id": "call-1", "args": draft}],
+                usage_metadata={},
+            )
+
+    class LLM:
+        def bind_tools(self, _tools):
+            return Bound()
+
+    with pytest.raises(AgentRuntimeError) as raised:
+        await synthesize_with_canvas_publish(
+            LLM(),
+            [HumanMessage(content="Compare")],
+            state={
+                "allowed_tool_ids": ["research_canvas_publish"],
+                "agent_run_id": "run-1",
+                "llm_model": "test",
+                **_CANVAS_SYNTHESIS_STATE,
+            },
+            config={},
+            node="synthesizer",
+            started=0.0,
+        )
+    assert raised.value.code == "mcp_unavailable"
+
+
 def test_resolve_supersedes_id_from_state_reads_quoted_canvas():
     canvas_id = "41a7cdc2-1234-5678-9abc-def012345678"
     state = {"question": f"Please update {canvas_id} with a stronger summary."}
