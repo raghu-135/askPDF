@@ -38,7 +38,11 @@ async def test_model_step_retry_routes_back_to_failed_node():
                     step_id="deep_task_planner",
                 ),
             }
-        return {"task_plan": {"objective": "ok"}}
+        return {
+            "task_plan": {"objective": "ok"},
+            "task_controller_route": None,
+            "task_step_failure": None,
+        }
 
     async def review_gate(state: dict[str, Any]):
         failure = state.get("task_step_failure")

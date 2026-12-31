@@ -17,34 +17,17 @@ def test_subagent_action_schema_has_no_additional_properties_on_arguments():
     assert schema.get("additionalProperties") is False
 
 
-def test_inspect_document_cursor_zero_is_coerced():
-    payload = coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": 0})
-    assert isinstance(payload["cursor"], str)
-    assert payload["cursor"]
+def test_inspect_document_rejects_non_string_cursor():
+    with pytest.raises(Exception):
+        coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": 0})
 
 
-def test_inspect_document_base64_cursor_does_not_crash():
-    encoded = coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": 12})["cursor"]
-    payload = coerce_tool_arguments("inspect_document", {"document_id": "doc-1", "cursor": encoded})
-    assert payload["cursor"] == encoded
-
-
-def test_read_context_expansion_synonyms_are_coerced():
-    payload = coerce_tool_arguments(
-        "read_context",
-        {"source_id": "src-1", "expansion": "full"},
-    )
-    assert payload["expansion"] == "section"
-    payload = coerce_tool_arguments(
-        "read_context",
-        {"source_id": "src-1", "expansion": "expand"},
-    )
-    assert payload["expansion"] == "section"
-    payload = coerce_tool_arguments(
-        "read_context",
-        {"source_id": "src-1", "expansion": "long"},
-    )
-    assert payload["expansion"] == "section"
+def test_read_context_rejects_unknown_expansion_alias():
+    with pytest.raises(Exception):
+        coerce_tool_arguments(
+            "read_context",
+            {"source_id": "src-1", "expansion": "full"},
+        )
 
 
 def test_usage_summary_includes_provider_reported_cost():
