@@ -34,7 +34,9 @@ def test_subagent_action_accepts_flat_provider_schema_fields():
 
 
 def test_subagent_action_rejects_nested_arguments_object():
-    with pytest.raises(ValueError, match='nested "arguments"'):
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+    with pytest.raises(ModelOutputInvalid, match='nested "arguments"'):
         _parse_subagent_action(
             {
                 "action": "tool",

@@ -296,7 +296,9 @@ def test_json_decision_parser_rejects_non_json_content():
         additional_kwargs={"reasoning_content": '{"route": "direct"}'},
         response_metadata={},
     )
-    with pytest.raises(ValueError):
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+    with pytest.raises(ModelOutputInvalid):
         parse_json_decision(response)
 
 

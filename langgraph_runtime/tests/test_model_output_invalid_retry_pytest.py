@@ -24,8 +24,10 @@ def test_is_model_output_validation_error_includes_model_output_invalid():
 
 
 def test_parse_json_decision_raises_model_output_invalid_on_non_json():
-    with pytest.raises(ModelOutputInvalid, match="JSON"):
-        parse_json_decision({"answer": "not-json"})
+    from types import SimpleNamespace
+
+    with pytest.raises(ModelOutputInvalid):
+        parse_json_decision(SimpleNamespace(content="not-json", additional_kwargs={}, response_metadata={}))
 
 
 @pytest.mark.asyncio

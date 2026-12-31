@@ -22,7 +22,9 @@ def test_parse_json_decision_ignores_reasoning_channel(monkeypatch):
         "normalize_ai_response",
         lambda _response: {"answer": "", "reasoning": '{"route":"planner"}'},
     )
-    with pytest.raises(ValueError):
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+    with pytest.raises(ModelOutputInvalid):
         parse_json_decision(SimpleNamespace(content=""))
 
 

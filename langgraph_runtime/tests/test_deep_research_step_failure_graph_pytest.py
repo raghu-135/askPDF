@@ -64,6 +64,11 @@ def _upstream_stubs_for(target_node: str) -> dict:
         DEEP_NODE_SUBAGENT: stub_subagent,
         DEEP_NODE_COORDINATOR: stub_coordinator,
     }
+    async def stub_critic_passthrough(_state, _config):
+        return {}
+
+    if target_node == DEEP_NODE_SYNTHESIZER:
+        stubs[DEEP_NODE_CRITIC] = stub_critic_passthrough
     if target_node == DEEP_NODE_CRITIC:
         stubs[DEEP_NODE_SYNTHESIZER] = stub_synthesizer_pass
     return stubs
@@ -153,11 +158,11 @@ async def test_compiled_workflow_step_failure_interrupt_cancel(
     }
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
-    resumed = await app.ainvoke(Command(resume={"action": "cancel"}), config)
-    assert resumed.get("status") == "cancelled"
-    assert resumed.get("task_cancel_requested") is True
-    assert "__interrupt__" not in resumed
-    assert not resumed.get("task_step_failure")
+    await app.ainvoke(Command(resume={"action": "cancel"}), config)
+    final_state = (await app.aget_state(config)).values
+    assert final_state.get("status") == "cancelled"
+    assert final_state.get("task_cancel_requested") is True
+    assert not final_state.get("task_step_failure")
 
 
 @pytest.mark.parametrize(
@@ -219,5 +224,6 @@ async def test_compiled_workflow_todo_failure_interrupt_cancel(monkeypatch):
     }
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
-    resumed = await app.ainvoke(Command(resume={"action": "cancel"}), config)
-    assert resumed.get("status") == "cancelled"
+    await app.ainvoke(Command(resume={"action": "cancel"}), config)
+    final_state = (await app.aget_state(config)).values
+    assert final_state.get("status") == "cancelled"

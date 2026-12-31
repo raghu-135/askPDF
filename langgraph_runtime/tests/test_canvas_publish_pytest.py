@@ -20,6 +20,8 @@ from langgraph_runtime.workflows.canvas_publish import (
     sanitize_supersedes_id_for_publish,
     synthesize_with_canvas_publish,
 )
+from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+from runtime_protocol.model_output_retry import MODEL_OUTPUT_RETRIES_EXHAUSTED
 
 
 def test_research_canvas_schema_exposes_operation():
@@ -105,22 +107,22 @@ async def test_helper_skips_mcp_when_spec_normalizes_to_empty_sections(monkeypat
         async def ainvoke(self, _messages):
             return SimpleNamespace(content="Prose only.", tool_calls=[], usage_metadata={})
 
-    result = await synthesize_with_canvas_publish(
-        LLM(),
-        [HumanMessage(content="Compare")],
-        state={
-            "allowed_tool_ids": ["research_canvas_publish"],
-            "agent_run_id": "run-1",
-            "llm_model": "test",
-            **_CANVAS_SYNTHESIS_STATE,
-        },
-        config={},
-        node="synthesizer",
-        started=0.0,
-    )
-    assert result["published"] is False
+    with pytest.raises(AgentRuntimeError) as raised:
+        await synthesize_with_canvas_publish(
+            LLM(),
+            [HumanMessage(content="Compare")],
+            state={
+                "allowed_tool_ids": ["research_canvas_publish"],
+                "agent_run_id": "run-1",
+                "llm_model": "test",
+                **_CANVAS_SYNTHESIS_STATE,
+            },
+            config={},
+            node="synthesizer",
+            started=0.0,
+        )
+    assert raised.value.code == MODEL_OUTPUT_RETRIES_EXHAUSTED
     assert tool_calls == []
-    assert "could not be published" in result["answer"]
 
 
 @pytest.mark.asyncio
@@ -313,27 +315,25 @@ async def test_helper_keeps_prose_after_admission_failure(monkeypatch):
         async def ainvoke(self, _messages):
             raise AssertionError("unbound model must not run while emit is admitted")
 
-    result = await synthesize_with_canvas_publish(
-        LLM(),
-        [HumanMessage(content="Compare")],
-        state={
-            "allowed_tool_ids": ["research_canvas_publish"],
-            "agent_run_id": "run-1",
-            "llm_model": "test",
-            **_CANVAS_SYNTHESIS_STATE,
-        },
-        config={},
-        node="deep_task_synthesizer",
-        started=0.0,
-    )
-    assert result["published"] is False
-    assert "research_canvas" in result["answer"]
-    assert "Fallback." in result["answer"]
-    assert "could not be published" in result["answer"]
+    with pytest.raises(AgentRuntimeError) as raised:
+        await synthesize_with_canvas_publish(
+            LLM(),
+            [HumanMessage(content="Compare")],
+            state={
+                "allowed_tool_ids": ["research_canvas_publish"],
+                "agent_run_id": "run-1",
+                "llm_model": "test",
+                **_CANVAS_SYNTHESIS_STATE,
+            },
+            config={},
+            node="deep_task_synthesizer",
+            started=0.0,
+        )
+    assert raised.value.code == MODEL_OUTPUT_RETRIES_EXHAUSTED
 
 
 @pytest.mark.asyncio
-async def test_failed_publish_with_empty_content_reinvokes_unbound_for_prose(monkeypatch):
+async def test_failed_publish_exhausts_model_output_retries_without_prose_recovery(monkeypatch):
     unbound_calls = 0
 
     async def fake_llm(func, messages, **_kwargs):
@@ -374,23 +374,23 @@ async def test_failed_publish_with_empty_content_reinvokes_unbound_for_prose(mon
             unbound_calls += 1
             return SimpleNamespace(content="Factual answer from recovery.", tool_calls=[], usage_metadata={})
 
-    result = await synthesize_with_canvas_publish(
-        LLM(),
-        [HumanMessage(content="What year was BERT published?")],
-        state={
-            "allowed_tool_ids": ["research_canvas_publish"],
-            "agent_run_id": "run-1",
-            "llm_model": "test",
-            "question": "Build a timeline canvas about BERT publication history",
-        },
-        config={},
-        node="synthesizer",
-        started=0.0,
-    )
-    assert result["published"] is False
-    assert unbound_calls == 1
-    assert "Factual answer from recovery." in result["answer"]
-    assert "could not be published" in result["answer"]
+    with pytest.raises(AgentRuntimeError) as raised:
+        await synthesize_with_canvas_publish(
+            LLM(),
+            [HumanMessage(content="What year was BERT published?")],
+            state={
+                "allowed_tool_ids": ["research_canvas_publish"],
+                "agent_run_id": "run-1",
+                "llm_model": "test",
+                "question": "Build a timeline canvas about BERT publication history",
+                **_CANVAS_SYNTHESIS_STATE,
+            },
+            config={},
+            node="synthesizer",
+            started=0.0,
+        )
+    assert raised.value.code == MODEL_OUTPUT_RETRIES_EXHAUSTED
+    assert unbound_calls == 0
 
 
 def test_resolve_supersedes_id_from_state_reads_quoted_canvas():
