@@ -317,7 +317,6 @@ class NodeRegistry:
                             "task_cancel_requested": True,
                             "task_controller_route": "cancel",
                             "task_controller_reason": "user_cancelled",
-                            "status": "cancelled",
                             "hitl_gate_route": "reject",
                             "hitl_gate_routes": {
                                 **(dict(state.get("hitl_gate_routes") or {}) if isinstance(state.get("hitl_gate_routes"), Mapping) else {}),
