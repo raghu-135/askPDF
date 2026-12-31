@@ -221,7 +221,14 @@ def _result_from_graph(
     status = str(result.get("status") or "completed")
     if status == "clarification" or result.get("clarification_options"):
         status = "clarification_required"
-    if str(result.get("task_controller_route") or "") == "fail":
+    if str(result.get("status") or "") == "cancelled" or str(result.get("task_controller_route") or "") == "cancel":
+        status = "cancelled"
+    elif result.get("task_cancel_requested") and str(result.get("task_controller_reason") or "") in {
+        "user_cancelled",
+        "task_cancelled",
+    }:
+        status = "cancelled"
+    elif str(result.get("task_controller_route") or "") == "fail":
         status = "failed"
     interruption = result.get("pending_interrupt") if isinstance(result.get("pending_interrupt"), Mapping) else None
     checkpoint_thread_id = interruption.get("checkpoint_thread_id") if interruption else result.get("checkpoint_thread_id")

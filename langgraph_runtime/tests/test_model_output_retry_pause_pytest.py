@@ -122,7 +122,9 @@ def test_step_failure_from_model_output_error_preserves_retry_trace():
     )
     payload = step_failure_from_model_output_error(exc, step_id="evidence_critic")
     assert payload["task_controller_route"] == "pause"
+    assert payload["task_step_failure"]["step_kind"] == "model_step"
     assert payload["task_step_failure"]["error_code"] == MODEL_OUTPUT_RETRIES_EXHAUSTED
+    assert "todo_id" not in payload["task_step_failure"]
     assert payload["task_step_failure"]["attempts"] == trace["attempts"]
 
 

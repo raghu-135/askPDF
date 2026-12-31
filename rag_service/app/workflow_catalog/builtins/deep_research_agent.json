@@ -285,7 +285,8 @@
               "replan": "deep_task_planner",
               "synthesize": "deep_task_synthesizer",
               "pause": "task_pause_gate",
-              "fail": "finalizer"
+              "fail": "finalizer",
+              "cancel": "finalizer"
             }
           },
           {

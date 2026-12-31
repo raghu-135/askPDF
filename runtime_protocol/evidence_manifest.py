@@ -35,60 +35,6 @@ def validate_subagent_summary_size(text: str) -> str:
 
 
 
-def citation_aliases_for_source(source: Mapping[str, Any]) -> set[str]:
-    """All lowercase cite ids for one retrieval source (single source of truth for aliases)."""
-
-    aliases: set[str] = set()
-    primary = cite_id_for_retrieval_source(source)
-    if primary:
-        aliases.add(primary.lower())
-    for key in ("source_id", "canonical_source_id", "id"):
-        raw = str(source.get(key) or "").strip().lower()
-        if not raw:
-            continue
-        if raw.startswith(("doc:", "web:", "src_", "memory:", "conversation:")):
-            aliases.add(raw)
-        elif SOURCE_IDENTIFIER_PATTERN.fullmatch(raw):
-            aliases.add(raw)
-    file_hash = str(source.get("file_hash") or source.get("document_id") or "").strip().lower()
-    chunk_id = source.get("chunk_id")
-    if file_hash and _FILE_HASH_OK(file_hash) and chunk_id not in (None, ""):
-        token = str(chunk_id).strip()
-        locator = token if token.startswith(("c-", "s-")) else f"c-{token}"
-        if SOURCE_IDENTIFIER_PATTERN.fullmatch(locator):
-            aliases.add(f"doc:{file_hash}:{locator}")
-    return aliases
-
-
-def _FILE_HASH_OK(value: str) -> bool:
-    return len(value) == 32 and all(ch in "0123456789abcdef" for ch in value)
-
-
-def citation_aliases_for_manifest_entry(entry: Mapping[str, Any]) -> set[str]:
-    aliases: set[str] = set()
-    kind = str(entry.get("kind") or "").strip()
-    if kind == "retrieval_source":
-        return citation_aliases_for_source(entry)
-    if kind in CONTENT_MANIFEST_KINDS or not kind:
-        source_refs = entry.get("source_refs")
-        sources: list[Any] = []
-        if isinstance(source_refs, Mapping):
-            sources = list(source_refs.get("sources") or [])
-        elif isinstance(entry.get("sources"), list):
-            sources = list(entry.get("sources") or [])
-        for source in sources:
-            if isinstance(source, Mapping):
-                aliases |= citation_aliases_for_source(source)
-        if entry.get("source_id") or entry.get("chunk_id") or entry.get("file_hash"):
-            aliases |= citation_aliases_for_source(entry)
-    else:
-        for key in ("source_id", "id", "canonical_source_id"):
-            raw = str(entry.get(key) or "").strip().lower()
-            if raw:
-                aliases.add(raw)
-    return aliases
-
-
 def manifest_citation_id_set(manifest: Any) -> set[str]:
     """Exact canonical cite ids (lowercase) for grounding and validation — no alias expansion."""
 

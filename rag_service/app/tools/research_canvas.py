@@ -161,7 +161,6 @@ async def invoke_research_canvas(request: ResearchCanvasRequest, context: ToolIn
             source=source,
             allowed_cite_ids=merged_allowed,
             citation_catalog=citation_catalog,
-            repair_fn=None,
         )
         if pipeline.spec is None:
             return make_tool_error_result(

@@ -65,6 +65,8 @@ from langgraph_runtime.models.deep_research import (
 from langgraph_runtime.models.llm import execution_model_client, get_llm
 from runtime_protocol.model_output_retry import (
     MODEL_OUTPUT_RETRIES_EXHAUSTED,
+    STEP_KIND_MODEL,
+    STEP_KIND_TODO,
     is_tool_argument_validation_error,
     model_output_max_retries,
     step_failure_from_model_output_error,
@@ -1145,6 +1147,7 @@ async def _emit_planner_validation(
 
 
 async def deep_task_planner(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
+    cleared_retry = _clear_model_step_retry_flags(state)
     services = services_from_config(config, state)
     task_id = str(state.get("agent_task_id") or "")
     enabled_profiles = [
@@ -1288,7 +1291,10 @@ Todos are evidence-gathering work only (search, inspect, validate). Do not add t
                     "reason": str(getattr(exc, "safe_message", None) or exc),
                 "model_output_retry": (exc.details or {}).get("model_output_retry"),
             })
-            return step_failure_from_model_output_error(exc, step_id=DEEP_NODE_PLANNER)
+            return {
+                **cleared_retry,
+                **step_failure_from_model_output_error(exc, step_id=DEEP_NODE_PLANNER),
+            }
         raise
     proposal = validated_plan.get("proposal")
     if proposal is None:
@@ -1306,6 +1312,7 @@ Todos are evidence-gathering work only (search, inspect, validate). Do not add t
     ]
     if plan_reason == "bounded_replan" and _proposal_work_signature(proposal) == _required_work_signature(active_prior):
         return {
+            **cleared_retry,
             "task_identical_replan_skipped": True,
             "task_run_plan_count": int(state.get("task_run_plan_count") or 0) + 1,
         }
@@ -1331,6 +1338,7 @@ Todos are evidence-gathering work only (search, inspect, validate). Do not add t
         "correction_ids": [str(value.get("id")) for value in course_corrections if value.get("id")],
     }
     planner_update: Dict[str, Any] = {
+        **cleared_retry,
         "task_version": max(
             [int(state.get("task_version") or 0)]
             + [int(value.get("observed_task_version") or 0) for value in course_corrections]
@@ -1434,9 +1442,27 @@ def _guard_scheduler_no_progress(
     return idle_passes
 
 
+def _clear_model_step_retry_flags(state: Mapping[str, Any]) -> dict[str, Any]:
+    if not state.get("task_retry_target_node") and not state.get("task_model_step_retry"):
+        return {}
+    return {
+        "task_retry_target_node": None,
+        "task_model_step_retry": None,
+    }
+
+
 async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
     services = services_from_config(config, state)
     if isinstance(state.get("task_step_failure_retry"), Mapping):
+        retry_payload = state.get("task_step_failure_retry")
+        step_kind = str((retry_payload or {}).get("step_kind") or STEP_KIND_TODO)
+        if step_kind == STEP_KIND_MODEL:
+            raise AgentRuntimeError(
+                "step_failure_retry_invalid",
+                "Model-step failures must retry from the failed node, not the scheduler.",
+                retryable=False,
+                details={"step_id": (retry_payload or {}).get("step_id")},
+            )
         retry_meta = services.apply_step_failure_retry()
         task_id = str(state.get("agent_task_id") or "")
         affected_ids = {
@@ -1823,9 +1849,11 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 feedback_trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
                 feedback_tool_call_id = str(feedback_trace.get("tool_call_id") or "").strip() or f"subagent-tool-{uuid.uuid4().hex}"
                 tool_feedback_messages.append(
-                    ToolMessage(
-                        content=str(normalized.get("content") or error.get("message") or error_code),
-                        tool_call_id=feedback_tool_call_id,
+                    HumanMessage(
+                        content=(
+                            f"Tool {tool_name!r} rejected the previous arguments: "
+                            f"{normalized.get('content') or error.get('message') or error_code}"
+                        ),
                     )
                 )
                 continue
@@ -2033,7 +2061,12 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
 
                 neutral = envelope_validation.get("neutral")
                 if neutral is not None:
-                    summary_candidate = neutral.text or ""
+                    structured_value = neutral.structured_output or {}
+                    summary_candidate = neutral.text or (
+                        json.dumps(structured_value, ensure_ascii=False, sort_keys=True)
+                        if structured_value
+                        else ""
+                    )
                     try:
                         validate_subagent_summary_size(summary_candidate)
                     except SubagentSummaryTooLarge as exc:
@@ -2068,7 +2101,7 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
             json.dumps(structured_value, ensure_ascii=False, sort_keys=True)
             if structured_value else ""
         )
-        result_summary = validate_subagent_summary_size(summary_candidate)
+        result_summary = summary_candidate
         result = _subagent_result_from_neutral(
             neutral_result, summary=result_summary, structured_value=structured_value
         )
@@ -2366,7 +2399,7 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     course_corrections = await services.pending_course_corrections()
     step_failure_payload: dict[str, Any] | None = None
     if cancel_requested:
-        route = "fail"
+        route = "cancel"
         reason = "task_cancelled"
     elif pause_requested:
         route = "pause"
@@ -2402,6 +2435,7 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             retry_trace = failure_error.get("model_output_retry")
         retry_trace = retry_trace if isinstance(retry_trace, Mapping) else {}
         step_failure_payload = {
+            "step_kind": STEP_KIND_TODO,
             "todo_id": str((failed_todo or {}).get("id") or ""),
             "step_id": str((failed_todo or {}).get("id") or ""),
             "error_code": str(failure_error.get("code") or "step_failed"),
@@ -2440,8 +2474,16 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     }
     if step_failure_payload is not None:
         update["task_step_failure"] = step_failure_payload
-    if route == "fail":
-        update["final_answer"] = "Deep research stopped before completion." if reason == "task_cancelled" else "Deep research could not produce a usable plan."
+    if route == "cancel":
+        update["status"] = "cancelled"
+        update["final_answer"] = ""
+        update["agent_error"] = {
+            "code": "task_cancelled",
+            "message": "Deep research was cancelled.",
+            "retryable": False,
+        }
+    elif route == "fail":
+        update["final_answer"] = "Deep research could not produce a usable plan."
         update["agent_error"] = {
             "code": reason,
             "message": str(update["final_answer"]),
@@ -2458,7 +2500,8 @@ def deep_task_planner_route(state: Dict[str, Any]) -> str:
 
 def deep_task_route(state: Dict[str, Any]) -> str:
     route = str(state.get("task_controller_route") or "fail")
-    return route if route in {"dispatch_more", "replan", "synthesize", "pause", "fail"} else "fail"
+    allowed = {"dispatch_more", "replan", "synthesize", "pause", "fail", "cancel"}
+    return route if route in allowed else "fail"
 
 
 def _synthesis_validation_errors(
@@ -2482,10 +2525,11 @@ def _synthesis_validation_errors(
             errors.append("research canvas draft is required")
         else:
             errors.extend(validate_canvas_draft_tool_input(canvas_draft))
-    return errors[:25]
+    return errors
 
 
 async def deep_task_synthesizer(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
+    cleared_retry = _clear_model_step_retry_flags(state)
     if task_todos_include_non_terminal(state.get("task_todos")):
         raise AgentRuntimeError(
             "deep_research_incomplete_todos",
@@ -2669,7 +2713,10 @@ Do not end the report with promises to continue extraction later; describe only 
             raise
         except AgentRuntimeError as exc:
             if exc.code == MODEL_OUTPUT_RETRIES_EXHAUSTED:
-                return step_failure_from_model_output_error(exc, step_id=DEEP_NODE_SYNTHESIZER)
+                return {
+                    **cleared_retry,
+                    **step_failure_from_model_output_error(exc, step_id=DEEP_NODE_SYNTHESIZER),
+                }
             raise
         text = str(synthesis_payload.get("text") or "")
         canvas_draft = (
@@ -2703,6 +2750,7 @@ Do not end the report with promises to continue extraction later; describe only 
         unresolved_section = f"\n\n## Unresolved required work\n{unresolved_lines}"
         text = f"{text.rstrip()}{unresolved_section}" if str(text or "").strip() else unresolved_section.lstrip()
     update: dict[str, Any] = {
+        **cleared_retry,
         **context_update,
         "final_answer": text,
         "task_draft_metadata": metadata,
@@ -2737,6 +2785,7 @@ def _strip_runtime_report_sections_for_critic(answer: str) -> str:
 
 
 async def evidence_critic(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
+    cleared_retry = _clear_model_step_retry_flags(state)
     answer = str(state.get("final_answer") or "")
     active_corrections = _active_corrections(state)
     manifest = state.get("task_evidence_manifest") or []
@@ -2820,7 +2869,10 @@ Report:\n{report_text}{draft_block}"""
             )
         except AgentRuntimeError as exc:
             if exc.code == MODEL_OUTPUT_RETRIES_EXHAUSTED:
-                return step_failure_from_model_output_error(exc, step_id=DEEP_NODE_CRITIC)
+                return {
+                    **cleared_retry,
+                    **step_failure_from_model_output_error(exc, step_id=DEEP_NODE_CRITIC),
+                }
             raise
         metadata = critic_metadata
     gap_context = [
@@ -2884,6 +2936,7 @@ Report:\n{report_text}{draft_block}"""
     if issues:
         warnings.append({"code": "evidence_critic_issues", "details": {"issues": issues}})
     update = {
+        **cleared_retry,
         "final_answer": answer,
         "task_critic_report": {
             "pass": review.get("pass") is True,

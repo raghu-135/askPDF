@@ -10,6 +10,16 @@ from pydantic import ValidationError
 
 MODEL_OUTPUT_RETRIES_EXHAUSTED = "model_output_retries_exhausted"
 
+# LangGraph deep-research nodes that pause with model-output validation (not todo ids).
+MODEL_OUTPUT_MODEL_STEP_IDS = frozenset({
+    "deep_task_planner",
+    "deep_task_synthesizer",
+    "evidence_critic",
+})
+
+STEP_KIND_MODEL = "model_step"
+STEP_KIND_TODO = "todo"
+
 
 def model_output_max_retries() -> int:
     raw = os.getenv("MODEL_OUTPUT_MAX_RETRIES", "2").strip()
@@ -95,18 +105,23 @@ def step_failure_from_model_output_error(
         details = {}
     trace = details.get("model_output_retry") if isinstance(details.get("model_output_retry"), Mapping) else {}
     attempts = trace.get("attempts") if isinstance(trace.get("attempts"), list) else []
-    target_todo = str(todo_id or step_id)
+    step_name = str(step_id or "").strip()
+    is_model_step = step_name in MODEL_OUTPUT_MODEL_STEP_IDS and not str(todo_id or "").strip()
+    step_kind = STEP_KIND_MODEL if is_model_step else STEP_KIND_TODO
+    failure: dict[str, Any] = {
+        "step_kind": step_kind,
+        "step_id": step_name,
+        "error_code": code,
+        "error_message": message,
+        "attempts": list(attempts),
+        "model_output_retry": trace,
+    }
+    if not is_model_step:
+        failure["todo_id"] = str(todo_id or step_id)
     return {
         "task_controller_route": "pause",
         "task_controller_reason": "step_failure",
-        "task_step_failure": {
-            "todo_id": target_todo,
-            "step_id": step_id,
-            "error_code": code,
-            "error_message": message,
-            "attempts": list(attempts),
-            "model_output_retry": trace,
-        },
+        "task_step_failure": failure,
     }
 
 

@@ -26,6 +26,28 @@ T = TypeVar("T")
 _MODEL_OUTPUT_PARSE_ERRORS = (JSONDecodeError, ValidationError, ValueError, TypeError)
 
 
+def _raw_model_text(response: Any, parsed: Any = None) -> str:
+    if parsed is not None:
+        if hasattr(parsed, "model_dump_json"):
+            return parsed.model_dump_json()
+        if isinstance(parsed, Mapping):
+            return json.dumps(dict(parsed), ensure_ascii=True)
+        return str(parsed)
+    if isinstance(response, Mapping) and "parsed" in response:
+        parsed_value = response.get("parsed")
+        if parsed_value is not None:
+            return _raw_model_text(response, parsed_value)
+    raw = response.get("raw") if isinstance(response, Mapping) and "raw" in response else response
+    content = getattr(raw, "content", None)
+    if isinstance(content, str) and content.strip():
+        return content
+    if isinstance(raw, Mapping):
+        text = raw.get("content")
+        if isinstance(text, str) and text.strip():
+            return text
+    return str(getattr(raw, "content", "") or raw or "")
+
+
 def _assistant_reply_message(response: Any, *, parsed_preview: str | None = None) -> AIMessage | None:
     if parsed_preview:
         return AIMessage(content=parsed_preview)
@@ -87,11 +109,12 @@ async def invoke_with_model_output_validation(
             parsed = parse(response)
         except _MODEL_OUTPUT_PARSE_ERRORS as exc:
             errors = [f"parse_error: {exc}"]
+            full_text = _raw_model_text(response)
             trace.record(
                 ModelOutputAttempt(
                     attempt=attempt_index + 1,
                     validation_errors=tuple(errors),
-                    output_preview=compact_preview(str(getattr(response, "content", "")), limit=1200),
+                    output_preview=full_text,
                 )
             )
             if attempt_index >= budget:
@@ -111,22 +134,17 @@ async def invoke_with_model_output_validation(
             trace.record(ModelOutputAttempt(attempt=attempt_index + 1))
             return parsed, response, transport_attempts, trace
 
-        preview = compact_preview(
-            json.dumps(parsed, ensure_ascii=True, default=str)
-            if isinstance(parsed, Mapping)
-            else (parsed.model_dump_json() if hasattr(parsed, "model_dump_json") else str(parsed)),
-            limit=1200,
-        )
+        full_text = _raw_model_text(response, parsed)
         trace.record(
             ModelOutputAttempt(
                 attempt=attempt_index + 1,
                 validation_errors=tuple(errors),
-                output_preview=preview,
+                output_preview=full_text,
             )
         )
         if attempt_index >= budget:
             break
-        assistant_reply = _assistant_reply_message(response, parsed_preview=preview)
+        assistant_reply = _assistant_reply_message(response, parsed_preview=full_text)
         feedback = HumanMessage(
             content=feedback_prefix
             + format_validation_feedback(errors)

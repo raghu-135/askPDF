@@ -32,7 +32,6 @@ from langgraph_runtime.workflows.clarification_terminal import clarification_ter
 from langgraph_runtime.workflows.workers import _evidence_packet_scores_for_trace
 from langgraph_runtime.workflows.document_scope import (
     merged_state_document_sources,
-    postprocess_grounded_document_answer,
     suppress_attachment_scope_decline_for_dialogue,
 )
 from langgraph_runtime.workflows.router_scope import router_attachment_scope_decline
@@ -243,7 +242,6 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
     if published.get("published"):
         answer_text = str(answer_text or "").strip()
     if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
-        answer_text = postprocess_grounded_document_answer(state, answer_text)
     update: Dict[str, Any] = {
         "final_answer": answer_text,
         "reasoning": published["reasoning"],
@@ -267,6 +265,18 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
 
 async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[str, Any]:
     started = time.perf_counter()
+    if state.get("task_cancel_requested") or str(state.get("task_controller_route") or "") == "cancel":
+        data = {
+            "status": NodeEventStatus.COMPLETED.value,
+            "event_name": "task_cancelled",
+            "answer_chars": 0,
+        }
+        log_node_end(state, WorkflowNodeType.FINALIZER.value, started, data)
+        return {
+            "status": "cancelled",
+            "final_answer": "",
+            "node_events": append_event(state, WorkflowNodeType.FINALIZER.value, data, started=started, config=config),
+        }
     if state.get("workflow_id") == CORRECTIVE_WORKFLOW_ID and (
         state.get("grounded_answer_route") == "finalize_cautious"
         or state.get("corrective_retrieval_route") == "insufficient"
@@ -360,7 +370,6 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
             )
         if gaps:
             answer += "\n\nUnresolved evidence gaps:\n" + "\n".join(f"- {gap}" for gap in gaps)
-        answer = postprocess_grounded_document_answer(state, answer)
         reason = str(state.get("corrective_budget_exhausted_reason") or "")
         if (
             reason in CORRECTIVE_BUDGET_REASONS
@@ -498,7 +507,6 @@ async def finalizer_node(state: RouterRagState, config: RunnableConfig) -> Dict[
         data["canvas_ref"] = canvas_update["task_canvas_ref"]
     final_answer = str(state.get("final_answer") or "")
     if state.get("workflow_id") != CORRECTIVE_WORKFLOW_ID:
-        final_answer = postprocess_grounded_document_answer(state, final_answer)
     if canvas_update.get("task_canvas_published"):
         final_answer = str(final_answer or "").strip()
         data["answer_chars"] = len(final_answer)

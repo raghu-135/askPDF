@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, Mapping
 
 from app.models.canvas_v2 import CanvasAuthoringFormat, CanvasSpecV2
 from app.services.canvas_v2_citations import normalize_citation_catalog, resolve_canvas_citations
 from app.services.canvas_v2_compile import compile_canvas_iframe_script
 from app.services.canvas_v2_text import normalize_canvas_title
 from app.services.canvas_v2_validator import CanvasValidationResult, validate_canvas_source
-
-RepairFn = Callable[..., Awaitable[str | None]]
-
 
 @dataclass(frozen=True)
 class CanvasPipelineResult:
@@ -28,7 +25,6 @@ async def compile_canvas_v2_source(
     source: str,
     allowed_cite_ids: set[str],
     citation_catalog: Mapping[str, Any] | None,
-    repair_fn: RepairFn | None = None,
 ) -> CanvasPipelineResult:
     title = normalize_canvas_title(title)
     catalog = normalize_citation_catalog(citation_catalog)

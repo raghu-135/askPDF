@@ -63,14 +63,11 @@ def test_validate_subagent_summary_size_raises_when_over_limit():
         validate_subagent_summary_size(text)
 
 
-def test_citation_aliases_include_doc_id_for_src_hash_and_chunk():
-    from runtime_protocol.evidence_manifest import citation_aliases_for_source, manifest_citation_id_set
+def test_manifest_citation_id_set_uses_canonical_source_ids():
+    from runtime_protocol.evidence_manifest import manifest_citation_id_set
 
     file_hash = "d" * 32
     source = {"source_id": f"src_{file_hash}", "file_hash": file_hash, "chunk_id": "c-12"}
-    aliases = citation_aliases_for_source(source)
-    assert f"src_{file_hash}" in aliases
-    assert f"doc:{file_hash}:c-12" in aliases
     manifest = [
         {
             "id": "art-1",

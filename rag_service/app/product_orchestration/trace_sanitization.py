@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Mapping
 
-from app.product_orchestration.trace import compact_preview
+from runtime_protocol.trace import compact_preview
 
 
 TRACE_PREVIEW_LIMIT = 900

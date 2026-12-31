@@ -156,31 +156,6 @@ class _InspectDocumentArguments(BaseModel):
     cursor: str | None = None
     page_size: int = Field(default=50, ge=1, le=200)
 
-    @field_validator("cursor", mode="before")
-    @classmethod
-    def _coerce_cursor(cls, value: Any) -> Any:
-        if value is None:
-            return None
-        if isinstance(value, str):
-            stripped = value.strip()
-            if not stripped:
-                return None
-            if stripped.isdigit():
-                value = int(stripped)
-            else:
-                try:
-                    decoded = json.loads(base64.urlsafe_b64decode(stripped.encode("ascii")).decode("utf-8"))
-                except Exception:
-                    return None
-                if isinstance(decoded, dict) and decoded.get("kind") == "read_context":
-                    return None
-                return stripped
-        if isinstance(value, int):
-            payload = json.dumps({"offset": max(0, int(value))}, separators=(",", ":"))
-            return base64.urlsafe_b64encode(payload.encode()).decode()
-        return value
-
-
 class _ReadContextArguments(BaseModel):
     source_id: str | None = Field(default=None, max_length=256)
     document_id: str | None = Field(default=None, max_length=256)
@@ -188,22 +163,6 @@ class _ReadContextArguments(BaseModel):
     expansion: str = "chunk"
     token_budget: int = Field(default=2000, ge=1, le=8000)
     cursor: str | None = None
-
-    @field_validator("expansion", mode="before")
-    @classmethod
-    def _coerce_expansion(cls, value: Any) -> Any:
-        if not isinstance(value, str):
-            return value
-        key = value.strip().lower()
-        aliases = {
-            "expand": "section",
-            "expanded": "section",
-            "full": "section",
-            "long": "section",
-            "tables": "table",
-        }
-        return aliases.get(key, value)
-
 
 class _TimelineArguments(_QueryArguments):
     sources: str = "all"

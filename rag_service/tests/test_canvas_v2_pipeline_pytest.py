@@ -39,7 +39,6 @@ async def test_pipeline_accepts_valid_mdx_without_repair():
         source=_mdx_body(),
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
-        repair_fn=None,
     )
     assert result.spec is not None
     assert result.spec.format == "mdx"
@@ -54,7 +53,6 @@ async def test_pipeline_rejects_invalid_source_without_repair_llm():
         source="# Short\n",
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
-        repair_fn=None,
     )
     assert result.spec is None
     assert result.error_code == "invalid_canvas"
@@ -64,16 +62,12 @@ async def test_pipeline_rejects_invalid_source_without_repair_llm():
 async def test_pipeline_tsx_does_not_fallback_to_mdx():
     bad_tsx = _valid_tsx().replace("src_doc_a", "src_missing")
 
-    async def repair(*, format, source, errors):
-        return None
-
     result = await compile_canvas_v2_source(
         title="T",
         format="tsx",
         source=bad_tsx,
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
-        repair_fn=repair,
     )
     assert result.spec is None
     assert result.error_code == "invalid_canvas"
@@ -87,7 +81,6 @@ async def test_pipeline_returns_contained_error_when_mdx_invalid():
         source="# bad\n",
         allowed_cite_ids={"src_doc_a"},
         citation_catalog=_SAMPLE_CATALOG,
-        repair_fn=None,
     )
     assert result.spec is None
     assert result.error_code == "invalid_canvas"

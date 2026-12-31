@@ -408,6 +408,13 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
         retry = self.state.get("task_step_failure_retry")
         if not isinstance(retry, Mapping):
             return {}
+        if str(retry.get("step_kind") or "").strip() == "model_step":
+            raise AgentRuntimeError(
+                "step_failure_retry_invalid",
+                "Model-step failures must retry from the failed node.",
+                retryable=False,
+                details={"step_id": retry.get("step_id")},
+            )
         todo_id = str(retry.get("todo_id") or "").strip()
         if not todo_id:
             raise AgentRuntimeError(
