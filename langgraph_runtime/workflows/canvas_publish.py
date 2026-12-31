@@ -16,7 +16,6 @@ from langgraph_runtime.agent.canvas_v2_authoring import (
     canvas_emit_enabled,
     canvas_publish_synthesis_enabled,
 )
-from langgraph_runtime.canvas_draft_contract import RESEARCH_CANVAS_CREATE_HINT
 from langgraph_runtime.workflows.canvas_citation_menu import (
     citation_catalog_from_state,
     citation_menu_from_state,
