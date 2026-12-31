@@ -353,7 +353,11 @@ async def synthesize_with_canvas_publish(
         errors: list[str] = []
         normalized_ai = result.get("normalized") if isinstance(result.get("normalized"), Mapping) else {}
         answer_text = str((normalized_ai or {}).get("answer") or "").strip()
-        if str(node or "").strip().lower() in _ANSWER_REQUIRED_NODES and not answer_text:
+        if (
+            str(node or "").strip().lower() in _ANSWER_REQUIRED_NODES
+            and not answer_text
+            and not (emit_enabled and result.get("published"))
+        ):
             errors.append("The answer synthesizer returned no user-facing content.")
         if emit_enabled and int(result.get("publish_calls") or 0) > 0 and not result.get("published"):
             message = str(result.get("publish_error") or "").strip()

@@ -91,42 +91,34 @@ def test_subagent_action_rejects_invalid_read_context_expansion_enum():
 
 @pytest.mark.asyncio
 async def test_empty_answer_uses_model_output_retry(monkeypatch):
-    from langgraph_runtime.workflows.answer_nodes import answer_from_context_node
-    from langgraph_runtime.workflows.enums import WorkflowNodeType
+    from langchain_core.messages import HumanMessage
+    from langgraph_runtime.workflows.canvas_publish import synthesize_with_canvas_publish
     from runtime_protocol.model_output_retry import MODEL_OUTPUT_RETRIES_EXHAUSTED
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
     calls = {"count": 0}
 
-    async def fake_synthesize(*_args, **kwargs):
+    async def fake_llm(func, messages, **_kwargs):
         calls["count"] += 1
-        return {
-            "answer": "",
-            "response": SimpleNamespace(content=""),
-            "reasoning": "",
-            "reasoning_available": False,
-            "reasoning_format": "none",
-            "retry_attempts": [],
-            "normalized": {"answer": "", "reasoning": "", "reasoning_available": False, "reasoning_format": "none"},
-        }
+        return await func(messages)
+
+    class LLM:
+        async def ainvoke(self, _messages):
+            return SimpleNamespace(content="", tool_calls=[], usage_metadata={})
 
     monkeypatch.setenv("MODEL_OUTPUT_MAX_RETRIES", "1")
-    monkeypatch.setattr("langgraph_runtime.workflows.answer_nodes.synthesize_with_canvas_publish", fake_synthesize)
-    monkeypatch.setattr("langgraph_runtime.workflows.answer_nodes._get_llm", lambda *_a, **_k: object())
-    monkeypatch.setattr(
-        "langgraph_runtime.workflows.answer_nodes.build_final_answer_messages",
-        lambda *_a, **_k: {"system": "s", "human": "h"},
-    )
-    monkeypatch.setattr(
-        "langgraph_runtime.workflows.answer_nodes.final_context_from_state",
-        lambda *_a, **_k: ("ctx", "state"),
-    )
-
-    state = {"llm_model": "test/model", "question": "q", "route": "direct", "workflow_id": "auto_rag_agent"}
-    config = {"configurable": {"agent_run_id": "run-1"}}
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.invoke_llm_for_node", fake_llm)
+    monkeypatch.setattr("langgraph_runtime.workflows.canvas_publish.canvas_publish_synthesis_enabled", lambda _state: False)
 
     with pytest.raises(AgentRuntimeError) as error:
-        await answer_from_context_node(state, config, node_name=WorkflowNodeType.ANSWER_REVISER.value)
+        await synthesize_with_canvas_publish(
+            LLM(),
+            [HumanMessage(content="hi")],
+            state={"llm_model": "test/model", "agent_run_id": "run-1"},
+            config={},
+            node="answer_reviser",
+            started=0.0,
+        )
     assert error.value.code == MODEL_OUTPUT_RETRIES_EXHAUSTED
     assert "empty answer" in str(error.value).casefold()
     assert calls["count"] == 2
