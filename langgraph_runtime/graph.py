@@ -337,6 +337,14 @@ class NodeRegistry:
                                 and not str(step_failure.get("todo_id") or "").strip()
                                 else "todo"
                             )
+                        gate_routes = {
+                            **(
+                                dict(state.get("hitl_gate_routes") or {})
+                                if isinstance(state.get("hitl_gate_routes"), Mapping)
+                                else {}
+                            ),
+                            "task_pause_gate": "approve",
+                        }
                         if step_kind == "model_step":
                             step_id = str(step_failure.get("step_id") or "").strip()
                             pause_update = {
@@ -345,6 +353,7 @@ class NodeRegistry:
                                 "task_model_step_retry": {"step_id": step_id},
                                 "task_retry_target_node": step_id,
                                 "hitl_gate_route": "approve",
+                                "hitl_gate_routes": gate_routes,
                             }
                         else:
                             pause_update = {
@@ -353,6 +362,7 @@ class NodeRegistry:
                                 "task_retry_target_node": None,
                                 "task_step_failure_retry": dict(step_failure),
                                 "hitl_gate_route": "approve",
+                                "hitl_gate_routes": gate_routes,
                             }
                     else:
                         raise AgentRuntimeError(

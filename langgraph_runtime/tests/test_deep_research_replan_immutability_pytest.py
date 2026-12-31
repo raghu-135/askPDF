@@ -39,6 +39,7 @@ def _plan_payload(*, requires_thread_capture: bool) -> str:
         "assumptions": [],
         "constraints": [],
         "incorporated_correction_ids": [],
+        "plan_repair_warnings": [],
         "todos": [
             _plan_todo_from_completed(requires_thread_capture=requires_thread_capture),
             {

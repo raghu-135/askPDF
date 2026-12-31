@@ -403,6 +403,7 @@ NODE_CATALOG: Dict[str, Dict[str, Any]] = {
             NODE_FINALIZER,
             NODE_DEEP_COORDINATOR,
             NODE_DEEP_TASK_PLANNER,
+            NODE_EVIDENCE_CRITIC,
             NODE_AUTO_ORCHESTRATOR,
         ],
         "allowed_child_types": [
@@ -573,7 +574,7 @@ NODE_CATALOG: Dict[str, Dict[str, Any]] = {
         "display_name": "Evidence Critic", "category": NodeCategory.LONG_RUNNING_TASK.value,
         "capabilities": [NodeCapability.EVIDENCE_CRITIQUE.value], "allowed_route_functions": [ROUTE_BUDGET_REVIEW],
         "allowed_tool_contract_ids": [], "allowed_parent_types": [NODE_DEEP_TASK_SYNTHESIZER],
-        "allowed_child_types": [NODE_FINALIZER, NODE_DEEP_TASK_SCHEDULER, NODE_DEEP_TASK_PLANNER],
+        "allowed_child_types": [NODE_FINALIZER, NODE_DEEP_TASK_SCHEDULER, NODE_DEEP_TASK_PLANNER, NODE_HITL_GATE],
         "limits": {"default_max_visits": 1, "max_visits": 1000000},
     },
     NODE_AUTO_ORCHESTRATOR: {

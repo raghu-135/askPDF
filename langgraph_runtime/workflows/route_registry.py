@@ -131,13 +131,14 @@ ROUTE_FUNCTION_REGISTRY: Dict[str, Dict[str, Any]] = {
     RouteFunctionId.DEEP_TASK.value: {
         "route_kind": "conditional",
         "allowed_source_types": [WorkflowNodeType.DEEP_COORDINATOR.value],
-        "route_labels": ["dispatch_more", "replan", "synthesize", "pause", "fail"],
+        "route_labels": ["dispatch_more", "replan", "synthesize", "pause", "fail", "cancel"],
         "target_types_by_label": {
             "dispatch_more": [WorkflowNodeType.DEEP_TASK_SCHEDULER.value],
             "replan": [WorkflowNodeType.DEEP_TASK_PLANNER.value],
             "synthesize": [WorkflowNodeType.DEEP_TASK_SYNTHESIZER.value],
-            "pause": [WorkflowNodeType.DEEP_TASK_SCHEDULER.value, WorkflowNodeType.FINALIZER.value],
+            "pause": [WorkflowNodeType.HITL_GATE.value],
             "fail": [WorkflowNodeType.FINALIZER.value],
+            "cancel": [WorkflowNodeType.FINALIZER.value],
         },
     },
     RouteFunctionId.BUDGET_REVIEW.value: {
@@ -210,11 +211,13 @@ ROUTE_UI_OPTIONS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "synthesize": {"display_name": "Synthesize", "description": "Build the final report.", "order": 2},
         "pause": {"display_name": "Pause", "description": "Checkpoint for human continuation.", "order": 3},
         "fail": {"display_name": "Fail", "description": "Finalize a terminal failure.", "order": 4},
+        "cancel": {"display_name": "Cancel", "description": "End the run with cancelled status.", "order": 5},
     },
     RouteFunctionId.BUDGET_REVIEW.value: {
         "continue": {"display_name": "Continue research", "description": "Grant another budget tranche.", "order": 0},
         "steer": {"display_name": "Steer and continue", "description": "Apply guidance and grant another tranche.", "order": 1},
         "accept_partial": {"display_name": "Accept partial", "description": "Complete with the provisional answer.", "order": 2},
+        "pause": {"display_name": "Pause", "description": "Checkpoint after step failure.", "order": 3},
     },
     RouteFunctionId.AUTO_ORCHESTRATOR.value: {
         AutoOrchestratorRoute.DELEGATE.value: {

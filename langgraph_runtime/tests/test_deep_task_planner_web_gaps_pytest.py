@@ -17,6 +17,7 @@ def _valid_plan_json() -> str:
         "assumptions": [],
         "constraints": [],
         "incorporated_correction_ids": [],
+        "plan_repair_warnings": [],
         "todos": [
             {
                 "id": "todo-1",
@@ -28,6 +29,7 @@ def _valid_plan_json() -> str:
                 "required": True,
                 "profile_id": "document_researcher",
                 "evidence_expectations": [],
+                "requires_thread_capture": False,
             },
         ],
     }

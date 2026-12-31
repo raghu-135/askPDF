@@ -498,6 +498,11 @@ class RouterRagState(TypedDict, total=False):
     auto_limit_notice: str
     task_controller_route: str
     task_controller_reason: str
+    task_step_failure: Dict[str, Any]
+    task_step_failure_retry: Dict[str, Any]
+    task_step_failure_retry_applied: Dict[str, Any]
+    task_model_step_retry: Dict[str, Any]
+    task_retry_target_node: str
     task_scheduler_idle_passes: int
     task_pause_requested: bool
     task_cancel_requested: bool
