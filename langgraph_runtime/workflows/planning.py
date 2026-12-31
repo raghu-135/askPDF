@@ -211,17 +211,6 @@ def selected_worker_decisions(parsed: Dict[str, Any], *, worker_nodes: Any) -> L
     return selected
 
 
-def worker_decisions_need_coverage_review(parsed: Dict[str, Any], *, require_route: bool = True) -> bool:
-    """Review every valid executable plan once; the review remains model-semantic."""
-
-    if require_route and parsed.get("route") != PlannerRoute.EXECUTE.value:
-        return False
-    decisions = parsed.get("worker_decisions")
-    if not isinstance(decisions, list):
-        return False
-    return bool(decisions)
-
-
 def _resolve_worker_reference(value: Any, *, by_id: Dict[str, Dict[str, Any]], by_type: Dict[str, List[Dict[str, Any]]]) -> Optional[str]:
     node = None
     if isinstance(value, str):

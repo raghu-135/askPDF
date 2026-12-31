@@ -416,10 +416,8 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 retryable=False,
             )
         todos = self._task_todos_state()
-        limits = self.state.get("task_limits") if isinstance(self.state.get("task_limits"), Mapping) else {}
-        default_max = int(limits.get("max_attempts") or 2)
         matched = False
-        next_attempt = 0
+        dispatch_attempt = 1
         for todo in todos:
             if str(todo.get("id")) != todo_id:
                 continue
@@ -431,17 +429,9 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     details={"todo_id": todo_id, "status": todo.get("status")},
                     retryable=False,
                 )
-            next_attempt = int(todo.get("attempt") or 1) + 1
-            max_attempts = int(todo.get("max_attempts") or default_max)
-            if next_attempt > max_attempts:
-                raise AgentRuntimeError(
-                    "step_failure_retry_exhausted",
-                    "This step has no remaining manual retries.",
-                    details={"todo_id": todo_id, "attempt": next_attempt},
-                    retryable=False,
-                )
-            todo["status"] = "ready"
-            todo["attempt"] = next_attempt
+            dispatch_attempt = 1
+            todo["status"] = "pending"
+            todo["attempt"] = dispatch_attempt
             todo["progress"] = 0
             todo["terminal_reason"] = None
             todo["error"] = None
@@ -456,8 +446,19 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 details={"todo_id": todo_id},
                 retryable=False,
             )
+        blocked_prefix = f"dependency_failed:{todo_id}"
+        for other in todos:
+            if str(other.get("id")) == todo_id:
+                continue
+            if other.get("status") != "blocked":
+                continue
+            summary = str(other.get("result_summary") or "")
+            if todo_id in summary or summary.startswith(blocked_prefix):
+                other["status"] = "pending"
+                other["result_summary"] = None
+                other["error"] = None
         self._write_task_todos(todos)
-        return {"todo_id": todo_id, "attempt": next_attempt}
+        return {"todo_id": todo_id, "attempt": dispatch_attempt, "manual_retry": True}
 
     @classmethod
     def _validate_dependencies(cls, todos: list[dict[str, Any]]) -> dict[str, list[str]]:
@@ -693,7 +694,9 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     todo["status"] = "failed"
             packet_summary = str(packet.get("summary") or "").strip()
             if packet_summary:
-                todo["result_summary"] = packet_summary[:4000]
+                from runtime_protocol.evidence_manifest import truncate_subagent_summary
+
+                todo["result_summary"] = truncate_subagent_summary(packet_summary)
             elif todo.get("status") == "failed" and bool(packet.get("retryable")):
                 todo["result_summary"] = "max_attempts_exhausted"
             todo["artifact_ids"] = list(dict.fromkeys([*(todo.get("artifact_ids") or []), *(packet.get("artifact_ids") or [])]))

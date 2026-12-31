@@ -79,18 +79,14 @@ def is_tool_argument_validation_error(exc: BaseException) -> bool:
     """Distinguish fixable tool argument mistakes from infrastructure failures."""
     from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
-    if isinstance(exc, (ValueError, TypeError)):
-        return True
     if isinstance(exc, ValidationError):
         return True
     if isinstance(exc, AgentRuntimeError):
         code = str(exc.code or "")
         return code in {
-            "browser_invalid_url",
             "invalid_tool_arguments",
             "tool_arguments_invalid",
             "subagent_action_invalid",
-            "subagent_tool_not_permitted",
         }
     return False
 

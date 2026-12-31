@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
@@ -98,7 +98,6 @@ async def invoke_validated_json_decision_node(
     started: float,
     spec: JsonDecisionNodeSpec,
     validate: Callable[[Dict[str, Any]], List[str]],
-    review_when: Optional[Callable[[Dict[str, Any]], bool]] = None,
     llm: Any,
     llm_retry_observer: Callable[[], Tuple[List[Dict[str, Any]], Callable[[Dict[str, Any]], None]]],
     prompt_summary: Callable[[str, str, str], Dict[str, Any]],
@@ -112,14 +111,6 @@ async def invoke_validated_json_decision_node(
         HumanMessage(content=spec.prompt),
     ]
 
-    def _validate(parsed: Dict[str, Any]) -> List[str]:
-        errors = list(validate(parsed))
-        if not errors and review_when is not None and review_when(parsed):
-            errors.append(
-                "coverage_review: selected workers must cover every explicit source, scope, and evidence requirement"
-            )
-        return errors
-
     parsed, response, retry_attempts, trace = await invoke_with_model_output_validation(
         state=state,
         config=config,
@@ -128,15 +119,20 @@ async def invoke_validated_json_decision_node(
         messages=base_messages,
         invoke=llm.ainvoke,
         parse=parse_json_decision,
-        validate=_validate,
+        validate=validate,
         model_name=state.get("llm_model"),
         failure_data={**spec.failure_data, "prompt_summary": prompt_details},
     )
+    retry_dict = trace.to_dict()
+    attempts = retry_dict.get("attempts") if isinstance(retry_dict, Mapping) else None
+    had_validation_retries = isinstance(attempts, list) and any(
+        isinstance(item, Mapping) and item.get("validation_errors") for item in attempts
+    )
     repair_data = {
-        "attempted": True,
+        "attempted": had_validation_retries,
         "mode": "model_output_validation_retry",
         "initial_errors": [],
         "remaining_errors": [],
-        "model_output_retry": trace.to_dict(),
+        "model_output_retry": retry_dict,
     }
     return response, parsed, prompt_details, retry_attempts, repair_data

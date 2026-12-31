@@ -527,9 +527,9 @@ def test_apply_step_failure_retry_resets_failed_todo():
     )
     meta = services.apply_step_failure_retry()
     assert meta["todo_id"] == "todo-fail"
-    assert meta["attempt"] == 2
-    assert state["task_todos"][0]["status"] == "ready"
-    assert state["task_todos"][0]["attempt"] == 2
+    assert meta["attempt"] == 1
+    assert state["task_todos"][0]["status"] == "pending"
+    assert state["task_todos"][0]["attempt"] == 1
 
 
 @pytest.mark.asyncio

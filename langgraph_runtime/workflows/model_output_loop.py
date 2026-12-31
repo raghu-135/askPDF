@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from json import JSONDecodeError
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, TypeVar
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
+from pydantic import ValidationError
 
 from langgraph_runtime.workflows.runtime_invocation import invoke_llm_for_node, llm_retry_observer
 from langgraph_runtime.workflows.trace import compact_preview
@@ -20,6 +22,29 @@ from runtime_protocol.model_output_retry import (
 )
 
 T = TypeVar("T")
+
+_MODEL_OUTPUT_PARSE_ERRORS = (JSONDecodeError, ValidationError, ValueError, TypeError)
+
+
+def _assistant_reply_message(response: Any, *, parsed_preview: str | None = None) -> AIMessage | None:
+    if parsed_preview:
+        return AIMessage(content=parsed_preview)
+    if isinstance(response, Mapping) and "parsed" in response:
+        parsed = response.get("parsed")
+        if parsed is not None:
+            if hasattr(parsed, "model_dump_json"):
+                return AIMessage(content=parsed.model_dump_json())
+            if isinstance(parsed, Mapping):
+                return AIMessage(content=json.dumps(dict(parsed), ensure_ascii=True))
+    raw = response.get("raw") if isinstance(response, Mapping) and "raw" in response else response
+    content = getattr(raw, "content", None)
+    if isinstance(content, str) and content.strip():
+        return AIMessage(content=content)
+    if isinstance(raw, Mapping):
+        text = raw.get("content")
+        if isinstance(text, str) and text.strip():
+            return AIMessage(content=text)
+    return None
 
 
 async def invoke_with_model_output_validation(
@@ -60,7 +85,7 @@ async def invoke_with_model_output_validation(
         last_response = response
         try:
             parsed = parse(response)
-        except Exception as exc:
+        except _MODEL_OUTPUT_PARSE_ERRORS as exc:
             errors = [f"parse_error: {exc}"]
             trace.record(
                 ModelOutputAttempt(
@@ -71,14 +96,13 @@ async def invoke_with_model_output_validation(
             )
             if attempt_index >= budget:
                 break
-            conversation = [
-                *conversation,
-                HumanMessage(
-                    content=feedback_prefix
-                    + format_validation_feedback(errors)
-                    + "\n\nReturn only the corrected output that satisfies the contract."
-                ),
-            ]
+            assistant_reply = _assistant_reply_message(response)
+            feedback = HumanMessage(
+                content=feedback_prefix
+                + format_validation_feedback(errors)
+                + "\n\nReturn only the corrected output that satisfies the contract."
+            )
+            conversation = [*conversation, *( [assistant_reply] if assistant_reply is not None else [] ), feedback]
             continue
 
         last_parsed = parsed
@@ -87,33 +111,35 @@ async def invoke_with_model_output_validation(
             trace.record(ModelOutputAttempt(attempt=attempt_index + 1))
             return parsed, response, transport_attempts, trace
 
+        preview = compact_preview(
+            json.dumps(parsed, ensure_ascii=True, default=str)
+            if isinstance(parsed, Mapping)
+            else (parsed.model_dump_json() if hasattr(parsed, "model_dump_json") else str(parsed)),
+            limit=1200,
+        )
         trace.record(
             ModelOutputAttempt(
                 attempt=attempt_index + 1,
                 validation_errors=tuple(errors),
-                output_preview=compact_preview(
-                    json.dumps(parsed, ensure_ascii=True, default=str)
-                    if isinstance(parsed, Mapping)
-                    else str(parsed),
-                    limit=1200,
-                ),
+                output_preview=preview,
             )
         )
         if attempt_index >= budget:
             break
-        conversation = [
-            *conversation,
-            HumanMessage(
-                content=feedback_prefix
-                + format_validation_feedback(errors)
-                + "\n\nReturn only the corrected output that satisfies the contract."
-            ),
-        ]
+        assistant_reply = _assistant_reply_message(response, parsed_preview=preview)
+        feedback = HumanMessage(
+            content=feedback_prefix
+            + format_validation_feedback(errors)
+            + "\n\nReturn only the corrected output that satisfies the contract."
+        )
+        conversation = [*conversation, *( [assistant_reply] if assistant_reply is not None else [] ), feedback]
 
     details = retries_exhausted_details(trace)
-    if last_parsed is not None and isinstance(last_parsed, Mapping):
+    if last_parsed is not None:
         details["last_output_preview"] = compact_preview(
-            json.dumps(last_parsed, ensure_ascii=True, default=str),
+            json.dumps(last_parsed, ensure_ascii=True, default=str)
+            if isinstance(last_parsed, Mapping)
+            else (last_parsed.model_dump_json() if hasattr(last_parsed, "model_dump_json") else str(last_parsed)),
             limit=2000,
         )
     raise AgentRuntimeError(

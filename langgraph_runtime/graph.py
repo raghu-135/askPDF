@@ -89,7 +89,6 @@ from langgraph_runtime.workflows.planning import (
     normalize_replanner_execution_plan as _normalize_replanner_execution_plan,
     replan_budget as _replan_budget,
     worker_decision_contract_errors,
-    worker_decisions_need_coverage_review,
 )
 from langgraph_runtime.workflows.parallel_runtime import (
     aggregate_parallel_results,
@@ -311,7 +310,13 @@ class NodeRegistry:
                         pause_update = {
                             "task_step_failure": None,
                             "task_cancel_requested": True,
+                            "task_controller_route": "fail",
+                            "task_controller_reason": "task_cancelled",
                             "hitl_gate_route": "reject",
+                            "hitl_gate_routes": {
+                                **(dict(state.get("hitl_gate_routes") or {}) if isinstance(state.get("hitl_gate_routes"), Mapping) else {}),
+                                "task_pause_gate": "reject",
+                            },
                         }
                     elif action == "retry":
                         pause_update = {
@@ -842,7 +847,6 @@ class NodeRegistry:
                 ),
                 *clarification_contract_errors(value),
             ],
-            review_when=lambda value: worker_decisions_need_coverage_review(value),
         )
         normalized = normalize_execution_plan(
             parsed,
@@ -2014,7 +2018,6 @@ class NodeRegistry:
                 use_browser_access=bool(state.get("use_browser_access", False)),
                 require_route=False,
             ),
-            review_when=lambda value: worker_decisions_need_coverage_review(value, require_route=False),
         )
         normalized = _normalize_replanner_execution_plan(
             parsed,

@@ -141,16 +141,16 @@ async def test_invoke_tool_for_node_returns_browser_validation_error(monkeypatch
         "resolve_tool_executor",
         lambda tool_name, *, caller_node, config: _FailingExecutor(),
     )
-    result = await runtime_invocation.invoke_tool_for_node(
-        "browser_navigate",
-        {"url": "BLEU benchmark site"},
-        state={},
-        config={"configurable": {"tool_call_id": "call-browser"}},
-        node="deep_subagent",
-        started=0.0,
-    )
-    assert result.get("ok") is False
-    assert result.get("error", {}).get("code") == "browser_invalid_url"
+    with pytest.raises(AgentRuntimeError) as error:
+        await runtime_invocation.invoke_tool_for_node(
+            "browser_navigate",
+            {"url": "BLEU benchmark site"},
+            state={},
+            config={"configurable": {"tool_call_id": "call-browser"}},
+            node="deep_subagent",
+            started=0.0,
+        )
+    assert error.value.code == "browser_invalid_url"
 
 
 @pytest.mark.asyncio

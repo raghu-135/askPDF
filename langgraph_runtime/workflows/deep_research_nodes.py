@@ -8,7 +8,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, Mapping
 
-from langchain_core.messages import HumanMessage, SystemMessage
+import uuid
+
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import Send, interrupt
 from langgraph.errors import GraphBubbleUp
@@ -61,7 +63,7 @@ from langgraph_runtime.models.deep_research import (
     SubagentProfileId,
 )
 from langgraph_runtime.models.llm import execution_model_client, get_llm
-from runtime_protocol.model_output_retry import is_tool_argument_validation_error
+from runtime_protocol.model_output_retry import is_tool_argument_validation_error, model_output_max_retries
 from langgraph_runtime.models.retry import is_retryable_model_error
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.prompt_assembly import workflow_char_limit
@@ -780,21 +782,14 @@ def _guidance_texts_from_state(state: Mapping[str, Any]) -> list[str]:
 
 
 def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -> DeepResearchSubagentActionDecision:
-    action = str(raw.get("action") or "")
-    if action == "finish":
-        return DeepResearchSubagentActionDecision(action="finish")
-    if action != "tool":
-        raise ValueError("action must be tool or finish")
-    tool_name = str(raw.get("tool") or "")
-    if tool_name not in permitted:
+    payload = {key: value for key, value in raw.items() if key != "arguments"}
+    nested = raw.get("arguments")
+    if isinstance(nested, Mapping):
+        payload.update(dict(nested))
+    decision = DeepResearchSubagentActionDecision.model_validate(payload)
+    if decision.action == "tool" and str(decision.tool or "") not in permitted:
         raise ValueError("subagent tool is not permitted")
-    arguments = dict(raw.get("arguments") or {}) if isinstance(raw.get("arguments"), Mapping) else {}
-    return DeepResearchSubagentActionDecision(action="tool", tool=tool_name, **{
-        key: arguments.get(key) for key in (
-            "document_id", "source_id", "section_id", "query", "url", "level",
-            "expansion", "max_results", "token_budget", "cursor",
-        ) if arguments.get(key) is not None
-    })
+    return decision
 
 
 def _build_subagent_tool_input(
@@ -1630,6 +1625,8 @@ async def _invoke_profile_tools_loop(
     page_ranges = extract_page_ranges(f"{objective}\n{work_item}")
     decisions = 0
     tool_feedback_messages: list[Any] = []
+    tool_argument_retries = 0
+    tool_argument_retry_budget = model_output_max_retries()
     while len(used_tools) < max_actions and decisions < max_actions + 1:
         decisions += 1
         observations = [
@@ -1652,9 +1649,11 @@ Detected page ranges in objective/work item: {json.dumps(page_ranges, ensure_asc
 Tools already used: {json.dumps(used_tools)}
 Bounded observations: {json.dumps(observations, ensure_ascii=True)}
 Premature finish previously rejected: {json.dumps(finish_rejected)}
-Return JSON only as {{"action":"tool","tool":string,"arguments":{{...}}}} or {{"action":"finish"}}.
+Return JSON only with top-level fields matching the schema (no nested "arguments" object):
+{{"action":"tool","tool":string,...optional tool fields...}} or {{"action":"finish"}}.
+Use page_start and page_end (integers) for read_context page ranges.
 Select only a permitted tool and finish as soon as enough evidence is available.
-For browser_navigate, pass arguments {{"url": "https://..."}} with a full http or https URL only; never pass a search query or page title as the URL."""
+For browser_navigate, include a top-level url field with a full http or https URL only; never pass a search query or page title as the URL."""
         selection_messages: list[Any] = [
             SystemMessage(content="Choose the next permitted research action."),
             HumanMessage(content=selection_prompt),
@@ -1665,7 +1664,24 @@ For browser_navigate, pass arguments {{"url": "https://..."}} with a full http o
         started_selection = time.perf_counter()
         permitted_tuple = tuple(permitted)
 
+        async def _invoke_subagent_selection(messages: list[Any]) -> Any:
+            text, _metadata = await _call_model(
+                state,
+                config,
+                DEEP_NODE_SUBAGENT,
+                messages,
+                structured_schema=DeepResearchSubagentActionDecision,
+            )
+            parsed = DeepResearchSubagentActionDecision.model_validate_json(text)
+            return {"parsed": parsed, "raw": {"content": text}}
+
         def _parse_selection(response: Any) -> DeepResearchSubagentActionDecision:
+            if isinstance(response, Mapping) and response.get("parsed") is not None:
+                parsed_value = response.get("parsed")
+                if isinstance(parsed_value, DeepResearchSubagentActionDecision):
+                    return parsed_value
+                if isinstance(parsed_value, Mapping):
+                    return _parse_subagent_action(parsed_value, permitted_tuple)
             text = _response_text(response)
             parsed = json.loads(text)
             if not isinstance(parsed, Mapping):
@@ -1685,25 +1701,13 @@ For browser_navigate, pass arguments {{"url": "https://..."}} with a full http o
                         errors.append(str(exc))
             return errors
 
-        structured_model = get_llm(str(state.get("llm_model") or ""), http_async_client=execution_model_client(config))
-        if not hasattr(structured_model, "with_structured_output"):
-            raise AgentRuntimeError(
-                "structured_output_setup_failed",
-                "The selected model does not support provider structured output.",
-                retryable=False,
-            )
-        structured_invoke = structured_model.with_structured_output(
-            DeepResearchSubagentActionDecision,
-            method="json_schema",
-            include_raw=True,
-        ).ainvoke
         decision, _, _, _trace = await invoke_with_model_output_validation(
             state=state,
             config=config,
             node=DEEP_NODE_SUBAGENT,
             started=started_selection,
             messages=selection_messages,
-            invoke=structured_invoke,
+            invoke=_invoke_subagent_selection,
             parse=_parse_selection,
             validate=_validate_selection,
             model_name=state.get("llm_model"),
@@ -1735,16 +1739,32 @@ For browser_navigate, pass arguments {{"url": "https://..."}} with a full http o
         normalized = normalize_tool_result(raw, tool_name=tool_name, config=tool_runtime)
         if normalized.get("ok") is False:
             error = normalized.get("error") if isinstance(normalized.get("error"), Mapping) else {}
-            if str(error.get("code") or "") == "invalid_tool_arguments" or is_tool_argument_validation_error(
-                AgentRuntimeError(str(error.get("code") or "invalid_tool_arguments"), str(normalized.get("content") or ""))
+            error_code = str(error.get("code") or "")
+            argument_exc = AgentRuntimeError(
+                error_code or "tool_execution_failed",
+                str(normalized.get("content") or error.get("message") or ""),
+            )
+            if error_code in {"invalid_tool_arguments", "tool_arguments_invalid"} or is_tool_argument_validation_error(
+                argument_exc
             ):
+                tool_argument_retries += 1
+                if tool_argument_retries > tool_argument_retry_budget:
+                    raise AgentRuntimeError(
+                        "model_output_retries_exhausted",
+                        "Tool argument validation did not pass within the configured retry budget.",
+                        retryable=False,
+                        details={
+                            "tool": tool_name,
+                            "tool_argument_retries": tool_argument_retries,
+                            "max_retries": tool_argument_retry_budget,
+                        },
+                    )
+                feedback_trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
+                feedback_tool_call_id = str(feedback_trace.get("tool_call_id") or "").strip() or f"subagent-tool-{uuid.uuid4().hex}"
                 tool_feedback_messages.append(
-                    HumanMessage(
-                        content=(
-                            "## Tool validation\n\n"
-                            f"Tool {tool_name} arguments were invalid: {normalized.get('content') or error}\n"
-                            "Choose a corrected action."
-                        )
+                    ToolMessage(
+                        content=str(normalized.get("content") or error.get("message") or error_code),
+                        tool_call_id=feedback_tool_call_id,
                     )
                 )
                 continue
@@ -2233,7 +2253,7 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
         })
     todos = await _record_result_packets(state, config)
     context_update = await assemble_artifact_context({**state, "task_todos": todos}, config)
-    cancel_requested = await services.cancellation.requested()
+    cancel_requested = bool(state.get("task_cancel_requested")) or await services.cancellation.requested()
     pause_requested = await services.pause_requested()
     budget_boundary = await services.budget_boundary()
     budget_snapshot = dict(await services.budget_snapshot())
