@@ -25,19 +25,21 @@ def test_inspect_document_request_coerces_string_digit_cursor():
     assert req.cursor
 
 
-def test_read_context_request_coerces_long_expansion():
+def test_read_context_request_rejects_long_expansion():
     from app.tools.contracts import ReadContextRequest
+    from pydantic import ValidationError
 
-    req = ReadContextRequest(source_id="src_abc", expansion="long")
-    assert req.expansion == "section"
+    with pytest.raises(ValidationError):
+        ReadContextRequest(source_id="src_abc", expansion="long")  # type: ignore[arg-type]
 
 
-def test_read_context_request_rejects_parameter_name_cursors():
+def test_read_context_request_rejects_invalid_cursors():
     from app.tools.contracts import ReadContextRequest
+    from pydantic import ValidationError
 
-    for cursor in ("page_size", "start", "0", "section", ""):
-        req = ReadContextRequest(source_id="src_abc", cursor=cursor)
-        assert req.cursor is None
+    for cursor in ("page_size", "start", "0", "section"):
+        with pytest.raises(ValidationError):
+            ReadContextRequest(source_id="src_abc", cursor=cursor)
 
 
 def test_read_context_request_accepts_v2_continuation_token():

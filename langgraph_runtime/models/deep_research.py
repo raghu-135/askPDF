@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.tools.contracts import ReadContextRequest
+from runtime_protocol.read_context_request import ReadContextRequest
 from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 

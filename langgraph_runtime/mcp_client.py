@@ -188,19 +188,18 @@ class _ResearchCanvasArguments(BaseModel):
     version: int | None = Field(default=None, ge=1)
 
 
-def _first_party_request_model(tool_name: str) -> type[BaseModel]:
-    from app.mcp.registry import MCP_TOOL_DEFINITIONS
+def _argument_model(tool_name: str) -> type[BaseModel]:
+    from runtime_protocol.read_context_request import ReadContextRequest
 
-    definition = MCP_TOOL_DEFINITIONS.get(tool_name)
-    if definition is not None:
-        return definition.request_model
+    if tool_name == "read_context":
+        return ReadContextRequest
     return _ARGUMENT_MODELS.get(tool_name, _OpenArguments)
 
 
 def mcp_tool_input_schema(tool_name: str) -> dict[str, Any]:
     from runtime_protocol.provider_tool_schema import provider_compatible_json_schema
 
-    return provider_compatible_json_schema(_first_party_request_model(tool_name).model_json_schema())
+    return provider_compatible_json_schema(_argument_model(tool_name).model_json_schema())
 
 
 def mcp_tool_argument_contract_hints(tool_name: str) -> dict[str, Any]:
@@ -256,7 +255,7 @@ def _arguments(value: Any) -> dict[str, Any]:
 def coerce_tool_arguments(tool_name: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     """Validate and normalize MCP tool arguments against the first-party schema."""
 
-    validated = _first_party_request_model(tool_name).model_validate(dict(raw))
+    validated = _argument_model(tool_name).model_validate(dict(raw))
     return validated.model_dump(mode="json", exclude_none=True)
 
 
@@ -358,7 +357,7 @@ async def _checkpointed_call(name: str, arguments: dict[str, Any], parent_config
 
 
 def create_mcp_langchain_tool(tool_name: str, request_model: type[Any] | None = None, *, checkpointed: bool = False) -> BaseTool:
-    request_model = request_model or _first_party_request_model(tool_name)
+    request_model = request_model or _argument_model(tool_name)
 
     async def invoke(*args: Any, config: RunnableConfig = None, **kwargs: Any) -> str:
         arguments = dict(kwargs)
