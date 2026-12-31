@@ -379,6 +379,7 @@ class RouterRagState(TypedDict, total=False):
     used_chat_ids: List[str]
     used_memory_ids: List[str]
     final_answer: str
+    status: str
     reasoning: str
     reasoning_available: bool
     reasoning_format: str

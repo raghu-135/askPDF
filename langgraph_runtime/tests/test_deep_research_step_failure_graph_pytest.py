@@ -10,6 +10,7 @@ from langgraph.types import Command
 
 from langgraph_runtime.compiler import WorkflowCompiler
 from langgraph_runtime.graph import NodeRegistry
+from langgraph_runtime.workflows.answer_nodes import finalizer_node
 from langgraph_runtime.workflows.deep_research_nodes import DEEP_NODE_PLANNER, deep_task_planner_route
 from langgraph_runtime.workflows.routes import hitl_gate_route_for
 from langgraph_runtime.workflows.state import RouterRagState
@@ -55,14 +56,10 @@ async def test_task_pause_gate_interrupt_cancel_reaches_finalizer(monkeypatch):
     registry = NodeRegistry()
     pause_impl = registry.get_for_spec({"id": "task_pause_gate", "type": "task_pause_gate"})
 
-    async def finalizer(state):
-        status = str(state.get("status") or "cancelled")
-        return {"status": status, "final_answer": ""}
-
     graph = StateGraph(RouterRagState)
     graph.add_node("inject", lambda state: _planner_step_failure_state())
     graph.add_node("task_pause_gate", pause_impl)
-    graph.add_node("finalizer", finalizer)
+    graph.add_node("finalizer", finalizer_node)
     graph.add_edge(START, "inject")
     graph.add_edge("inject", "task_pause_gate")
     graph.add_conditional_edges(
