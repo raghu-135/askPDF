@@ -462,7 +462,16 @@ async def test_compiled_workflow_todo_failure_retry_then_fails_pauses_again(monk
             "cancellation_checker": _CancellationToken().requested,
             "deep_research_services_factory": runtime_execution_services_factory,
             "runtime_budget_meter": RuntimeBudgetMeter(
-                {"tranche_limits": {"model_calls": 10}, "tranche_usage": {}, "lifetime_usage": {}},
+                {
+                    "tranche_limits": {
+                        "model_calls": 10,
+                        "model_tokens": 10_000,
+                        "tool_calls": 10,
+                        "elapsed_active_ms": 10_000,
+                    },
+                    "tranche_usage": {},
+                    "lifetime_usage": {},
+                },
                 {"max_attempts": 2},
             ),
         },

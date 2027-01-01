@@ -505,6 +505,8 @@ class RouterRagState(TypedDict, total=False):
     task_model_step_retry: Dict[str, Any]
     task_retry_target_node: str
     task_scheduler_idle_passes: int
+    task_control_progress_fingerprint: str
+    task_control_stall_cycles: int
     task_pause_requested: bool
     task_cancel_requested: bool
     task_draft_metadata: Dict[str, Any]
