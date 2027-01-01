@@ -10,7 +10,7 @@ TOOL_ARGUMENTS_INVALID = "tool_arguments_invalid"
 
 
 class ReadContextToolArgumentError(ValueError):
-    """Model-fixable read_context argument mistakes (cursor, target, wire shape)."
+    """Model-fixable read_context argument mistakes (cursor, target, wire shape)."""
 
 
 TOOL_RESULT_SIZE_EXCEEDED = "tool_result_size_exceeded"
