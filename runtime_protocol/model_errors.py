@@ -6,26 +6,6 @@ import math
 import re
 from typing import Any, Mapping, Optional
 
-
-def _extract_http_status_code(err_str: str) -> Optional[int]:
-    patterns = (
-        r"status(?:_code)?[=:]\s*(\d{3})",
-        r"error code:\s*(\d{3})",
-        r"\b(\d{3})\b",
-    )
-    for pattern in patterns:
-        match = re.search(pattern, err_str)
-        if match:
-            try:
-                return int(match.group(1))
-            except Exception:
-                return None
-    return None
-
-
-def _is_retryable_http_status(status_code: int) -> bool:
-    return status_code in {408, 409, 429} or status_code >= 500
-
 CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
 
 _CONTEXT_LENGTH_PATTERNS = (
@@ -162,6 +142,104 @@ def classify_transport_exception(exc: BaseException) -> Mapping[str, Any] | None
     }
 
 
+def _is_retryable_http_status(status_code: int) -> bool:
+    return status_code in {408, 409, 429} or status_code >= 500
+
+
+def http_status_code_from_exception(exc: BaseException) -> Optional[int]:
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    response = getattr(exc, "response", None)
+    if response is not None:
+        nested_status = getattr(response, "status_code", None)
+        if isinstance(nested_status, int):
+            return nested_status
+    return None
+
+
+def is_retryable_transport_exception(exc: BaseException) -> bool:
+    try:
+        import httpx
+        from openai import APIConnectionError, APITimeoutError, RateLimitError
+    except ImportError:
+        return False
+    if isinstance(exc, (APIConnectionError, APITimeoutError, RateLimitError)):
+        return True
+    return isinstance(
+        exc,
+        (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.ReadTimeout,
+            httpx.WriteTimeout,
+            httpx.PoolTimeout,
+        ),
+    )
+
+
+def classify_model_exception(exc: BaseException) -> Mapping[str, Any]:
+    """Classify provider failures from exception types and explicit status codes only."""
+
+    from runtime_protocol.errors import RuntimeError as RuntimeExecutionError
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+    from runtime_protocol.model_output_retry import MODEL_OUTPUT_RETRIES_EXHAUSTED
+
+    if isinstance(exc, RuntimeExecutionError):
+        code = str(exc.code or "model_call_failed")
+        metadata: dict[str, Any] = {"code": code, "retryable": bool(exc.retryable)}
+        status_code = http_status_code_from_exception(exc)
+        if status_code is not None:
+            metadata["http_status_code"] = status_code
+        return metadata
+    if isinstance(exc, ModelOutputInvalid):
+        return {"code": "model_output_invalid", "retryable": True}
+    if is_context_length_error(str(exc)):
+        return {"code": CONTEXT_LENGTH_EXCEEDED, "retryable": False}
+    transport = classify_transport_exception(exc)
+    if transport is not None:
+        return dict(transport)
+    if is_retryable_transport_exception(exc):
+        status_code = http_status_code_from_exception(exc)
+        metadata = {"code": "provider_transient_error", "retryable": True}
+        if status_code is not None:
+            metadata["http_status_code"] = status_code
+        return metadata
+    try:
+        import httpx
+        from openai import APIStatusError
+
+        if isinstance(exc, (APIStatusError, httpx.HTTPStatusError)):
+            status_code = http_status_code_from_exception(exc)
+            if status_code is not None and not _is_retryable_http_status(status_code):
+                return {
+                    "code": "provider_request_rejected",
+                    "retryable": False,
+                    "http_status_code": status_code,
+                }
+            if status_code is not None:
+                return {
+                    "code": "provider_transient_error",
+                    "retryable": True,
+                    "http_status_code": status_code,
+                }
+    except ImportError:
+        pass
+    status_code = http_status_code_from_exception(exc)
+    if status_code is not None and not _is_retryable_http_status(status_code):
+        return {"code": "provider_request_rejected", "retryable": False, "http_status_code": status_code}
+    if status_code is not None and _is_retryable_http_status(status_code):
+        return {
+            "code": "provider_transient_error",
+            "retryable": True,
+            "http_status_code": status_code,
+        }
+    code = MODEL_OUTPUT_RETRIES_EXHAUSTED if str(getattr(exc, "code", "")) == MODEL_OUTPUT_RETRIES_EXHAUSTED else "model_call_failed"
+    if isinstance(exc, Exception) and getattr(exc, "code", None) == MODEL_OUTPUT_RETRIES_EXHAUSTED:
+        code = MODEL_OUTPUT_RETRIES_EXHAUSTED
+    return {"code": code, "retryable": False}
+
+
 def user_facing_model_error(
     message: str,
     classified: Mapping[str, Any] | None = None,
@@ -177,8 +255,8 @@ def user_facing_model_error(
     metadata = dict(
         classified
         or runtime_metadata
-        or (classify_transport_exception(exc) if exc is not None else None)
-        or classify_model_error_message(message)
+        or (classify_model_exception(exc) if exc is not None else None)
+        or {"code": "model_call_failed", "retryable": False}
     )
     code = str(metadata.get("code") or "model_call_failed")
     redacted = redact_provider_error_text(message)
@@ -221,20 +299,10 @@ def user_facing_model_error(
 
 
 def classify_model_error_message(message: str) -> Mapping[str, Any]:
-    """Return stable error metadata for provider failures."""
+    """Deprecated message-only entry point; never inspects status-like substrings in text."""
 
-    text = str(message or "")
-    if is_context_length_error(text):
+    if is_context_length_error(message):
         return {"code": CONTEXT_LENGTH_EXCEEDED, "retryable": False}
-    status_code = _extract_http_status_code(text)
-    if status_code is not None and not _is_retryable_http_status(status_code):
-        return {"code": "provider_request_rejected", "retryable": False, "http_status_code": status_code}
-    if status_code is not None and _is_retryable_http_status(status_code):
-        return {
-            "code": "provider_transient_error",
-            "retryable": True,
-            "http_status_code": status_code,
-        }
     return {"code": "model_call_failed", "retryable": False}
 
 

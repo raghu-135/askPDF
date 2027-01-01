@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from app.agent.tool_contract import normalize_tool_result
 from app.services.document_pipeline import TokenCounter
 from app.tools.context import ToolInvocationContext
-from app.tools.contracts import ReadContextRequest
+from app.tools.contracts import ReadContextToolArguments
 from app.tools.retrieval_knowledge import read_context
 
 
@@ -50,7 +50,7 @@ def _tokenizer_stub():
 )
 def test_read_context_request_rejects_invalid_page_source_combinations(payload, message):
     with pytest.raises(ValidationError) as exc:
-        ReadContextRequest(**payload)
+        ReadContextToolArguments(**payload)
     assert message in str(exc.value).lower()
 
 
@@ -99,7 +99,7 @@ async def test_read_context_page_mode_returns_ordered_text_and_coverage(monkeypa
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     result = await read_context(
-        ReadContextRequest(document_id="doc1", pages="8-9", token_budget=8000),
+        ReadContextToolArguments(document_id="doc1", pages="8-9", token_budget=8000),
         context,
     )
     payload = normalize_tool_result(result.to_json(), tool_name="read_context")
@@ -150,7 +150,7 @@ async def test_read_context_page_mode_reports_missing_pages(monkeypatch):
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     result = await read_context(
-        ReadContextRequest(document_id="doc1", pages=[8, 9, 10], token_budget=8000),
+        ReadContextToolArguments(document_id="doc1", pages=[8, 9, 10], token_budget=8000),
         context,
     )
     payload = normalize_tool_result(result.to_json(), tool_name="read_context")
@@ -199,7 +199,7 @@ async def test_read_context_page_mode_continuation_cursor(monkeypatch):
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     first = await read_context(
-        ReadContextRequest(document_id="doc1", pages="1", token_budget=50),
+        ReadContextToolArguments(document_id="doc1", pages="1", token_budget=50),
         context,
     )
     first_payload = normalize_tool_result(first.to_json(), tool_name="read_context")
@@ -210,7 +210,7 @@ async def test_read_context_page_mode_continuation_cursor(monkeypatch):
     cursor = first_payload["artifacts"]["continuation"]
     assert cursor
 
-    second = await read_context(ReadContextRequest(cursor=cursor), context)
+    second = await read_context(ReadContextToolArguments(cursor=cursor), context)
     second_payload = normalize_tool_result(second.to_json(), tool_name="read_context")
     assert second_payload["ok"] is True
     assert len(second_payload["content"]) > 0
@@ -269,7 +269,7 @@ async def test_read_context_pages_mode_transport_preview_handles_long_continuati
         mcp_request_id="mcp-req-preview",
     )
     result = await read_context(
-        ReadContextRequest(document_id="doc1", pages=requested, token_budget=80),
+        ReadContextToolArguments(document_id="doc1", pages=requested, token_budget=80),
         context,
     )
     payload = normalize_tool_result(result.to_json(), tool_name="read_context")
@@ -279,6 +279,6 @@ async def test_read_context_pages_mode_transport_preview_handles_long_continuati
     cursor = payload["artifacts"].get("continuation")
     assert cursor
     assert len(cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
-    ReadContextRequest(cursor=cursor)
+    ReadContextToolArguments(cursor=cursor)
     assert cursor in payload["content"]
     assert payload["artifacts"].get("truncated") is True

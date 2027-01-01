@@ -490,14 +490,21 @@ async def command_agent_task(
                 raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
     if interrupt_step_failure_retry:
         run = interrupt_step_failure_run
-        pending = dict(run.pending_interrupt_json or {}) if run is not None else {}
+        assert run is not None
+        try:
+            snapshot = await repository.validate_interrupt_step_retry_snapshot(
+                task.id,
+                expected_version=req.expected_version,
+            )
+        except repository.AgentTaskConflict as exc:
+            raise _conflict(exc) from exc
         try:
             await AgentRunService().resume_agent_run(
-                run.id,
-                interrupt_id=str(pending.get("interrupt_id") or ""),
+                snapshot.run_id,
+                interrupt_id=snapshot.interrupt_id,
                 action="retry",
-                resume_token=pending.get("resume_token"),
-                resume_version=int(pending.get("resume_version") or 1),
+                resume_token=snapshot.resume_token,
+                resume_version=snapshot.resume_version,
                 expected_thread_id=thread_id,
                 client_metadata={"source": "agent_task_command_retry"},
             )
@@ -507,20 +514,19 @@ async def command_agent_task(
                 detail=exc.to_dict(),
             ) from exc
         try:
-            task, command = await repository.record_interrupt_step_retry_command(
-                task.id,
+            task, command, duplicate = await repository.persist_interrupt_step_retry_command(
+                snapshot,
                 idempotency_key=idempotency_key,
-                expected_version=req.expected_version,
                 actor_id=current_principal(),
                 result={
-                    "run_id": run.id,
+                    "run_id": snapshot.run_id,
                     "action": "retry",
-                    "interrupt_type": "task_step_failure",
+                    "interrupt_type": snapshot.interrupt_type,
                 },
             )
         except repository.AgentTaskConflict as exc:
             raise _conflict(exc) from exc
-        return {"task": await _task_payload(task), "command_id": command.id, "duplicate": False}
+        return {"task": await _task_payload(task), "command_id": command.id, "duplicate": duplicate}
     try:
         expected_version = req.expected_version
         task, command, duplicate = await repository.apply_command(

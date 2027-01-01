@@ -30,6 +30,13 @@ def test_error_summary_uses_context_length_code():
     assert payload["retryable"] is False
 
 
+def test_error_summary_ignores_status_like_digits_in_message_text():
+    exc = Exception("temporary 503 while talking to cache")
+    payload = error_summary(exc, code="router_llm_failed")
+    assert payload["code"] == "model_call_failed"
+    assert payload.get("http_status_code") is None
+
+
 def test_finish_reason_length_sets_output_truncated():
     response = type("Resp", (), {
         "content": "partial",

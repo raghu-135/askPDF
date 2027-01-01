@@ -16,6 +16,7 @@ from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.model_output_retry import (
     ModelOutputAttempt,
+    ModelOutputRetryBudget,
     ModelOutputRetryTrace,
     format_validation_feedback,
     is_model_output_validation_error,
@@ -85,9 +86,17 @@ async def invoke_with_model_output_validation(
     failure_data: Optional[Dict[str, Any]] = None,
     max_retries: Optional[int] = None,
     feedback_prefix: str = "## Output validation\n\n",
+    shared_budget: ModelOutputRetryBudget | None = None,
 ) -> tuple[T, Any, List[Dict[str, Any]], ModelOutputRetryTrace]:
-    budget = model_output_max_retries() if max_retries is None else int(max_retries)
-    trace = ModelOutputRetryTrace(max_retries=budget)
+    if shared_budget is not None:
+        trace = shared_budget.trace
+        remaining = shared_budget.remaining_attempt_slots()
+        if remaining <= 0:
+            shared_budget.raise_if_exhausted()
+        budget = max(0, remaining - 1)
+    else:
+        budget = model_output_max_retries() if max_retries is None else int(max_retries)
+        trace = ModelOutputRetryTrace(max_retries=budget)
     conversation = list(messages)
     transport_attempts, transport_observer = llm_retry_observer()
     last_response: Any = None

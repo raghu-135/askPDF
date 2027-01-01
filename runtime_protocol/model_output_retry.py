@@ -29,6 +29,50 @@ STEP_KIND_MODEL = "model_step"
 STEP_KIND_TODO = "todo"
 
 
+@dataclass
+class ModelOutputRetryBudget:
+    """One shared fixable-output retry pool for a todo step (model, tool args, result size)."""
+
+    trace: ModelOutputRetryTrace
+
+    @classmethod
+    def fresh(cls) -> "ModelOutputRetryBudget":
+        max_retries = model_output_max_retries()
+        return cls(trace=ModelOutputRetryTrace(max_retries=max_retries))
+
+    def remaining_attempt_slots(self) -> int:
+        return max(0, self.trace.max_retries + 1 - len(self.trace.attempts))
+
+    def record_failure(
+        self,
+        *,
+        validation_errors: tuple[str, ...] = (),
+        output_preview: str | None = None,
+        finish_reason: str | None = None,
+    ) -> None:
+        self.trace.record(
+            ModelOutputAttempt(
+                attempt=len(self.trace.attempts) + 1,
+                validation_errors=validation_errors,
+                output_preview=output_preview,
+                finish_reason=finish_reason,
+            )
+        )
+
+    def raise_if_exhausted(self, *, message: str | None = None) -> None:
+        if len(self.trace.attempts) <= self.trace.max_retries:
+            return
+        from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
+        details = retries_exhausted_details(self.trace, message=message)
+        raise AgentRuntimeError(
+            details["code"],
+            details["message"],
+            retryable=False,
+            details=details,
+        )
+
+
 def model_output_max_retries() -> int:
     raw = os.getenv("MODEL_OUTPUT_MAX_RETRIES", "2").strip()
     try:

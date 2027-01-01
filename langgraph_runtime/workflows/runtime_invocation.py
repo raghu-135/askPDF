@@ -7,8 +7,11 @@ import time
 from uuid import uuid4
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from json import JSONDecodeError
+
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphBubbleUp
+from pydantic import ValidationError
 
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id, validate_tool_call_allowed
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
@@ -36,13 +39,14 @@ from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
 from runtime_protocol.model_output_retry import is_tool_argument_validation_error, tool_argument_validation_code
 from runtime_protocol.model_errors import (
     CONTEXT_LENGTH_EXCEEDED,
-    classify_model_error_message,
+    classify_model_exception,
     output_was_truncated,
 )
 from langgraph_runtime.time_utils import iso_utc_z, utc_now
 from langgraph_runtime.mcp_client import create_mcp_langchain_tool
 from langgraph_runtime.mcp_client import MCPUnavailableError
 from runtime_protocol.evidence import evidence_event_fields
+from langgraph_runtime.workflows.structured_model_output import reraise_structured_output_validation_error
 
 
 logger = logging.getLogger(__name__)
@@ -150,7 +154,7 @@ def append_tool_event_for_node(
 def error_summary(exc: Exception, *, code: str) -> Dict[str, Any]:
     if isinstance(exc, MCPUnavailableError):
         return {**exc.as_dict(), "workflow_error_code": code}
-    classified = classify_model_error_message(str(exc))
+    classified = classify_model_exception(exc)
     resolved_code = str(classified.get("code") or code)
     if resolved_code == CONTEXT_LENGTH_EXCEEDED:
         logger.error(
@@ -248,6 +252,10 @@ async def invoke_llm_for_node(
         raise
     except ModelOutputInvalid:
         raise
+    except JSONDecodeError as exc:
+        raise ModelOutputInvalid(str(exc)) from exc
+    except ValidationError as exc:
+        reraise_structured_output_validation_error(exc)
     except Exception as exc:
         await _emit_progress_event(config, "llm.failed", {
             **progress,

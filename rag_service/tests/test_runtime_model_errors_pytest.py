@@ -17,9 +17,21 @@ def test_user_facing_model_error_uses_safe_message_without_raw_secrets():
     assert "leak" not in payload["safe_message"]
 
 
-def test_classify_provider_rejection_without_leaking_user_id():
+def test_classify_model_error_message_ignores_status_digits_in_text():
     classified = classify_model_error_message('Error 401: {"user_id":"acct-1"}')
+    assert classified["code"] == "model_call_failed"
+    assert "http_status_code" not in classified
+
+
+def test_classify_model_exception_uses_typed_http_status():
+    from runtime_protocol.model_errors import classify_model_exception
+
+    class Provider401(Exception):
+        status_code = 401
+
+    classified = classify_model_exception(Provider401('{"user_id":"acct-1"}'))
     assert classified["code"] == "provider_request_rejected"
+    assert classified["http_status_code"] == 401
 
 
 def test_classify_transport_exception_uses_request_timeout_extension():

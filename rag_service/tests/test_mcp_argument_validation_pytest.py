@@ -4,19 +4,19 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from app.tools.contracts import ReadContextRequest
+from app.tools.contracts import ReadContextToolArguments
 from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
 from runtime_protocol.tool_contract import ToolResult, validate_tool_result_payload, MAX_TOOL_RESULT_STRING_LENGTH
 
 
 def test_read_context_request_rejects_source_id_and_pages_together():
     with pytest.raises(ValidationError, match="source_id or pages"):
-        ReadContextRequest(source_id="src_a", pages="1", document_id="doc-1")
+        ReadContextToolArguments(source_id="src_a", pages="1", document_id="doc-1")
 
 
 def test_read_context_rejects_full_expansion():
     with pytest.raises(ValidationError):
-        ReadContextRequest(source_id="src_a", expansion="full")  # type: ignore[arg-type]
+        ReadContextToolArguments(source_id="src_a", expansion="full")  # type: ignore[arg-type]
 
 
 def test_tool_result_payload_rejects_oversized_content():

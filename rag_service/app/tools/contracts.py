@@ -76,9 +76,6 @@ class InspectDocumentRequest(BaseModel):
 
 from runtime_protocol.read_context_request import ReadContextToolArguments  # noqa: E402
 
-# Historical import name for MCP wire arguments in tests and handlers.
-ReadContextRequest = ReadContextToolArguments
-
 
 class TimelineRequest(QueryRequest):
     sources: Literal["all", "conversation", "documents", "web_cache"] = "all"
@@ -118,7 +115,7 @@ ToolHandler = Any
 
 __all__ = [
     "DocumentSearchRequest", "EmptyRequest",
-    "DocumentFilter", "InspectDocumentRequest", "ReadContextRequest", "SearchKnowledgeRequest",
+    "DocumentFilter", "InspectDocumentRequest", "ReadContextToolArguments", "SearchKnowledgeRequest",
     "QueryRequest", "TimelineRequest", "InternetSearchRequest",
     "BrowserNavigateRequest", "BrowserActRequest", "EmptyBrowserRequest",
     "ToolHandler", "ToolInvocationContext",

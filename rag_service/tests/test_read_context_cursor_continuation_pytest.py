@@ -10,7 +10,7 @@ from app.mcp import server as server_module
 from app.mcp.transport import InProcessMCPClient
 from app.services.document_pipeline import TokenCounter
 from app.tools.context import ToolInvocationContext
-from app.tools.contracts import ReadContextRequest
+from app.tools.contracts import ReadContextToolArguments
 from app.tools.retrieval_knowledge import read_context
 from runtime_protocol.read_context_request import ReadContextToolArguments, read_context_continuation_json_example
 
@@ -123,12 +123,12 @@ async def test_cursor_only_continuation_preserves_non_default_token_budget(monke
     await _stub_readiness(monkeypatch)
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     first = await read_context(
-        ReadContextRequest(document_id="doc1", pages="1", token_budget=80),
+        ReadContextToolArguments(document_id="doc1", pages="1", token_budget=80),
         context,
     )
     cursor = first.artifacts.get("continuation")
     assert cursor
-    second = await read_context(ReadContextRequest(cursor=cursor), context)
+    second = await read_context(ReadContextToolArguments(cursor=cursor), context)
     assert second.ok is True
     assert len(second.content) > 0
 
@@ -147,13 +147,13 @@ async def test_section_expansion_cursor_continuation_returns_remaining(monkeypat
     await _stub_readiness(monkeypatch)
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     first = await read_context(
-        ReadContextRequest(source_id="sec1", expansion="section", token_budget=40),
+        ReadContextToolArguments(source_id="sec1", expansion="section", token_budget=40),
         context,
     )
     assert first.ok is True
     cursor = first.artifacts.get("continuation")
     assert cursor
-    second = await read_context(ReadContextRequest(cursor=cursor), context)
+    second = await read_context(ReadContextToolArguments(cursor=cursor), context)
     assert second.ok is True
     assert len(second.content) > 0
     assert second.artifacts.get("truncated") in {True, False}
@@ -170,13 +170,13 @@ async def test_table_expansion_cursor_continuation_returns_remaining(monkeypatch
     await _stub_readiness(monkeypatch)
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     first = await read_context(
-        ReadContextRequest(source_id="tbl1", expansion="table", token_budget=35),
+        ReadContextToolArguments(source_id="tbl1", expansion="table", token_budget=35),
         context,
     )
     assert first.ok is True
     cursor = first.artifacts.get("continuation")
     assert cursor
-    second = await read_context(ReadContextRequest(cursor=cursor), context)
+    second = await read_context(ReadContextToolArguments(cursor=cursor), context)
     assert second.ok is True
     assert len(second.content) > 0
 
@@ -191,7 +191,7 @@ async def test_continuation_notice_shape_validates_and_mcp_accepts_cursor(monkey
     monkeypatch.setattr(server_module, "run_cancel_requested", AsyncMock(return_value=False))
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     first = await read_context(
-        ReadContextRequest(document_id="doc1", pages="1", token_budget=50),
+        ReadContextToolArguments(document_id="doc1", pages="1", token_budget=50),
         context,
     )
     cursor = first.artifacts["continuation"]

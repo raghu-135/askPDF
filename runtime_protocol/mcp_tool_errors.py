@@ -68,3 +68,20 @@ def structured_tool_argument_error(
 
 def json_safe_validation_errors(exc: ValidationError) -> list[dict[str, Any]]:
     return list(exc.errors(include_context=False))
+
+
+def tool_arguments_invalid_error(
+    exc: ValidationError,
+    *,
+    tool_name: str,
+    code: str = TOOL_ARGUMENTS_INVALID,
+) -> "RuntimeError":
+    from runtime_protocol.errors import RuntimeError
+
+    message = format_pydantic_validation_message(exc)
+    return RuntimeError(
+        code,
+        message,
+        retryable=True,
+        details={"validation_errors": json_safe_validation_errors(exc), "tool_name": tool_name},
+    )

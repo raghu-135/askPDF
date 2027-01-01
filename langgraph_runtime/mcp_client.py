@@ -28,6 +28,7 @@ from runtime_protocol.tool_contract import normalize_tool_result
 from runtime_protocol.mcp_tool_errors import (
     is_model_fixable_tool_error_code,
     structured_tool_argument_error,
+    tool_arguments_invalid_error,
 )
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 
@@ -254,7 +255,10 @@ def _arguments(value: Any) -> dict[str, Any]:
 def coerce_tool_arguments(tool_name: str, raw: Mapping[str, Any]) -> dict[str, Any]:
     """Validate and normalize MCP tool arguments against the first-party schema."""
 
-    validated = _argument_model(tool_name).model_validate(dict(raw))
+    try:
+        validated = _argument_model(tool_name).model_validate(dict(raw))
+    except ValidationError as exc:
+        raise tool_arguments_invalid_error(exc, tool_name=tool_name) from exc
     return validated.model_dump(mode="json", exclude_none=True)
 
 

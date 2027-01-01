@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from app.agent import external_research_tools
 from app.agent.tool_contract import ToolWarningCode, normalize_tool_result
 from app.tools.context import ToolInvocationContext
-from app.tools.contracts import DocumentSearchRequest, InspectDocumentRequest, ReadContextRequest, SearchKnowledgeRequest, TimelineRequest
+from app.tools.contracts import DocumentSearchRequest, InspectDocumentRequest, ReadContextToolArguments, SearchKnowledgeRequest, TimelineRequest
 from app.tools.retrieval_conversation import search_thread_conversation_history as neutral_history
 from app.tools.retrieval_knowledge import (
     _context_cursor,
@@ -474,7 +474,7 @@ async def test_read_context_expands_descendant_sections_and_uses_large_budget(mo
         async def document_lookup(self, _thread_id): return {"file-1": {"file_name": "paper.pdf"}}
 
     raw = await read_context(
-        ReadContextRequest(source_id="root", expansion="section", token_budget=800),
+        ReadContextToolArguments(source_id="root", expansion="section", token_budget=800),
         _context(), services=Services(),
     )
     payload = normalize_tool_result(raw.to_json(), tool_name="read_context")
@@ -565,7 +565,7 @@ async def test_read_context_reserves_hit_before_section_expansion(monkeypatch):
         async def document_lookup(self, _thread_id): return {"file-1": {"file_name": "paper.pdf"}}
 
     raw = await read_context(
-        ReadContextRequest(source_id="src-hit", expansion="section", token_budget=20),
+        ReadContextToolArguments(source_id="src-hit", expansion="section", token_budget=20),
         _context(), services=Services(),
     )
     payload = normalize_tool_result(raw.to_json(), tool_name="read_context")
@@ -767,7 +767,7 @@ async def test_read_context_does_not_enqueue_null_source_version(monkeypatch):
             return {"file-1": {"file_name": "paper.pdf"}}
 
     raw = await read_context(
-        ReadContextRequest(source_id="src-hit"),
+        ReadContextToolArguments(source_id="src-hit"),
         _context(),
         services=Services(),
     )
@@ -876,7 +876,7 @@ async def test_read_context_uses_selected_chunk_manifest_version(monkeypatch):
             return {"file-1": {"file_name": "one.pdf"}, "file-2": {"file_name": "two.pdf"}}
 
     raw = await read_context(
-        ReadContextRequest(source_id="src-hit"),
+        ReadContextToolArguments(source_id="src-hit"),
         _context(),
         services=Services(),
     )

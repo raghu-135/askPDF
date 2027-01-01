@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from runtime_protocol.read_context_cursor import encode_read_context_cursor
-from runtime_protocol.read_context_request import ReadContextToolArguments as ReadContextRequest
+from runtime_protocol.read_context_request import ReadContextToolArguments
 
 
 def _realistic_common() -> dict:
@@ -42,8 +42,8 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         expansion="chunk",
     )
 
-    ReadContextRequest(cursor=pages_cursor)
-    ReadContextRequest(cursor=source_cursor)
+    ReadContextToolArguments(cursor=pages_cursor)
+    ReadContextToolArguments(cursor=source_cursor)
 
     class FakeChunk:
         chunk_id = "chunk-round"
@@ -128,11 +128,11 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
     assert mcp_pages["isError"] is False
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
-    continued_pages = await read_context(ReadContextRequest(cursor=pages_cursor), context)
+    continued_pages = await read_context(ReadContextToolArguments(cursor=pages_cursor), context)
     assert continued_pages.ok is True
     assert continued_pages.content
 
-    continued_source = await read_context(ReadContextRequest(cursor=source_cursor), context)
+    continued_source = await read_context(ReadContextToolArguments(cursor=source_cursor), context)
     assert continued_source.ok is True
     assert continued_source.content
 
@@ -144,5 +144,5 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         },
     )
     with pytest.raises(ValueError, match="only"):
-        ReadContextRequest(cursor=source_cursor, token_budget=token_budget)
+        ReadContextToolArguments(cursor=source_cursor, token_budget=token_budget)
     assert mcp_source["isError"] is False

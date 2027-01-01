@@ -101,16 +101,21 @@ class ReadContextToolArguments(BaseModel):
         if isinstance(value, int):
             raise ValueError("cursor must be a read_context continuation token")
         if isinstance(value, str):
+            if value != value.strip():
+                raise ValueError("cursor must not include leading or trailing whitespace")
             return _validate_read_context_cursor(value)
         raise ValueError("cursor must be a string continuation token")
 
     @field_validator("source_id", mode="before")
     @classmethod
-    def _strip_source_id(cls, value: Any) -> Any:
+    def _reject_noncanonical_source_id(cls, value: Any) -> Any:
         if value is None:
             return None
-        stripped = str(value).strip()
-        return stripped or None
+        if not isinstance(value, str):
+            raise ValueError("source_id must be a string")
+        if value != value.strip():
+            raise ValueError("source_id must not include leading or trailing whitespace")
+        return value or None
 
     @model_validator(mode="after")
     def _exactly_one_read_target(self) -> "ReadContextToolArguments":
@@ -198,6 +203,3 @@ def materialize_read_context_request(
         None,
     )
 
-
-# Wire alias for imports that predate ReadContextToolArguments.
-ReadContextRequestWire = ReadContextToolArguments

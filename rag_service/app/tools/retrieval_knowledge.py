@@ -27,6 +27,7 @@ from app.rag.retrieval import (
     reassemble_document_chunks_by_reading_order,
 )
 from app.tools.contracts import InspectDocumentRequest, SearchKnowledgeRequest
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
 from runtime_protocol.read_context_request import (
     ReadContextRequest,
     ReadContextToolArguments,
@@ -1293,6 +1294,15 @@ async def read_context(arguments: ReadContextToolArguments, context: ToolInvocat
         }
         warnings = [ToolWarningCode.RESPONSE_TRUNCATED] if artifacts["truncated"] else []
         return make_tool_result(tool_name=tool_name, content=content, context=context, started=started, sources=sources, artifacts=artifacts, warnings=warnings)
+    except ValueError as exc:
+        return make_tool_error_result(
+            tool_name=tool_name,
+            error=exc,
+            context=context,
+            started=started,
+            user_message=str(exc),
+            code=TOOL_ARGUMENTS_INVALID,
+        )
     except EmbeddingTokenizerUnavailableError as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=str(exc), code="embedding_tokenizer_unavailable", evidence_gap=True)
     except PermissionError as exc:

@@ -71,8 +71,10 @@ from runtime_protocol.mcp_tool_errors import (
     SUBAGENT_TOOL_INPUT_INVALID,
     is_model_fixable_tool_error_code,
 )
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.model_output_retry import (
     MODEL_OUTPUT_RETRIES_EXHAUSTED,
+    ModelOutputRetryBudget,
     STEP_KIND_MODEL,
     STEP_KIND_TODO,
     model_output_max_retries,
@@ -450,10 +452,7 @@ def _response_text(response: Any) -> str:
             text = raw.get("content")
             if isinstance(text, str) and text.strip():
                 return text
-        parsed = response.get("parsed")
-        if parsed is not None and isinstance(parsed, Mapping):
-            return json.dumps(dict(parsed), ensure_ascii=True)
-        return _response_text(raw)
+        raise ModelOutputInvalid("structured model response missing raw JSON text")
     content = getattr(response, "content", "")
     if isinstance(content, str):
         return content
@@ -1658,7 +1657,13 @@ def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
     return sends
 
 
-async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, item: Dict[str, Any]) -> list[Dict[str, Any]]:
+async def _invoke_profile_tools(
+    state: Dict[str, Any],
+    config: RunnableConfig,
+    item: Dict[str, Any],
+    *,
+    model_output_budget: ModelOutputRetryBudget | None = None,
+) -> list[Dict[str, Any]]:
     configurable = dict((config or {}).get("configurable") or {})
     run_id = str(configurable.get("agent_run_id") or state.get("agent_run_id") or "")
     tool_call_ids: list[str] = []
@@ -1695,6 +1700,7 @@ async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, i
             query=query,
             todo=todo,
             tool_call_ids=tool_call_ids,
+            model_output_budget=model_output_budget or ModelOutputRetryBudget.fresh(),
         )
     finally:
         clear_mcp_images_for_tool_calls(run_id, tool_call_ids)
@@ -1756,14 +1762,13 @@ async def _invoke_profile_tools_loop(
     query: str,
     todo: Mapping[str, Any],
     tool_call_ids: list[str],
+    model_output_budget: ModelOutputRetryBudget,
 ) -> list[Dict[str, Any]]:
     used_tools: list[str] = []
     finish_rejected = False
     page_ranges = extract_page_ranges(f"{objective}\n{work_item}")
     decisions = 0
     tool_feedback_messages: list[Any] = []
-    model_output_retry_budget = model_output_max_retries()
-    tool_argument_retries = 0
     while len(used_tools) < max_actions and decisions < max_actions + 1:
         decisions += 1
         observations = _subagent_tool_observations(outputs)
@@ -1843,6 +1848,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
             parse=_parse_selection,
             validate=_validate_selection,
             model_name=state.get("llm_model"),
+            shared_budget=model_output_budget,
         )
         if decision.action == "finish":
             observed = [tool_result_evidence(value) for value in outputs]
@@ -1877,21 +1883,14 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 str(normalized.get("content") or error.get("message") or ""),
             )
             if is_model_fixable_tool_error_code(error_code):
-                tool_argument_retries += 1
-                if tool_argument_retries > model_output_retry_budget:
-                    raise AgentRuntimeError(
-                        MODEL_OUTPUT_RETRIES_EXHAUSTED,
-                        (
-                            f"Tool {tool_name!r} argument validation did not pass within the configured "
-                            f"retry budget ({model_output_retry_budget} retries)."
-                        ),
-                        retryable=False,
-                        details={
-                            "tool": tool_name,
-                            "tool_argument_retries": tool_argument_retries,
-                            "max_retries": model_output_retry_budget,
-                        },
-                    )
+                message = str(normalized.get("content") or error.get("message") or error_code)
+                model_output_budget.record_failure(validation_errors=(message,))
+                model_output_budget.raise_if_exhausted(
+                    message=(
+                        f"Tool {tool_name!r} argument validation did not pass within the configured "
+                        f"retry budget ({model_output_budget.trace.max_retries} retries)."
+                    ),
+                )
                 feedback_trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
                 feedback_tool_call_id = str(feedback_trace.get("tool_call_id") or "").strip() or f"subagent-tool-{uuid.uuid4().hex}"
                 tool_feedback_messages.append(
@@ -2000,6 +1999,7 @@ async def deep_research_subagent(state: Dict[str, Any], config: RunnableConfig) 
         await sink.emit("worker.started", worker_payload)
     captured_docs: list[dict[str, str]] = []
     result_artifact_ids: list[str] = []
+    model_output_budget = ModelOutputRetryBudget.fresh()
     try:
         await _emit_subagent_progress(
             config,
@@ -2011,7 +2011,7 @@ async def deep_research_subagent(state: Dict[str, Any], config: RunnableConfig) 
             status="collecting_tools",
         )
         outputs = await run_cancellable(
-            _invoke_profile_tools(state, config, item),
+            _invoke_profile_tools(state, config, item, model_output_budget=model_output_budget),
             services.cancellation,
             timeout_seconds=int(item.get("timeout_ms") or 180_000) / 1000,
         )
@@ -2141,6 +2141,7 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
             parse=_parse_envelope,
             validate=_validate_envelope,
             model_name=state.get("llm_model"),
+            shared_budget=model_output_budget,
         )
         result_warnings: list[dict[str, Any]] = []
         metadata = envelope_validation.get("metadata") if isinstance(envelope_validation.get("metadata"), Mapping) else {}

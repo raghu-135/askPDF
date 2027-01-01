@@ -26,24 +26,24 @@ def test_inspect_document_request_coerces_string_digit_cursor():
 
 
 def test_read_context_request_rejects_long_expansion():
-    from app.tools.contracts import ReadContextRequest
+    from app.tools.contracts import ReadContextToolArguments
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        ReadContextRequest(source_id="src_abc", expansion="long")  # type: ignore[arg-type]
+        ReadContextToolArguments(source_id="src_abc", expansion="long")  # type: ignore[arg-type]
 
 
 def test_read_context_request_rejects_invalid_cursors():
-    from app.tools.contracts import ReadContextRequest
+    from app.tools.contracts import ReadContextToolArguments
     from pydantic import ValidationError
 
     for cursor in ("page_size", "start", "0", "section", ""):
         with pytest.raises(ValidationError):
-            ReadContextRequest(source_id="src_abc", cursor=cursor)
+            ReadContextToolArguments(source_id="src_abc", cursor=cursor)
 
 
 def test_read_context_request_accepts_compact_continuation_token():
-    from app.tools.contracts import ReadContextRequest
+    from app.tools.contracts import ReadContextToolArguments
     from app.tools.retrieval_knowledge import _context_cursor
 
     token = _context_cursor(
@@ -56,7 +56,7 @@ def test_read_context_request_accepts_compact_continuation_token():
         tokenizer_fingerprint="tokenizer-1",
         segment_index=1,
     )
-    req = ReadContextRequest(cursor=token)
+    req = ReadContextToolArguments(cursor=token)
     assert req.cursor == token
 
 

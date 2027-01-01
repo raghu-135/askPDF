@@ -47,6 +47,16 @@ def test_classify_mcp_failure_marks_pydantic_validation_as_protocol():
     assert retryable is False
 
 
+def test_coerce_tool_arguments_raises_tool_arguments_invalid_runtime_error():
+    from langgraph_runtime.mcp_client import coerce_tool_arguments
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+    from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+
+    with pytest.raises(AgentRuntimeError) as error:
+        coerce_tool_arguments("read_context", {"source_id": "a", "pages": "1", "document_id": "d"})
+    assert error.value.code == TOOL_ARGUMENTS_INVALID
+
+
 def test_transport_protocol_failure_stays_infrastructure():
     category, retryable = classify_mcp_failure(ConnectionError("connection reset"))
     assert category == "connection"
