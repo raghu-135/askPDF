@@ -34,8 +34,8 @@ def test_worst_case_cursors_fit_shared_schema_limit():
     )
     assert len(pages_cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
     assert len(source_cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
-    ReadContextRequest(cursor=pages_cursor)
-    ReadContextRequest(cursor=source_cursor)
+    ReadContextToolArguments(cursor=pages_cursor)
+    ReadContextToolArguments(cursor=source_cursor)
 
 
 def test_encode_decode_round_trip_source_and_pages_modes():

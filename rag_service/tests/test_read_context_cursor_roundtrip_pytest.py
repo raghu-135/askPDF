@@ -122,7 +122,7 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         "tools/call",
         {
             "name": "read_context",
-            "arguments": {"cursor": pages_cursor, "token_budget": 80},
+            "arguments": {"cursor": pages_cursor},
         },
     )
     assert mcp_pages["isError"] is False
