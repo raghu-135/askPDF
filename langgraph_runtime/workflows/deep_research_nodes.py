@@ -2609,9 +2609,14 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
         project_task_subagent_history_entry(packet, state=state, work_items=work_items)
         for packet in packets
     ]
+    plan_revision = int(state.get("task_plan_revision") or 1)
+    todos_rows = [dict(row) for row in todos if isinstance(row, Mapping)]
+    todos_state_update: Any = todos_rows
+    if step_failure_payload is not None:
+        todos_state_update = task_todos_replace(plan_revision, todos_rows)
     update = {
         **context_update,
-        "task_todos": todos,
+        "task_todos": todos_state_update,
         "task_work_items": [],
         "task_subagent_history": subagent_history,
         "task_result_packets": consume_task_result_packets(packet_identities),
