@@ -32,9 +32,11 @@ def test_read_context_subagent_accepts_worst_case_realistic_cursors():
         anchor_chunk_id="c" * 32,
         expansion="section",
     )
-    for cursor, request_args in (
-        (pages_cursor, {"document_id": "doc-roundtrip", "pages": "1-50", "token_budget": token_budget}),
-        (source_cursor, {"source_id": "src_anchor", "token_budget": token_budget, "expansion": "section"}),
-    ):
-        DeepResearchSubagentActionDecision(action="tool", tool="read_context", cursor=cursor, **request_args)
-        ReadContextRequest(cursor=cursor, **request_args)
+    for cursor in (pages_cursor, source_cursor):
+        DeepResearchSubagentActionDecision(
+            action="tool",
+            tool="read_context",
+            cursor=cursor,
+            token_budget=token_budget,
+        )
+        ReadContextRequest(cursor=cursor, token_budget=token_budget)

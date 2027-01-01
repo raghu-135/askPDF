@@ -74,7 +74,7 @@ async def test_call_model_structured_validation_raises_model_output_invalid(monk
 
     monkeypatch.setattr(deep_research_nodes, "invoke_llm_for_node", invoke_passthrough)
 
-    with pytest.raises(ModelOutputInvalid, match="cursor"):
+    with pytest.raises(ModelOutputInvalid, match="source_id or pages"):
         await deep_research_nodes._call_model(
             {"llm_model": "openai/gpt-4.1-mini", "agent_task_id": "task-1"},
             {},
