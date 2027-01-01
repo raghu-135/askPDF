@@ -84,19 +84,21 @@ def _schema(model: type[Any]) -> dict[str, Any]:
     return provider_compatible_json_schema(raw)
 
 
-def _call_tool_result_from_canonical(
+async def _call_tool_result_from_canonical(
     result: ToolResult,
     *,
     tool_name: str,
     context: Any,
+    audit_request_id: str | None = None,
 ) -> types.CallToolResult:
+    serialization_failure: ToolResult | None = None
     try:
         if not isinstance(result, ToolResult):
             raise ValueError("MCP handler returned a non-canonical result")
         structured = result.to_payload()
     except Exception as exc:
         cause = str(exc)[:700]
-        failure = ToolResult(
+        serialization_failure = ToolResult(
             ok=False,
             content=f"{tool_name} failed: {cause}",
             sources=[],
@@ -117,9 +119,25 @@ def _call_tool_result_from_canonical(
                 mcp_request_id=context.mcp_request_id,
             ),
         )
-        structured = failure.to_payload()
+        structured = serialization_failure.to_payload()
+        if audit_request_id:
+            await persist_tool_audit(
+                run_id=str(context.run_id or ""),
+                request_id=audit_request_id,
+                phase="failed",
+                tool_name=tool_name,
+                result=serialization_failure,
+                payload={
+                    "failure_stage": "serialization",
+                    "error": {
+                        "code": serialization_failure.error.code if serialization_failure.error else "mcp_protocol_error",
+                        "type": type(exc).__name__,
+                        "message": cause,
+                    },
+                },
+            )
         return types.CallToolResult(
-            content=[types.TextContent(type="text", text=failure.content)],
+            content=[types.TextContent(type="text", text=serialization_failure.content)],
             structuredContent=structured,
             isError=True,
         )
@@ -241,7 +259,12 @@ class MCPServer:
                         "error": {"code": TOOL_ARGUMENTS_INVALID, "retryable": True},
                     },
                 )
-                return _call_tool_result_from_canonical(failure, tool_name=name, context=context)
+                return await _call_tool_result_from_canonical(
+                    failure,
+                    tool_name=name,
+                    context=context,
+                    audit_request_id=str(context.mcp_request_id or request_context.request_id),
+                )
             from app.services.tool_approval import check_tool_approval, execute_tool_once
             approval_mode, approval_request = await check_tool_approval(
                 name, arguments, context, invocation_id=invocation_id,
@@ -332,7 +355,12 @@ class MCPServer:
                 tool_name=name, result=result,
                 payload={"failure_stage": "handler"} if not result.ok or result.error is not None else None,
             )
-            return _call_tool_result_from_canonical(result, tool_name=name, context=context)
+            return await _call_tool_result_from_canonical(
+                result,
+                tool_name=name,
+                context=context,
+                audit_request_id=audit_request_id,
+            )
 
     def _input_schema(self, model: type[Any]) -> dict[str, Any]:
         schema = dict(_schema(model))

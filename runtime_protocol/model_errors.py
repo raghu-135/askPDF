@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 import re
 from typing import Any, Mapping, Optional
 
@@ -56,17 +55,6 @@ def redact_provider_error_text(message: str) -> str:
     return text
 
 
-def _configured_llm_request_timeout_seconds() -> float | None:
-    raw = os.getenv("HTTP_CLIENT_TIMEOUT_SECONDS", "").strip()
-    if not raw:
-        return None
-    try:
-        seconds = float(raw)
-    except ValueError:
-        return None
-    return seconds if math.isfinite(seconds) and seconds > 0 else None
-
-
 def _timeout_seconds_from_httpx_config(value: Any) -> int | None:
     if value is None:
         return None
@@ -88,23 +76,58 @@ def _timeout_seconds_from_httpx_config(value: Any) -> int | None:
     return None
 
 
-def classify_transport_exception(
-    exc: BaseException,
-    *,
-    configured_timeout_seconds: float | None = None,
-) -> Mapping[str, Any] | None:
-    try:
-        import httpx
-    except ImportError:
+def _exception_cause_chain(exc: BaseException) -> list[BaseException]:
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__
+    return chain
+
+
+def _timeout_request_exception(exc: BaseException) -> BaseException | None:
+    for item in _exception_cause_chain(exc):
+        try:
+            import httpx
+
+            if isinstance(item, httpx.TimeoutException):
+                return item
+        except ImportError:
+            pass
+        try:
+            from openai import APITimeoutError
+
+            if isinstance(item, APITimeoutError):
+                return item
+        except ImportError:
+            pass
+    return None
+
+
+def _timeout_seconds_from_failed_request(exc: BaseException) -> int | None:
+    timeout_exc = _timeout_request_exception(exc)
+    if timeout_exc is None:
         return None
-    if not isinstance(exc, httpx.TimeoutException):
+    request = getattr(timeout_exc, "request", None)
+    if request is not None:
+        extensions = getattr(request, "extensions", None)
+        if isinstance(extensions, dict):
+            seconds = _timeout_seconds_from_httpx_config(extensions.get("timeout"))
+            if seconds is not None:
+                return seconds
+    return _timeout_seconds_from_httpx_config(getattr(timeout_exc, "timeout", None))
+
+
+def classify_transport_exception(exc: BaseException) -> Mapping[str, Any] | None:
+    if _timeout_request_exception(exc) is None:
         return None
-    seconds = _timeout_seconds_from_httpx_config(getattr(exc, "timeout", None))
-    if seconds is None and configured_timeout_seconds is not None:
-        seconds = _timeout_seconds_from_httpx_config(configured_timeout_seconds)
-    if seconds is None:
-        seconds = _timeout_seconds_from_httpx_config(_configured_llm_request_timeout_seconds())
-    return {"code": "llm_request_timeout", "retryable": True, "timeout_seconds": seconds}
+    return {
+        "code": "llm_request_timeout",
+        "retryable": True,
+        "timeout_seconds": _timeout_seconds_from_failed_request(exc),
+    }
 
 
 def user_facing_model_error(
@@ -112,7 +135,6 @@ def user_facing_model_error(
     classified: Mapping[str, Any] | None = None,
     *,
     exc: BaseException | None = None,
-    configured_timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     runtime_metadata: Mapping[str, Any] | None = None
     if exc is not None:
@@ -123,7 +145,7 @@ def user_facing_model_error(
     metadata = dict(
         classified
         or runtime_metadata
-        or classify_transport_exception(exc, configured_timeout_seconds=configured_timeout_seconds)
+        or (classify_transport_exception(exc) if exc is not None else None)
         or classify_model_error_message(message)
     )
     code = str(metadata.get("code") or "model_call_failed")

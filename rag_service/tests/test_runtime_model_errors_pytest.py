@@ -22,14 +22,51 @@ def test_classify_provider_rejection_without_leaking_user_id():
     assert classified["code"] == "provider_request_rejected"
 
 
-def test_classify_transport_exception_detects_httpx_read_timeout_by_type(monkeypatch):
+def test_classify_transport_exception_uses_request_timeout_extension():
     import httpx
 
-    from runtime_protocol.model_errors import classify_transport_exception
+    from runtime_protocol.model_errors import classify_transport_exception, user_facing_model_error
 
-    monkeypatch.setenv("HTTP_CLIENT_TIMEOUT_SECONDS", "120")
-    exc = httpx.ReadTimeout("read timed out", request=httpx.Request("POST", "http://example/v1/chat"))
+    request = httpx.Request("POST", "http://example/v1/chat/completions")
+    request.extensions = {"timeout": httpx.Timeout(600.0, connect=10.0)}
+    exc = httpx.ReadTimeout("read timed out", request=request)
     classified = classify_transport_exception(exc)
     assert classified is not None
     assert classified["code"] == "llm_request_timeout"
-    assert classified["timeout_seconds"] == 120
+    assert classified["timeout_seconds"] == 600
+    payload = user_facing_model_error(str(exc), exc=exc)
+    assert "600" in payload["safe_message"]
+
+
+def test_classify_openai_api_timeout_error_from_failed_request():
+    import httpx
+
+    from openai import APITimeoutError
+    from runtime_protocol.model_errors import classify_transport_exception, user_facing_model_error
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    request.extensions = {"timeout": httpx.Timeout(600.0)}
+    exc = APITimeoutError(request=request)
+    classified = classify_transport_exception(exc)
+    assert classified is not None
+    assert classified["code"] == "llm_request_timeout"
+    assert classified["timeout_seconds"] == 600
+    payload = user_facing_model_error("Request timed out.", exc=exc)
+    assert payload["code"] == "llm_request_timeout"
+    assert "timed out after 600" in payload["safe_message"].casefold()
+
+
+def test_classify_transport_exception_follows_httpx_cause_from_openai_wrapper():
+    import httpx
+
+    from openai import APITimeoutError
+    from runtime_protocol.model_errors import classify_transport_exception
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    request.extensions = {"timeout": httpx.Timeout(42.0)}
+    inner = httpx.ReadTimeout("read timed out", request=request)
+    outer = APITimeoutError(request=request)
+    outer.__cause__ = inner
+    classified = classify_transport_exception(outer)
+    assert classified is not None
+    assert classified["timeout_seconds"] == 42

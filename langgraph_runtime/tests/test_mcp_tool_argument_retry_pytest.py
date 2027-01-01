@@ -125,11 +125,12 @@ async def test_empty_answer_uses_model_output_retry(monkeypatch):
     assert calls["count"] == 2
 
 
-def test_router_read_timeout_projects_seconds(monkeypatch):
+def test_router_read_timeout_projects_seconds():
     from runtime_protocol.model_errors import user_facing_model_error
 
-    monkeypatch.setenv("HTTP_CLIENT_TIMEOUT_SECONDS", "600")
-    exc = httpx.ReadTimeout("read timed out", request=httpx.Request("POST", "http://example/v1/chat"))
+    request = httpx.Request("POST", "http://example/v1/chat/completions")
+    request.extensions = {"timeout": httpx.Timeout(600.0)}
+    exc = httpx.ReadTimeout("read timed out", request=request)
     payload = user_facing_model_error(str(exc), exc=exc)
     assert payload["code"] == "llm_request_timeout"
     assert "600" in payload["safe_message"]

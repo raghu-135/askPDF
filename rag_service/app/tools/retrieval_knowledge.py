@@ -31,18 +31,9 @@ from runtime_protocol.read_context_pages import (
     printed_page_labels,
 )
 
-from runtime_protocol.tool_contract import (
-    ToolErrorCode,
-    ToolMetrics,
-    ToolResult,
-    ToolTrace,
-    validate_tool_result_payload,
-)
+from runtime_protocol.tool_contract import ToolErrorCode, ToolResult, validate_tool_result_payload
 
 logger = logging.getLogger(__name__)
-
-
-_WORST_CASE_CONTINUATION_CURSOR = "A" * 512
 
 
 def _read_context_continuation_notice(
@@ -64,6 +55,42 @@ def _read_context_continuation_notice(
     )
 
 
+def _pages_partial_after_segment(
+    *,
+    pages_with_text: list[int],
+    overlapping: list[Any],
+    requested_pages: list[int],
+    offset: int,
+    pages_included: set[int],
+    pages_touched: set[int],
+    seen_chunk_ids: set[str],
+    chunk: Any | None,
+    page_no: int | None,
+    truncated: bool,
+) -> list[int]:
+    if not truncated:
+        return []
+    included_ids = set(seen_chunk_ids)
+    touched = set(pages_touched)
+    included_pages = set(pages_included)
+    if chunk is not None:
+        chunk_id = str(chunk.chunk_id or "")
+        if chunk_id:
+            included_ids.add(chunk_id)
+    if page_no is not None:
+        touched.add(page_no)
+        included_pages.add(page_no)
+    pages_partial: list[int] = []
+    for page in pages_with_text:
+        page_chunks = [item for item in overlapping if page in chunk_page_numbers(item)]
+        included = {str(item.chunk_id) for item in page_chunks if str(item.chunk_id) in included_ids}
+        if page in touched and len(included) < len({str(item.chunk_id) for item in page_chunks}):
+            pages_partial.append(page)
+        elif page not in included_pages and page in requested_pages[offset:]:
+            pages_partial.append(page)
+    return sorted(set(pages_partial))
+
+
 def _read_context_transport_fits(
     *,
     content: str,
@@ -71,38 +98,36 @@ def _read_context_transport_fits(
     warnings: list[str],
     artifacts: dict[str, Any],
     tool_name: str,
+    context: ToolInvocationContext,
+    started: float,
     token_budget: int,
     read_mode: Literal["pages", "source"],
-    assume_truncated: bool,
+    next_cursor: str | None,
 ) -> bool:
     body = str(content or "")
     final_artifacts = dict(artifacts)
     final_warnings = list(warnings)
-    if assume_truncated:
-        cursor = str(final_artifacts.get("continuation") or _WORST_CASE_CONTINUATION_CURSOR)
-        final_artifacts["continuation"] = cursor
+    if next_cursor:
+        final_artifacts["continuation"] = next_cursor
         final_artifacts["truncated"] = True
         if ToolWarningCode.RESPONSE_TRUNCATED.value not in final_warnings:
             final_warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
         body += _read_context_continuation_notice(
             token_budget=token_budget,
-            next_cursor=cursor,
+            next_cursor=next_cursor,
             read_mode=read_mode,
         )
-    payload = ToolResult(
+    preview = make_tool_result(
+        tool_name=tool_name,
         content=body,
+        context=context,
+        started=started,
         sources=sources[:200],
         artifacts=final_artifacts,
         warnings=final_warnings,
-        metrics=ToolMetrics(
-            result_chars=len(body),
-            source_count=min(len(sources), 200),
-            warning_count=len(final_warnings),
-        ),
-        trace=ToolTrace(tool_name=tool_name),
-    ).model_dump(mode="json", exclude_none=False)
+    )
     try:
-        validate_tool_result_payload(payload)
+        validate_tool_result_payload(preview.model_dump(mode="json", exclude_none=False))
         return True
     except ValueError:
         return False
@@ -864,27 +889,58 @@ async def _read_context_for_pages(
                         document_lookup=lookup,
                     )
                 )
-        assume_truncated = _index < len(segments) - 1
-        pages_unread_worst = sorted(
+        would_truncate = _index < len(segments) - 1
+        preview_next_cursor = (
+            _context_cursor(
+                manifest_id=manifest_id,
+                generation=str(canonical.generation),
+                source_version=source_version,
+                token_budget=token_budget,
+                tokenizer_fingerprint=tokenizer_config.fingerprint,
+                segment_index=offset + consumed + 1,
+                read_mode="pages",
+                document_id=document_id,
+                pages=requested_pages,
+            )
+            if would_truncate
+            else None
+        )
+        preview_pages_included = set(pages_included)
+        if page_no is not None:
+            preview_pages_included.add(page_no)
+        pages_unread = sorted(
             page
             for page in requested_pages
-            if page not in pages_included and page not in pages_missing
+            if page not in preview_pages_included
+            and page not in pages_missing
+            and would_truncate
+        )
+        pages_partial_preview = _pages_partial_after_segment(
+            pages_with_text=pages_with_text,
+            overlapping=overlapping,
+            requested_pages=requested_pages,
+            offset=offset,
+            pages_included=pages_included,
+            pages_touched=pages_touched,
+            seen_chunk_ids=seen_chunk_ids,
+            chunk=chunk,
+            page_no=page_no,
+            truncated=would_truncate,
         )
         coverage_preview = {
             "document_id": document_id,
             "requested_pages": requested_pages,
             "pages_with_text": pages_with_text,
             "pages_missing": pages_missing,
-            "pages_partial": [],
+            "pages_partial": pages_partial_preview,
             "printed_page_labels": printed,
-            "pages_unread": pages_unread_worst,
+            "pages_unread": pages_unread,
         }
         gap_lines_preview = page_coverage_gap_lines(coverage_preview)
         preview_artifacts: dict[str, Any] = {
             "readiness": "ready",
             "read_mode": "pages",
             "token_count": counter.count(candidate),
-            "continuation": _WORST_CASE_CONTINUATION_CURSOR if assume_truncated else None,
             "page_coverage": coverage_preview,
         }
         if gap_lines_preview:
@@ -892,12 +948,14 @@ async def _read_context_for_pages(
         if not _read_context_transport_fits(
             content=candidate,
             sources=provisional_sources[:200],
-            warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if assume_truncated else [],
+            warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if preview_next_cursor else [],
             artifacts=preview_artifacts,
             tool_name=tool_name,
+            context=context,
+            started=started,
             token_budget=token_budget,
             read_mode="pages",
-            assume_truncated=assume_truncated,
+            next_cursor=preview_next_cursor,
         ):
             if not parts:
                 return make_tool_error_result(
@@ -1183,23 +1241,36 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                     document_lookup=lookup,
                 ),
             ]
-            assume_truncated = index < len(segments) - 1
+            preview_next_cursor = (
+                _context_cursor(
+                    manifest_id=manifest_id,
+                    generation=str(canonical.generation),
+                    source_version=source_version,
+                    anchor_chunk_id=str(source_chunk.chunk_id),
+                    expansion=request.expansion,
+                    token_budget=token_budget,
+                    tokenizer_fingerprint=tokenizer_config.fingerprint,
+                    segment_index=offset + consumed + 1,
+                )
+                if index < len(segments) - 1
+                else None
+            )
             if not _read_context_transport_fits(
                 content=candidate,
                 sources=provisional_sources,
-                warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if assume_truncated else [],
+                warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if preview_next_cursor else [],
                 artifacts={
                     "expansion": request.expansion,
                     "readiness": "ready",
                     "token_count": counter.count(candidate),
-                    "truncated": assume_truncated,
-                    "continuation": _WORST_CASE_CONTINUATION_CURSOR if assume_truncated else None,
                     "original_evidence_source_id": request.source_id,
                 },
                 tool_name=tool_name,
+                context=context,
+                started=started,
                 token_budget=token_budget,
                 read_mode="source",
-                assume_truncated=assume_truncated,
+                next_cursor=preview_next_cursor,
             ):
                 if not parts:
                     return make_tool_error_result(
