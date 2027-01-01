@@ -339,6 +339,23 @@ async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_s
         ]
         if pending and coordinator_calls["count"] == 2:
             return {"task_controller_route": "dispatch_more", "task_todos": list(state.get("task_todos") or [])}
+        todos = [dict(row) for row in (state.get("task_todos") or []) if isinstance(row, dict)]
+        packets = [packet for packet in (state.get("task_result_packets") or []) if isinstance(packet, dict)]
+        for packet in packets:
+            if str(packet.get("todo_id")) != "todo-fail" or packet.get("status") != "completed":
+                continue
+            for row in todos:
+                if str(row.get("id")) == "todo-fail":
+                    row.update({
+                        "status": "completed",
+                        "attempt": int(packet.get("attempt") or row.get("attempt") or 1),
+                    })
+            return {
+                "task_controller_route": "fail",
+                "task_controller_reason": "test_done",
+                "final_answer": "",
+                "task_todos": todos,
+            }
         return {"task_controller_route": "fail", "task_controller_reason": "test_done", "final_answer": ""}
 
     stubs = {
