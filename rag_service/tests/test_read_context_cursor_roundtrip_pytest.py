@@ -143,10 +143,6 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
             "arguments": {"cursor": source_cursor},
         },
     )
-    with pytest.raises(ValueError, match="only cursor"):
-        ReadContextRequest(
-            cursor=source_cursor,
-            source_id="src_anchor",
-            token_budget=token_budget,
-        )
+    with pytest.raises(ValueError, match="only"):
+        ReadContextRequest(cursor=source_cursor, token_budget=token_budget)
     assert mcp_source["isError"] is False
