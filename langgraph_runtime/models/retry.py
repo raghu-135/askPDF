@@ -6,12 +6,20 @@ import logging
 from typing import Any, Callable, Dict, Optional
 
 import httpx
-from openai import APIStatusError
+from openai import APIConnectionError, APITimeoutError, APIStatusError, RateLimitError
 
 from runtime_protocol.model_errors import is_context_length_error
 
 
 logger = logging.getLogger(__name__)
+
+_RETRYABLE_HTTPX_TRANSPORT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.ReadTimeout,
+    httpx.WriteTimeout,
+    httpx.PoolTimeout,
+)
 
 
 def http_status_code_from_exception(exc: BaseException) -> Optional[int]:
@@ -27,7 +35,9 @@ def http_status_code_from_exception(exc: BaseException) -> Optional[int]:
 
 
 def is_retryable_transport_exception(exc: BaseException) -> bool:
-    return isinstance(exc, (asyncio.TimeoutError, TimeoutError, ConnectionError, OSError))
+    if isinstance(exc, (APIConnectionError, APITimeoutError, RateLimitError)):
+        return True
+    return isinstance(exc, _RETRYABLE_HTTPX_TRANSPORT)
 
 
 def is_retryable_model_error(exc: BaseException | str) -> tuple[bool, str]:
