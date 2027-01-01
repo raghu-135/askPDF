@@ -501,6 +501,53 @@ async def test_deep_coordinator_pauses_when_required_work_failed(monkeypatch):
     assert result.get("task_step_failure", {}).get("todo_id") == "todo-fail"
 
 
+@pytest.mark.asyncio
+async def test_record_result_packets_persists_failure_error():
+    error_payload = {
+        "code": "model_output_retries_exhausted",
+        "safe_message": "retries exhausted",
+        "details": {"model_output_retry": {"attempts": [{"attempt": 1}], "max_retries": 2}},
+    }
+    services = _services([
+        {"id": "todo-1", "status": "running", "attempt": 1, "max_attempts": 2, "dependency_ids": []},
+    ])
+    await services.record_result_packets([{
+        "todo_id": "todo-1",
+        "attempt": 1,
+        "status": "failed",
+        "retryable": False,
+        "summary": "",
+        "error": error_payload,
+    }])
+    todo = services.state["task_todos"][0]
+    assert todo["status"] == "failed"
+    assert todo["error"]["code"] == "model_output_retries_exhausted"
+    assert todo["model_output_retry"]["attempts"] == [{"attempt": 1}]
+
+
+def test_apply_step_failure_retry_rejects_running_todo():
+    state = {
+        "task_todos": [
+            {"id": "todo-fail", "status": "running", "attempt": 1, "max_attempts": 2, "version": 1},
+        ],
+        "task_step_failure_retry": {"todo_id": "todo-fail"},
+    }
+    services = RuntimeExecutionServices(
+        todos=None,
+        artifacts=None,
+        budgets=None,
+        cancellation=type("C", (), {"requested": lambda self: False})(),
+        events=None,
+        memory=None,
+        state=state,
+    )
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
+    with pytest.raises(AgentRuntimeError) as error:
+        services.apply_step_failure_retry()
+    assert error.value.code == "step_failure_retry_invalid"
+
+
 def test_apply_step_failure_retry_resets_failed_todo():
     state = {
         "task_todos": [
@@ -527,9 +574,9 @@ def test_apply_step_failure_retry_resets_failed_todo():
     )
     meta = services.apply_step_failure_retry()
     assert meta["todo_id"] == "todo-fail"
-    assert meta["attempt"] == 1
+    assert meta["attempt"] == 2
     assert state["task_todos"][0]["status"] == "pending"
-    assert state["task_todos"][0]["attempt"] == 1
+    assert state["task_todos"][0]["attempt"] == 2
 
 
 @pytest.mark.asyncio
@@ -694,7 +741,7 @@ def test_provider_json_schema_rejected_detects_gemini_invalid_argument():
 
 
 @pytest.mark.asyncio
-async def test_call_model_falls_back_when_provider_rejects_json_schema(monkeypatch):
+async def test_call_model_provider_json_schema_rejection_fails_fast_for_openai(monkeypatch):
     class Provider400(Exception):
         status_code = 400
 
@@ -725,17 +772,18 @@ async def test_call_model_falls_back_when_provider_rejects_json_schema(monkeypat
         return await func(messages)
 
     monkeypatch.setattr(deep_research_nodes, "invoke_llm_for_node", invoke_direct)
-    text, _metadata = await deep_research_nodes._call_model(
-        {"llm_model": "openai/gpt-4.1-mini", "agent_task_id": "task-1"},
-        {},
-        "deep_task_planner",
-        [],
-        structured_schema=DeepResearchPlanProposal,
-        structured_output_strategy="provider_json_schema",
-        meter_research=False,
-    )
-    assert '"objective":"ok"' in text
-    model.ainvoke.assert_awaited()
+    with pytest.raises(AgentRuntimeError) as error:
+        await deep_research_nodes._call_model(
+            {"llm_model": "openai/gpt-4.1-mini", "agent_task_id": "task-1"},
+            {},
+            "deep_task_planner",
+            [],
+            structured_schema=DeepResearchPlanProposal,
+            structured_output_strategy="provider_json_schema",
+            meter_research=False,
+        )
+    assert error.value.code == "structured_output_setup_failed"
+    model.ainvoke.assert_not_awaited()
     structured.ainvoke.assert_awaited()
 
 

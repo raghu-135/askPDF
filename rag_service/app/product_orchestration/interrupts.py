@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Mapping, Optional
+
+from runtime_protocol.model_output_retry import model_output_max_retries
 
 from app.product_orchestration.enums import (
     AgentRunResumeAction,
@@ -30,6 +33,7 @@ INTERRUPT_STATUS_REJECTED = InterruptStatus.REJECTED.value
 INTERRUPT_STATUS_EXPIRED = InterruptStatus.EXPIRED.value
 
 PENDING_INTERRUPT_MAX_BYTES = 16_000
+_DEFAULT_PENDING_INTERRUPT_STEP_FAILURE_MAX_BYTES = 120_000
 PENDING_INTERRUPT_STRING_LIMIT = 2_000
 PENDING_INTERRUPT_LIST_LIMIT = 20
 PENDING_INTERRUPT_DICT_LIMIT = 50
@@ -123,6 +127,25 @@ class InterruptResolutionResult:
     result: Optional[Dict[str, Any]] = None
 
 
+def pending_interrupt_step_failure_max_bytes() -> int:
+    raw = os.environ.get(
+        "PENDING_INTERRUPT_STEP_FAILURE_MAX_BYTES",
+        str(_DEFAULT_PENDING_INTERRUPT_STEP_FAILURE_MAX_BYTES),
+    )
+    try:
+        parsed = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"PENDING_INTERRUPT_STEP_FAILURE_MAX_BYTES must be an integer, got {raw!r}"
+        ) from exc
+    if parsed < PENDING_INTERRUPT_MAX_BYTES:
+        raise ValueError(
+            "PENDING_INTERRUPT_STEP_FAILURE_MAX_BYTES must be at least "
+            f"{PENDING_INTERRUPT_MAX_BYTES}"
+        )
+    return parsed
+
+
 def compact_interrupt_value(value: Any, *, depth: int = 0) -> Any:
     if depth > 4:
         return "[truncated]"
@@ -144,14 +167,45 @@ def compact_interrupt_value(value: Any, *, depth: int = 0) -> Any:
     return value
 
 
+def _bound_step_failure_attempt_rows(step_failure: Mapping[str, Any]) -> dict[str, Any]:
+    """Reject attempt histories larger than the configured model-output retry budget."""
+
+    bounded = json.loads(json.dumps(dict(step_failure), ensure_ascii=True))
+    max_rows = max(1, model_output_max_retries() + 1)
+    attempts = bounded.get("attempts")
+    if isinstance(attempts, list) and len(attempts) > max_rows:
+        raise ValueError(
+            "step_failure attempts exceed model output retry budget "
+            f"({len(attempts)} > {max_rows})"
+        )
+    retry_trace = bounded.get("model_output_retry")
+    if isinstance(retry_trace, Mapping):
+        trace_attempts = retry_trace.get("attempts")
+        if isinstance(trace_attempts, list) and len(trace_attempts) > max_rows:
+            raise ValueError(
+                "step_failure model_output_retry attempts exceed model output retry budget "
+                f"({len(trace_attempts)} > {max_rows})"
+            )
+    return bounded
+
+
 def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at: Optional[datetime] = None) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("pending interrupt payload must be an object")
 
     now = requested_at or utc_now()
-    normalized = compact_interrupt_value(dict(payload))
+    step_failure_preserved = None
+    payload_to_compact = dict(payload)
+    if payload.get("type") == "task_step_failure":
+        step_failure = payload.get("step_failure")
+        if isinstance(step_failure, Mapping):
+            step_failure_preserved = _bound_step_failure_attempt_rows(step_failure)
+            payload_to_compact.pop("step_failure", None)
+    normalized = compact_interrupt_value(payload_to_compact)
     if not isinstance(normalized, dict):
         normalized = {}
+    if step_failure_preserved is not None:
+        normalized["step_failure"] = step_failure_preserved
     if payload.get("type") == "tool_approval":
         # Authorization must display exact arguments, including whitespace and
         # nested values. The total byte limit below rejects oversized requests.
@@ -178,8 +232,10 @@ def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at
     normalized["response_schema"] = dict(response_schema) if isinstance(response_schema, dict) else {}
 
     encoded = json.dumps(normalized, ensure_ascii=True, sort_keys=True, default=str)
-    if len(encoded.encode("utf-8")) > PENDING_INTERRUPT_MAX_BYTES:
-        raise ValueError("pending interrupt payload is too large")
+    encoded_bytes = len(encoded.encode("utf-8"))
+    if encoded_bytes > PENDING_INTERRUPT_MAX_BYTES:
+        if step_failure_preserved is None or encoded_bytes > pending_interrupt_step_failure_max_bytes():
+            raise ValueError("pending interrupt payload is too large")
     return normalized
 
 

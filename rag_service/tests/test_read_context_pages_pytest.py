@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from app.agent.tool_contract import normalize_tool_result
 from app.services.document_pipeline import TokenCounter
 from app.tools.context import ToolInvocationContext
-from app.tools.contracts import ReadContextRequest
+from app.tools.contracts import ReadContextToolArguments
 from app.tools.retrieval_knowledge import read_context
 
 
@@ -50,7 +50,7 @@ def _tokenizer_stub():
 )
 def test_read_context_request_rejects_invalid_page_source_combinations(payload, message):
     with pytest.raises(ValidationError) as exc:
-        ReadContextRequest(**payload)
+        ReadContextToolArguments(**payload)
     assert message in str(exc.value).lower()
 
 
@@ -99,7 +99,7 @@ async def test_read_context_page_mode_returns_ordered_text_and_coverage(monkeypa
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     result = await read_context(
-        ReadContextRequest(document_id="doc1", pages="8-9", token_budget=8000),
+        ReadContextToolArguments(document_id="doc1", pages="8-9", token_budget=8000),
         context,
     )
     payload = normalize_tool_result(result.to_json(), tool_name="read_context")
@@ -150,7 +150,7 @@ async def test_read_context_page_mode_reports_missing_pages(monkeypatch):
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     result = await read_context(
-        ReadContextRequest(document_id="doc1", pages=[8, 9, 10], token_budget=8000),
+        ReadContextToolArguments(document_id="doc1", pages=[8, 9, 10], token_budget=8000),
         context,
     )
     payload = normalize_tool_result(result.to_json(), tool_name="read_context")
@@ -199,18 +199,86 @@ async def test_read_context_page_mode_continuation_cursor(monkeypatch):
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     first = await read_context(
-        ReadContextRequest(document_id="doc1", pages="1", token_budget=50),
+        ReadContextToolArguments(document_id="doc1", pages="1", token_budget=50),
         context,
     )
     first_payload = normalize_tool_result(first.to_json(), tool_name="read_context")
+    from runtime_protocol.tool_contract import validate_tool_result_payload
+
+    validate_tool_result_payload(first_payload)
     assert first_payload["artifacts"]["truncated"] is True
     cursor = first_payload["artifacts"]["continuation"]
     assert cursor
 
-    second = await read_context(
-        ReadContextRequest(document_id="doc1", pages="1", token_budget=50, cursor=cursor),
-        context,
-    )
+    second = await read_context(ReadContextToolArguments(cursor=cursor), context)
     second_payload = normalize_tool_result(second.to_json(), tool_name="read_context")
     assert second_payload["ok"] is True
     assert len(second_payload["content"]) > 0
+
+
+@pytest.mark.asyncio
+async def test_read_context_pages_mode_transport_preview_handles_long_continuation_cursor(monkeypatch):
+    """Wide page ranges with realistic manifest ids must produce cursors within the shared limit."""
+    from runtime_protocol.read_context_cursor import READ_CONTEXT_CURSOR_MAX_LENGTH
+    from runtime_protocol.read_context_pages import MAX_READ_CONTEXT_PAGES_SPAN
+
+    long_text = " ".join(f"w{index}" for index in range(120))
+    chunks = [
+        FakeChunk(chunk_id=f"c{page}", order=page, page=page, text=long_text, file_hash="doc1")
+        for page in range(1, MAX_READ_CONTEXT_PAGES_SPAN + 1)
+    ]
+
+    class FakeManifest:
+        manifest_id = "12345678-1234-5678-9012-123456789abc"
+        source_version = "s" * 64
+        chunking_fingerprint = "cfp"
+
+    class FakeCanonical:
+        status = "completed"
+        generation = "g" * 32
+        extraction_fingerprint = "ext"
+
+    async def fake_scoped_files(context, *, requested=None, services=None, **kwargs):
+        return {"doc1": {"file_name": "paper.pdf"}}, {"doc1"}
+
+    async def fake_readiness(*_args, **_kwargs):
+        return {"ready": True, "manifest": FakeManifest()}
+
+    class FakeRepo:
+        async def get(self, _file_hash):
+            return FakeCanonical()
+
+        async def get_chunks(self, *args, **kwargs):
+            return chunks
+
+    monkeypatch.setattr("app.tools.retrieval_knowledge._scoped_files", fake_scoped_files)
+    monkeypatch.setattr(
+        "app.services.document_projection_service.evaluate_retrieval_readiness",
+        fake_readiness,
+    )
+    monkeypatch.setattr("app.tools.retrieval_knowledge.get_canonical_document_repo", lambda: FakeRepo())
+    monkeypatch.setattr("app.tools.retrieval_knowledge.resolve_embedding_tokenizer", lambda _m: _tokenizer_stub())
+    monkeypatch.setattr("app.db.get_file_parsed_sentences", AsyncMock(return_value=None))
+
+    requested = ",".join(str(page) for page in range(1, 51))
+    context = ToolInvocationContext(
+        thread_id="thread-transport-preview",
+        run_id="run-transport-preview",
+        embedding_model="embed-model",
+        tool_call_id="tool-call-preview",
+        mcp_request_id="mcp-req-preview",
+    )
+    result = await read_context(
+        ReadContextToolArguments(document_id="doc1", pages=requested, token_budget=80),
+        context,
+    )
+    payload = normalize_tool_result(result.to_json(), tool_name="read_context")
+    from runtime_protocol.tool_contract import validate_tool_result_payload
+
+    validate_tool_result_payload(payload)
+    cursor = payload["artifacts"].get("continuation")
+    assert cursor
+    assert len(cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
+    ReadContextToolArguments(cursor=cursor)
+    assert cursor in payload["content"]
+    assert payload["artifacts"].get("truncated") is True

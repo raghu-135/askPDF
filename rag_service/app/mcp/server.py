@@ -40,6 +40,13 @@ from app.mcp.call_tool_result import call_tool_result_from_tool_result
 from app.runtime.cancellation import race_with_cancellation
 from app.services.agent_task_repository import run_cancel_requested
 from runtime_protocol.tool_contract import ToolError, ToolResult, ToolTrace, ToolMetrics
+from runtime_protocol.mcp_tool_errors import (
+    TOOL_ARGUMENTS_INVALID,
+    format_pydantic_validation_message,
+    json_safe_validation_errors,
+    structured_tool_argument_error,
+)
+from pydantic import ValidationError
 from runtime_protocol.tool_approval import ApprovalMode
 
 logger = logging.getLogger(__name__)
@@ -75,6 +82,69 @@ def _schema(model: type[Any]) -> dict[str, Any]:
 
     raw = model.model_json_schema() if hasattr(model, "model_json_schema") else model.schema()
     return provider_compatible_json_schema(raw)
+
+
+async def _call_tool_result_from_canonical(
+    result: ToolResult,
+    *,
+    tool_name: str,
+    context: Any,
+    audit_request_id: str | None = None,
+) -> types.CallToolResult:
+    serialization_failure: ToolResult | None = None
+    try:
+        if not isinstance(result, ToolResult):
+            raise ValueError("MCP handler returned a non-canonical result")
+        structured = result.to_payload()
+    except Exception as exc:
+        cause = str(exc)[:700]
+        serialization_failure = ToolResult(
+            ok=False,
+            content=f"{tool_name} failed: {cause}",
+            sources=[],
+            artifacts={},
+            warnings=["tool_result_boundary_failure"],
+            error=ToolError(
+                code="mcp_protocol_error",
+                message=cause,
+                type=type(exc).__name__,
+                retryable=False,
+            ),
+            metrics=ToolMetrics(result_chars=min(len(cause), 700), warning_count=1),
+            trace=ToolTrace(
+                tool_name=tool_name,
+                thread_id=context.thread_id,
+                agent_run_id=context.run_id,
+                tool_call_id=context.tool_call_id,
+                mcp_request_id=context.mcp_request_id,
+            ),
+        )
+        structured = serialization_failure.to_payload()
+        if audit_request_id:
+            await persist_tool_audit(
+                run_id=str(context.run_id or ""),
+                request_id=audit_request_id,
+                phase="failed",
+                tool_name=tool_name,
+                result=serialization_failure,
+                payload={
+                    "failure_stage": "serialization",
+                    "error": {
+                        "code": serialization_failure.error.code if serialization_failure.error else "mcp_protocol_error",
+                        "type": type(exc).__name__,
+                        "message": cause,
+                    },
+                },
+            )
+        return types.CallToolResult(
+            content=[types.TextContent(type="text", text=serialization_failure.content)],
+            structuredContent=structured,
+            isError=True,
+        )
+    trace = structured.setdefault("trace", {})
+    trace.setdefault("mcp_request_id", context.mcp_request_id)
+    trace.setdefault("tool_call_id", context.tool_call_id)
+    return call_tool_result_from_tool_result(ToolResult.model_validate(structured))
 
 
 class MCPServer:
@@ -121,7 +191,7 @@ class MCPServer:
                 if grant_allowed_tools is None or name in grant_allowed_tools
             ]
 
-        @self.sdk.call_tool(validate_input=True)
+        @self.sdk.call_tool(validate_input=False)
         async def call_tool(name: str, arguments: dict[str, Any]) -> types.CallToolResult:
             definition = MCP_TOOL_DEFINITIONS.get(name)
             if definition is None or name not in enabled_definitions() or (
@@ -166,6 +236,35 @@ class MCPServer:
                     **context.as_dict(), "mcp_request_id": invocation_id,
                 })
             validate_mcp_invocation(name, context)
+            request_model = definition.request_model
+            try:
+                request = request_model.model_validate(arguments)
+            except ValidationError as exc:
+                message = format_pydantic_validation_message(exc)
+                failure = ToolResult.model_validate(
+                    structured_tool_argument_error(
+                        tool_name=name,
+                        message=message,
+                        validation_errors=json_safe_validation_errors(exc),
+                    )
+                )
+                await persist_tool_audit(
+                    run_id=str(context.run_id or ""),
+                    request_id=str(context.mcp_request_id or request_context.request_id),
+                    phase="failed",
+                    tool_name=name,
+                    result=failure,
+                    payload={
+                        "failure_stage": "arguments",
+                        "error": {"code": TOOL_ARGUMENTS_INVALID, "retryable": True},
+                    },
+                )
+                return await _call_tool_result_from_canonical(
+                    failure,
+                    tool_name=name,
+                    context=context,
+                    audit_request_id=str(context.mcp_request_id or request_context.request_id),
+                )
             from app.services.tool_approval import check_tool_approval, execute_tool_once
             approval_mode, approval_request = await check_tool_approval(
                 name, arguments, context, invocation_id=invocation_id,
@@ -204,14 +303,14 @@ class MCPServer:
                     thread_id=context.thread_id,
                 ):
                     try:
-                        request_model = definition.request_model
-                        request = request_model.model_validate(arguments)
                         run_id = str(context.run_id or "").strip()
+
                         async def invoke_handler():
                             return await execute_tool_once(
                                 name, arguments, context, invocation_id=invocation_id,
                                 invoke=lambda: definition.handler(request, context),
                             )
+
                         if run_id:
                             result = await race_with_cancellation(
                                 invoke_handler(),
@@ -234,23 +333,14 @@ class MCPServer:
                             )
                         raise
                     except Exception as exc:
-                        missing_fields = []
-                        invalid_fields = []
-                        if hasattr(exc, "errors"):
-                            for issue in exc.errors():
-                                field = ".".join(str(value) for value in issue.get("loc") or [])
-                                if issue.get("type") == "missing":
-                                    missing_fields.append(field)
-                                elif field:
-                                    invalid_fields.append(field)
                         await persist_tool_audit(
-                            run_id=str(context.run_id or ""), request_id=audit_request_id,
-                            phase="failed", tool_name=name,
+                            run_id=str(context.run_id or ""),
+                            request_id=audit_request_id,
+                            phase="failed",
+                            tool_name=name,
                             payload={
-                                "failure_stage": "arguments" if missing_fields or invalid_fields else "handler",
-                                "missing_arguments": sorted(missing_fields),
-                                "invalid_arguments": sorted(invalid_fields),
-                                "error": {"code": "tool_arguments_invalid" if missing_fields or invalid_fields else "tool_execution_failed", "retryable": True},
+                                "failure_stage": "handler",
+                                "error": {"code": "tool_execution_failed", "retryable": False},
                             },
                         )
                         raise
@@ -259,49 +349,17 @@ class MCPServer:
             # descriptor/context, not in the canonical result object; adding
             # arbitrary top-level keys here makes remote runtimes reject an
             # otherwise valid result as a different wire contract.
-            try:
-                if not isinstance(result, ToolResult):
-                    raise ValueError("MCP handler returned a non-canonical result")
-                structured = result.to_payload()
-            except Exception as exc:
-                cause = str(exc)[:700]
-                failure = ToolResult(
-                    ok=False,
-                    content=f"{name} failed: {cause}",
-                    sources=[],
-                    artifacts={},
-                    warnings=["tool_result_boundary_failure"],
-                    error=ToolError(
-                        code="tool_result_size_exceeded" if "size" in cause or "length" in cause or "maximum" in cause else "mcp_protocol_error",
-                        message=cause,
-                        type=type(exc).__name__,
-                        retryable=False,
-                    ),
-                    metrics=ToolMetrics(result_chars=min(len(cause), 700), warning_count=1),
-                    trace=ToolTrace(tool_name=name, thread_id=context.thread_id, agent_run_id=context.run_id, tool_call_id=context.tool_call_id, mcp_request_id=context.mcp_request_id),
-                )
-                structured = failure.to_payload()
-                await persist_tool_audit(
-                    run_id=str(context.run_id or ""), request_id=audit_request_id,
-                    phase="failed", tool_name=name, result=failure,
-                    payload={"failure_stage": "serialization", "error": {"code": failure.error.code, "type": type(exc).__name__, "message": cause}},
-                )
-                return types.CallToolResult(
-                    content=[types.TextContent(type="text", text=failure.content)],
-                    structuredContent=structured,
-                    isError=True,
-                )
             await persist_tool_audit(
                 run_id=str(context.run_id or ""), request_id=audit_request_id,
                 phase="completed" if result.ok and result.error is None else "failed",
                 tool_name=name, result=result,
                 payload={"failure_stage": "handler"} if not result.ok or result.error is not None else None,
             )
-            trace = structured.setdefault("trace", {})
-            trace.setdefault("mcp_request_id", context.mcp_request_id)
-            trace.setdefault("tool_call_id", context.tool_call_id)
-            return call_tool_result_from_tool_result(
-                ToolResult.model_validate(structured),
+            return await _call_tool_result_from_canonical(
+                result,
+                tool_name=name,
+                context=context,
+                audit_request_id=audit_request_id,
             )
 
     def _input_schema(self, model: type[Any]) -> dict[str, Any]:

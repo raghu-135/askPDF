@@ -30,6 +30,8 @@ RUNTIME_PROTOCOL_UNIT_TEST_TARGETS = (
     REPO_DIR / "runtime_protocol" / "tests" / "test_research_gaps.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_deep_research_todo_pytest.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_errors_sanitized_pytest.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_read_context_cursor_pytest.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_read_context_request_cursor_target_pytest.py",
 )
 
 UNIT_TEST_FILES = [
@@ -84,6 +86,8 @@ UNIT_TEST_FILES = [
     "test_deep_research_controls_pytest.py",
     "test_browser_researcher_milestone_4b_pytest.py",
     "test_read_context_pages_pytest.py",
+    "test_read_context_cursor_roundtrip_pytest.py",
+    "test_read_context_cursor_continuation_pytest.py",
     "test_result_review_canvas_gate_pytest.py",
     "test_delivery_gap_evidence_pytest.py",
     "test_todo_immutable_plan_fields_pytest.py",
@@ -103,6 +107,7 @@ UNIT_TEST_FILES = [
     "test_corrective_search_knowledge_evidence_pytest.py",
     "test_research_gaps_protocol_pytest.py",
     "test_task_step_failure_resume_pytest.py",
+    "test_task_step_failure_retry_command_pytest.py",
     "test_document_visual_inspection_protocol_pytest.py",
     "test_runtime_protocol_package_pytest.py",
     "test_runtime_provider_usage_budget_pytest.py",
@@ -134,6 +139,7 @@ UNIT_TEST_FILES = [
     "test_llm_server_client_pytest.py",
     "test_llm_vision_probe_pytest.py",
     "test_runtime_model_errors_pytest.py",
+    "test_step_failure_interrupt_compact_pytest.py",
     "test_search_skips_failed_files_pytest.py",
     "test_memory_retrieval_policy_pytest.py",
     "test_memory_hardening_pytest.py",
@@ -192,6 +198,7 @@ MCP_TEST_FILES = [
     "test_mcp_contracts.py",
     "test_mcp_compatibility.py",
     "test_mcp_tool_adapter.py",
+    "test_mcp_argument_validation_pytest.py",
     "test_mcp_framework_neutral.py",
 ]
 

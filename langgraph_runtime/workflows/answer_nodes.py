@@ -175,33 +175,22 @@ async def answer_from_context_node(state: RouterRagState, config: RunnableConfig
         },
         "prompt_summary": prompt_details,
     }
+    synthesis_messages = [
+        SystemMessage(content=messages["system"]),
+        HumanMessage(content=messages["human"]),
+    ]
+
     published = await synthesize_with_canvas_publish(
         llm,
-        [
-            SystemMessage(content=messages["system"]),
-            HumanMessage(content=messages["human"]),
-        ],
+        synthesis_messages,
         state=state,
         config=config,
         node=node_name,
         started=started,
         failure_data=failure_data,
     )
-    response = published["response"]
+    response = published.get("response")
     answer_revision_empty = False
-    answer_text_raw = str(published.get("answer") or "").strip()
-    if node_name in {
-        WorkflowNodeType.SYNTHESIZER.value,
-        WorkflowNodeType.ANSWER_REVISER.value,
-        WorkflowNodeType.DIRECT_ANSWER.value,
-    }:
-        if not answer_text_raw:
-            raise AgentRuntimeError(
-                "answer_empty",
-                "The answer synthesizer returned no user-facing content.",
-                retryable=True,
-                details={"node": node_name},
-            )
     data = {
         "status": NodeEventStatus.COMPLETED.value,
         "input_refs": state_evidence_refs(state) or prefetch_refs(state.get("pre_fetch_bundle") or {}),

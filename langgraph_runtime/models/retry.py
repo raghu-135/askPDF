@@ -3,35 +3,59 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
-import re
 from typing import Any, Callable, Dict, Optional
 
-from runtime_protocol.model_errors import classify_model_error_message, is_context_length_error
+import httpx
+from openai import APIConnectionError, APITimeoutError, APIStatusError, RateLimitError
+
+from runtime_protocol.model_errors import is_context_length_error
 
 
 logger = logging.getLogger(__name__)
 
+_RETRYABLE_HTTPX_TRANSPORT = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.ReadTimeout,
+    httpx.WriteTimeout,
+    httpx.PoolTimeout,
+)
 
-def _extract_http_status_code(err_str: str) -> Optional[int]:
-    patterns = (
-        r"status(?:_code)?[=:]\s*(\d{3})",
-        r"error code:\s*(\d{3})",
-        r"\b(\d{3})\b",
-    )
-    for pattern in patterns:
-        match = re.search(pattern, err_str)
-        if match:
-            try:
-                return int(match.group(1))
-            except Exception:
-                return None
+
+def http_status_code_from_exception(exc: BaseException) -> Optional[int]:
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    response = getattr(exc, "response", None)
+    if response is not None:
+        nested_status = getattr(response, "status_code", None)
+        if isinstance(nested_status, int):
+            return nested_status
     return None
 
 
-def is_retryable_model_error(err_str: str) -> tuple[bool, str]:
+def is_retryable_transport_exception(exc: BaseException) -> bool:
+    if isinstance(exc, (APIConnectionError, APITimeoutError, RateLimitError)):
+        return True
+    return isinstance(exc, _RETRYABLE_HTTPX_TRANSPORT)
+
+
+def is_retryable_model_error(exc: BaseException | str) -> tuple[bool, str]:
+    if isinstance(exc, str):
+        if is_context_length_error(exc):
+            return False, ""
+        return False, ""
+    err_str = str(exc)
     if is_context_length_error(err_str):
         return False, ""
-    status_code = _extract_http_status_code(err_str)
+    if is_retryable_transport_exception(exc):
+        return True, f"Retryable transport error ({type(exc).__name__})"
+    if isinstance(exc, (APIStatusError, httpx.HTTPStatusError)):
+        status_code = http_status_code_from_exception(exc)
+        if status_code in {408, 409, 429} or (status_code is not None and status_code >= 500):
+            return True, f"Retryable OpenAI-compatible API error ({status_code})"
+        return False, ""
+    status_code = http_status_code_from_exception(exc)
     if status_code in {408, 409, 429} or (status_code is not None and status_code >= 500):
         return True, f"Retryable OpenAI-compatible API error ({status_code})"
     return False, ""
@@ -56,8 +80,7 @@ async def invoke_with_retry(
         try:
             return await func(*args, **kwargs)
         except Exception as e:
-            err_str = str(e)
-            is_retryable, reason = is_retryable_model_error(err_str)
+            is_retryable, reason = is_retryable_model_error(e)
             if is_retryable:
                 delay = base_delay * (2 ** min(i, 4))
                 if retry_observer is not None:
@@ -65,7 +88,7 @@ async def invoke_with_retry(
                         "attempt": i + 1,
                         "delay_ms": delay * 1000,
                         "reason": reason,
-                        "http_status_code": _extract_http_status_code(err_str),
+                        "http_status_code": http_status_code_from_exception(e),
                         "exception_type": type(e).__name__,
                         "exception_message": _compact_error_message(e),
                     }

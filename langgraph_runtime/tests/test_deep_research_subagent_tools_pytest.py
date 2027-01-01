@@ -74,11 +74,26 @@ def test_subagent_action_builds_query_for_search_tools():
     assert tool_input["query"] == "transformer layers"
 
 
+def test_read_context_subagent_rejects_char_budget():
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+    decision = DeepResearchSubagentActionDecision(
+        action="tool",
+        tool="read_context",
+        source_id="src_a",
+        char_budget=4000,
+    )
+    with pytest.raises(ModelOutputInvalid, match="char_budget"):
+        _build_subagent_tool_input(decision, "read_context")
+
+
 def test_subagent_search_tool_requires_query_from_model():
     missing = DeepResearchSubagentActionDecision(action="tool", tool="search_knowledge")
     with pytest.raises(AgentRuntimeError) as error:
         _build_subagent_tool_input(missing, "search_knowledge")
-    assert error.value.code == "invalid_tool_arguments"
+    from runtime_protocol.mcp_tool_errors import SUBAGENT_TOOL_INPUT_INVALID
+
+    assert error.value.code == SUBAGENT_TOOL_INPUT_INVALID
 
 
 def test_required_work_signature_detects_identical_replan():

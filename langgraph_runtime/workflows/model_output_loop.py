@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-from json import JSONDecodeError
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, TypeVar
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
-from pydantic import ValidationError
 
 from langgraph_runtime.workflows.runtime_invocation import invoke_llm_for_node, llm_retry_observer
 from runtime_protocol.trace import compact_preview
@@ -16,17 +14,14 @@ from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.model_output_retry import (
     ModelOutputAttempt,
+    ModelOutputRetryBudget,
     ModelOutputRetryTrace,
     format_validation_feedback,
-    is_model_output_validation_error,
     model_output_max_retries,
     retries_exhausted_details,
 )
 
 T = TypeVar("T")
-
-_MODEL_OUTPUT_PARSE_ERRORS = (ModelOutputInvalid, JSONDecodeError, ValidationError)
-
 
 def _raw_model_text(response: Any, parsed: Any = None) -> str:
     if parsed is not None:
@@ -85,19 +80,26 @@ async def invoke_with_model_output_validation(
     failure_data: Optional[Dict[str, Any]] = None,
     max_retries: Optional[int] = None,
     feedback_prefix: str = "## Output validation\n\n",
+    shared_budget: ModelOutputRetryBudget | None = None,
 ) -> tuple[T, Any, List[Dict[str, Any]], ModelOutputRetryTrace]:
-    budget = model_output_max_retries() if max_retries is None else int(max_retries)
-    trace = ModelOutputRetryTrace(max_retries=budget)
+    if shared_budget is not None:
+        trace = shared_budget.trace
+        remaining = shared_budget.remaining_attempt_slots()
+        if remaining <= 0:
+            shared_budget.raise_if_exhausted()
+        budget = max(0, remaining - 1)
+    else:
+        budget = model_output_max_retries() if max_retries is None else int(max_retries)
+        trace = ModelOutputRetryTrace(max_retries=budget)
     conversation = list(messages)
     transport_attempts, transport_observer = llm_retry_observer()
     last_response: Any = None
     last_parsed: T | None = None
 
-    def _record_parse_failure(exc: BaseException, *, response: Any, attempt_index: int) -> bool:
+    def _record_parse_failure(exc: ModelOutputInvalid, *, response: Any, attempt_index: int) -> bool:
         nonlocal conversation
-        if not is_model_output_validation_error(exc):
-            raise exc
-        errors = [str(exc)]
+        model_exc = exc
+        errors = [str(model_exc)]
         full_text = _raw_model_text(response)
         trace.record(
             ModelOutputAttempt(
@@ -138,7 +140,7 @@ async def invoke_with_model_output_validation(
         last_response = response
         try:
             parsed = parse(response)
-        except _MODEL_OUTPUT_PARSE_ERRORS as exc:
+        except ModelOutputInvalid as exc:
             if not _record_parse_failure(exc, response=response, attempt_index=attempt_index):
                 break
             continue
@@ -146,7 +148,6 @@ async def invoke_with_model_output_validation(
         last_parsed = parsed
         errors = validate(parsed)
         if not errors:
-            trace.record(ModelOutputAttempt(attempt=attempt_index + 1))
             return parsed, response, transport_attempts, trace
 
         full_text = _raw_model_text(response, parsed)

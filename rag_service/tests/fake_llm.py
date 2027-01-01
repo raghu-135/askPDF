@@ -8,6 +8,20 @@ from fastapi.responses import StreamingResponse
 
 app = FastAPI()
 
+
+def _message_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text":
+                parts.append(str(block.get("text") or ""))
+            elif isinstance(block, str):
+                parts.append(block)
+        return "\n".join(parts)
+    return str(content or "")
+
 _BUILTIN_WORKER_IDS = (
     "retrieval_worker",
     "thread_conversation_history_worker",
@@ -116,8 +130,11 @@ async def embeddings(payload: dict):
 @app.post("/v1/chat/completions")
 async def completions(payload: dict):
     messages = payload.get("messages") or []
-    question = next((str(item.get("content")) for item in reversed(messages) if item.get("role") == "user"), "")
-    prompt = "\n".join(str(item.get("content") or "") for item in messages).lower()
+    question = next(
+        (_message_text(item.get("content")) for item in reversed(messages) if item.get("role") == "user"),
+        "",
+    )
+    prompt = "\n".join(_message_text(item.get("content")) for item in messages).lower()
     content = "Deterministic evidence summary: the fake provider confirms the requested document evidence."
     if "strict router for a rag workflow" in prompt:
         content = '{"route":"direct","reason":"Deterministic boundary smoke route."}'

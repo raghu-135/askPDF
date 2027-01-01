@@ -69,6 +69,15 @@ def classify_mcp_failure(exc: BaseException) -> tuple[str, bool]:
         return "protocol", False
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
         return "timeout", True
+    try:
+        import httpx
+
+        if isinstance(exc, httpx.TimeoutException):
+            return "timeout", True
+        if isinstance(exc, httpx.TransportError):
+            return "connection", True
+    except ImportError:
+        pass
     if isinstance(exc, (OSError, ConnectionError)):
         return "connection", True
     return "protocol", False

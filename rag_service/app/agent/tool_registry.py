@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 
 from app.agent.tool_contract import ToolWarningCode
 from app.product_orchestration.enums import NodeCapability, NodeCategory, ToolContractId, ToolName, WorkflowNodeType
+from runtime_protocol.read_context_request import read_context_registry_default_prompt
 
 
 NODE_CONTEXT_LOADER = WorkflowNodeType.CONTEXT_LOADER.value
@@ -572,7 +573,7 @@ TOOL_FRIENDLY_CONFIG = {
         "id": "document_context",
         "display_name": "Read Context",
         "description": "Read document evidence with bounded token budget and continuation. Use source_id to expand a search_knowledge hit (chunk/section/table). Use document_id plus pages when the user names page numbers or ranges.",
-        "default_prompt": "Provide exactly one target: source_id (from search_knowledge) with optional expansion=chunk|section|table, OR document_id with pages (e.g. \"8-10\" or [8,9,10]) for page-specific reading—do not pass both. Keep token_budget within limits. On continuation, pass artifacts.continuation as cursor verbatim (never page_size, start, offset, or bare numbers). Prefer pages mode for paragraph-by-page work instead of search_knowledge.",
+        "default_prompt": read_context_registry_default_prompt(),
         "mcp_server": "first_party_context", "mcp_tool": "read_context", "mcp_enabled": True, "contract_version": "1",
     },
     TOOL_NAME_SEARCH_THREAD_CONVERSATION_HISTORY: {

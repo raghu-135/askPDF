@@ -11,6 +11,7 @@ from app.agent.tool_registry import TOOL_FRIENDLY_CONFIG
 from app.mcp.context_codec import RUNTIME_CONTEXT_KEY, encode_context
 from app.mcp.discovery import discover_tool, request_model_for_tool
 from app.mcp.errors import MCPProtocolError, MCPUnavailableError, classify_mcp_failure
+from runtime_protocol.tool_contract import normalize_tool_result
 from app.mcp.telemetry import inject_trace_context
 from app.mcp.transport import get_mcp_client
 from app.tools.context import ToolInvocationContext
@@ -135,36 +136,39 @@ async def call_mcp_tool(name: str, arguments: dict[str, Any], config: Mapping[st
         required = {"ok", "content", "sources", "artifacts", "warnings", "error", "metrics", "trace"}
         if not isinstance(structured, dict):
             if result.get("isError"):
-                return json.dumps({
+                diagnostic = str(text or "MCP returned an error without structuredContent")[:700]
+                payload = {
                     "ok": False,
-                    "content": "",
+                    "content": diagnostic,
                     "sources": [],
                     "artifacts": {},
                     "warnings": ["mcp_protocol_error"],
-                    "metrics": {"elapsed_ms": 0.0, "result_chars": 0, "source_count": 0, "warning_count": 1},
+                    "metrics": {"elapsed_ms": 0.0, "result_chars": len(diagnostic), "source_count": 0, "warning_count": 1},
                     "trace": {"tool_name": name},
                     "error": {
                         "code": "mcp_protocol_error",
-                        "message": str(text or "MCP returned an error without structuredContent")[:700],
+                        "message": diagnostic,
                         "type": "MCPProtocolError",
                         "retryable": False,
                         "evidence_gap": False,
                     },
-                }, ensure_ascii=False)
+                }
+                return json.dumps(normalize_tool_result(payload, tool_name=name), ensure_ascii=False)
             raise RuntimeError(f"MCP tool {name!r} returned no structuredContent")
         missing = sorted(required - set(structured))
         if missing:
             raise RuntimeError(f"MCP tool {name!r} returned malformed structuredContent; missing: {', '.join(missing)}")
         if not isinstance(structured.get("ok"), bool):
             raise RuntimeError(f"MCP tool {name!r} returned malformed structuredContent; ok must be boolean")
-        is_error = bool(result.get("isError", False))
+        is_error = result.get("isError", False)
+        if not isinstance(is_error, bool):
+            raise RuntimeError(f"MCP tool {name!r} returned non-boolean isError")
         if structured["ok"] != (not is_error):
             raise RuntimeError(
                 f"MCP tool {name!r} returned contradictory success/error envelope: "
                 f"structuredContent.ok={structured['ok']!r}, isError={is_error!r}"
             )
         payload = json.loads(_serialized_tool_result(result, text))
-        from runtime_protocol.tool_contract import normalize_tool_result
         return json.dumps(normalize_tool_result(payload, tool_name=name), ensure_ascii=False)
     except asyncio.CancelledError:
         raise

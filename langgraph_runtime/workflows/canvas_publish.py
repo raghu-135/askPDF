@@ -341,34 +341,45 @@ async def synthesize_with_canvas_publish(
             return dict(result)
         raise ModelOutputInvalid("canvas synthesis must return an object")
 
-    def _validate_turn(result: Mapping[str, Any]) -> list[str]:
-        if not emit_enabled:
-            return []
-        if int(result.get("publish_calls") or 0) > 0 and not result.get("published"):
-            message = str(result.get("publish_error") or "").strip()
-            return [message or "research_canvas publish did not succeed"]
-        return []
+    from langgraph_runtime.workflows.enums import WorkflowNodeType
 
-    if emit_enabled:
-        bundle, last_response, retry_attempts, _trace = await invoke_with_model_output_validation(
-            state=state,
-            config=config,
-            node=node,
-            started=started,
-            messages=list(messages),
-            invoke=_invoke_turn,
-            parse=_parse_turn,
-            validate=_validate_turn,
-            model_name=state.get("llm_model"),
-            failure_data=failure_data,
-        )
-        normalized = bundle["normalized"]
-        published = bool(bundle.get("published"))
-        publish_calls = int(bundle.get("publish_calls") or 0)
-        last_publish_error = bundle.get("publish_error")
-    else:
-        bundle = await _invoke_turn(list(messages))
-        normalized = bundle["normalized"]
+    _ANSWER_REQUIRED_NODES = frozenset({
+        WorkflowNodeType.SYNTHESIZER.value,
+        WorkflowNodeType.ANSWER_REVISER.value,
+        WorkflowNodeType.DIRECT_ANSWER.value,
+    })
+
+    def _validate_turn(result: Mapping[str, Any]) -> list[str]:
+        errors: list[str] = []
+        normalized_ai = result.get("normalized") if isinstance(result.get("normalized"), Mapping) else {}
+        answer_text = str((normalized_ai or {}).get("answer") or "").strip()
+        if (
+            str(node or "").strip().lower() in _ANSWER_REQUIRED_NODES
+            and not answer_text
+            and not (emit_enabled and result.get("published"))
+        ):
+            errors.append("The answer synthesizer returned no user-facing content.")
+        if emit_enabled and int(result.get("publish_calls") or 0) > 0 and not result.get("published"):
+            message = str(result.get("publish_error") or "").strip()
+            errors.append(message or "research_canvas publish did not succeed")
+        return errors
+
+    bundle, last_response, retry_attempts, _trace = await invoke_with_model_output_validation(
+        state=state,
+        config=config,
+        node=node,
+        started=started,
+        messages=list(messages),
+        invoke=_invoke_turn,
+        parse=_parse_turn,
+        validate=_validate_turn,
+        model_name=state.get("llm_model"),
+        failure_data=failure_data,
+    )
+    normalized = bundle["normalized"]
+    published = bool(bundle.get("published"))
+    publish_calls = int(bundle.get("publish_calls") or 0)
+    last_publish_error = bundle.get("publish_error")
 
     answer = str(normalized["answer"] or "").strip()
     if emit_enabled and publish_calls > 0 and not published:

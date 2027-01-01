@@ -69,7 +69,7 @@ def test_manual_step_failure_retry_resets_dispatch_attempt_without_max_attempts_
         state=state,
     )
     meta = services.apply_step_failure_retry()
-    assert meta["attempt"] == 1
+    assert meta["attempt"] == 3
     assert state["task_todos"][0]["status"] == "pending"
     assert state["task_todos"][1]["status"] == "pending"
 

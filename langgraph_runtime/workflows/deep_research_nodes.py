@@ -19,6 +19,10 @@ from langgraph.func import task
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id
 from langgraph_runtime.workflows.model_output_loop import invoke_with_model_output_validation
+from langgraph_runtime.workflows.structured_model_output import (
+    raise_if_structured_response_invalid,
+    reraise_structured_output_validation_error,
+)
 from langgraph_runtime.workflows.runtime_invocation import (
     append_tool_event_for_node,
     invoke_llm_for_node,
@@ -58,20 +62,26 @@ from runtime_protocol.mcp_media import (
 from langgraph_runtime.models.deep_research import (
     DeepResearchPlanProposal,
     DeepResearchSubagentActionDecision,
+    DeepResearchSubagentActionStructuredSchema,
     DeepResearchSubagentResult,
     DeepResearchTodoProposal,
     SubagentProfileId,
 )
 from langgraph_runtime.models.llm import execution_model_client, get_llm
+from runtime_protocol.mcp_tool_errors import (
+    SUBAGENT_TOOL_INPUT_INVALID,
+    is_model_fixable_tool_error_code,
+)
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.model_output_retry import (
     MODEL_OUTPUT_RETRIES_EXHAUSTED,
+    ModelOutputRetryBudget,
     STEP_KIND_MODEL,
     STEP_KIND_TODO,
-    is_tool_argument_validation_error,
     model_output_max_retries,
     step_failure_from_model_output_error,
 )
-from langgraph_runtime.models.retry import is_retryable_model_error
+from langgraph_runtime.models.retry import http_status_code_from_exception, is_retryable_model_error
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.prompt_assembly import workflow_char_limit
 from runtime_protocol.evidence import inherited_evidence_packets, tool_result_evidence
@@ -295,6 +305,7 @@ DEEP_NODE_SYNTHESIZER = "deep_task_synthesizer"
 _DEEP_SCHEDULER_SUCCESS_STATUSES = frozenset({"completed", "skipped", "completed_with_warnings"})
 _DEEP_SCHEDULER_NON_TERMINAL_STATUSES = frozenset({"pending", "ready", "running"})
 _DEEP_SCHEDULER_MAX_IDLE_PASSES = 3
+_DEEP_CONTROL_MAX_STALL_CYCLES = 2
 DEEP_NODE_CRITIC = "evidence_critic"
 DEEP_RESEARCH_POLICY = get_deep_research_policy()
 
@@ -423,10 +434,10 @@ def _structured_output_strategy_for_model(model_name: str, preferred: str) -> st
 
 def _provider_json_schema_rejected(exc: BaseException) -> bool:
     """Gemini/OpenRouter often reject json_schema with a non-retryable 400."""
-    retryable, _reason = is_retryable_model_error(str(exc))
+    retryable, _reason = is_retryable_model_error(exc)
     if retryable:
         return False
-    status = getattr(getattr(exc, "response", None), "status_code", None) or getattr(exc, "status_code", None)
+    status = http_status_code_from_exception(exc)
     text = str(exc).lower()
     return status in {400, 404, 422} or "invalid_argument" in text or "error code: 400" in text
 
@@ -443,10 +454,7 @@ def _response_text(response: Any) -> str:
             text = raw.get("content")
             if isinstance(text, str) and text.strip():
                 return text
-        parsed = response.get("parsed")
-        if parsed is not None and isinstance(parsed, Mapping):
-            return json.dumps(dict(parsed), ensure_ascii=True)
-        return _response_text(raw)
+        raise ModelOutputInvalid("structured model response missing raw JSON text")
     content = getattr(response, "content", "")
     if isinstance(content, str):
         return content
@@ -576,39 +584,78 @@ async def _call_model(
             active_messages = compact_message_images(active_messages, keep_last=1)
         active_messages = sanitize_messages_for_provider(active_messages)
 
+        def _structured_invoke_runnable(current_invoke):
+            async def structured_runnable(messages):
+                from json import JSONDecodeError
+
+                from pydantic import ValidationError
+
+                from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
+                try:
+                    result = await current_invoke(messages)
+                except (ValidationError, JSONDecodeError) as exc:
+                    if structured_schema is None:
+                        raise
+                    if isinstance(exc, ValidationError):
+                        reraise_structured_output_validation_error(exc)
+                    raise ModelOutputInvalid(str(exc)) from exc
+                if structured_schema is not None:
+                    raise_if_structured_response_invalid(result)
+                return result
+
+            return structured_runnable
+
         async def _invoke_structured(current_invoke, current_messages):
-            async with services.execution_span(enabled=meter_research):
-                return await run_cancellable(
-                    invoke_llm_for_node(
-                        current_invoke,
-                        current_messages,
-                        state=state,
-                        config=config,
-                        node=node,
-                        started=started,
-                        retry_observer=observer,
-                        retry_attempts=attempts,
-                        model_name=model_name,
-                    ),
-                    services.cancellation,
-                )
+            return await run_cancellable(
+                invoke_llm_for_node(
+                    _structured_invoke_runnable(current_invoke),
+                    current_messages,
+                    state=state,
+                    config=config,
+                    node=node,
+                    started=started,
+                    retry_observer=observer,
+                    retry_attempts=attempts,
+                    model_name=model_name,
+                ),
+                services.cancellation,
+            )
 
         try:
             response = await _invoke_structured(invoke, active_messages)
         except (ChatRunCancellationRequested, GraphBubbleUp, AgentRuntimeError):
+            raise
+        except ValidationError as exc:
+            if structured_schema is not None:
+                reraise_structured_output_validation_error(exc)
             raise
         except Exception as exc:
             if is_vision_unsupported_error(exc) and model_name:
                 mark_runtime_vision_downgrade(model_name)
                 stripped = sanitize_messages_for_provider(strip_image_blocks_from_messages(messages))
                 response = await _invoke_structured(invoke, stripped)
-            elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
-                raise
+            elif (
+                strategy == "provider_json_schema"
+                and structured_schema is not None
+                and _provider_json_schema_rejected(exc)
+            ):
+                raise AgentRuntimeError(
+                    "structured_output_setup_failed",
+                    "The provider rejected the structured output schema.",
+                    retryable=False,
+                    details={
+                        "exception_type": type(exc).__name__,
+                        "http_status": http_status_code_from_exception(exc),
+                    },
+                ) from exc
             else:
-                response = await _invoke_structured(model.ainvoke, active_messages)
+                raise
     finally:
         # The execution-scoped provider client is owned by the adapter.
         pass
+    if structured_schema is not None:
+        raise_if_structured_response_invalid(response)
     raw_response = response.get("raw") if isinstance(response, Mapping) and "raw" in response else response
     metadata = llm_result_metadata(raw_response, model_name=model_name, retry_attempts=attempts)
     metadata["accounting_phase"] = accounting_phase
@@ -721,45 +768,26 @@ def _thread_documents_from_tool_outputs(outputs: Iterable[Mapping[str, Any]]) ->
 
 
 def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, Any]]:
+    from langgraph_runtime.mcp_client import mcp_tool_argument_contract_hints
+
     hints: list[dict[str, Any]] = []
     for tool_name in permitted:
-        if tool_name == "inspect_document":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["document_id"],
-                "optional_arguments": ["section_id", "cursor", "page_size"],
-            })
-        elif tool_name == "read_context":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["source_id OR (document_id and pages)"],
-                "optional_arguments": ["expansion", "token_budget (1..8000)", "cursor"],
-            })
-        elif tool_name == "search_knowledge":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["query"],
-                "optional_arguments": ["level", "document_id", "section_id", "filters", "max_results"],
-            })
-        elif tool_name == "browser_navigate":
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["url"],
-                "optional_arguments": [],
-                "notes": "url must be a full http:// or https:// URL. Never pass a search query or page title.",
-            })
-        elif tool_name in BROWSER_MCP_TOOL_NAMES:
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": [],
-                "optional_arguments": ["max_results"],
-            })
-        else:
-            hints.append({
-                "tool": tool_name,
-                "required_arguments": ["query"],
-                "optional_arguments": ["max_results"],
-            })
+        contract = mcp_tool_argument_contract_hints(tool_name)
+        entry: dict[str, Any] = {
+            "tool": tool_name,
+            "required_fields": contract.get("required_fields") or [],
+            "property_names": contract.get("property_names") or [],
+            "enums": contract.get("enums") or {},
+        }
+        if tool_name == "read_context":
+            from runtime_protocol.read_context_request import read_context_registry_default_prompt
+
+            entry["notes"] = read_context_registry_default_prompt()
+        if tool_name == "browser_navigate":
+            entry["notes"] = (
+                "url must be a full http:// or https:// URL. Never pass a search query or page title."
+            )
+        hints.append(entry)
     return hints
 
 
@@ -799,11 +827,20 @@ def _guidance_texts_from_state(state: Mapping[str, Any]) -> list[str]:
 def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -> DeepResearchSubagentActionDecision:
     from runtime_protocol.model_output_invalid import ModelOutputInvalid
 
+    from langgraph_runtime.models.deep_research import (
+        DeepResearchSubagentActionStructuredSchema,
+        subagent_structured_action_to_decision,
+    )
+
     if isinstance(raw.get("arguments"), Mapping):
         raise ModelOutputInvalid(
             'subagent action must not use a nested "arguments" object; use top-level tool fields'
         )
-    decision = DeepResearchSubagentActionDecision.model_validate(dict(raw))
+    try:
+        structured = DeepResearchSubagentActionStructuredSchema.model_validate(dict(raw))
+        decision = subagent_structured_action_to_decision(structured)
+    except ValidationError as exc:
+        raise ModelOutputInvalid(str(exc)) from exc
     if decision.action == "tool" and str(decision.tool or "") not in permitted:
         raise ModelOutputInvalid("subagent tool is not permitted")
     return decision
@@ -819,7 +856,8 @@ def _build_subagent_tool_input(
 
         if payload.get("page_start") is not None or payload.get("page_end") is not None:
             raise ModelOutputInvalid("read_context requires top-level pages (not page_start/page_end)")
-        payload.pop("char_budget", None)
+        if payload.get("char_budget") is not None:
+            raise ModelOutputInvalid("read_context does not accept char_budget; use token_budget")
     if tool_name == "browser_navigate":
         url = str(payload.get("url") or "").strip()
         if not url:
@@ -837,7 +875,7 @@ def _build_subagent_tool_input(
         return coerce_tool_arguments(tool_name, {"url": url})
     if tool_name not in {"inspect_document", "read_context", "browser_navigate"} and not str(payload.get("query") or "").strip():
         raise AgentRuntimeError(
-            "invalid_tool_arguments",
+            SUBAGENT_TOOL_INPUT_INVALID,
             "A non-empty query is required for this tool.",
             retryable=True,
         )
@@ -1433,6 +1471,64 @@ def _raise_scheduler_no_progress(
     )
 
 
+def _task_control_progress_fingerprint(todos: Iterable[Mapping[str, Any]]) -> str:
+    rows = sorted(
+        (
+            str(todo.get("id") or ""),
+            str(todo.get("status") or ""),
+            int(todo.get("attempt") or 0),
+            int(todo.get("version") or 0),
+        )
+        for todo in todos
+        if isinstance(todo, Mapping) and str(todo.get("id") or "")
+    )
+    return canonical_hash(rows)
+
+
+def _checkpoint_live_execution_keys(state: Mapping[str, Any]) -> set[str]:
+    """Execution keys that still correspond to an in-flight dispatch in checkpoint state."""
+
+    keys: set[str] = set()
+    for item in state.get("task_work_items") or []:
+        if isinstance(item, Mapping) and str(item.get("execution_key") or ""):
+            keys.add(str(item.get("execution_key") or ""))
+    for packet in state.get("task_result_packets") or []:
+        if isinstance(packet, Mapping):
+            work_id = str(packet.get("execution_key") or packet.get("work_id") or "")
+            if work_id:
+                keys.add(work_id)
+    for row in state.get("task_subagent_history") or []:
+        if (
+            isinstance(row, Mapping)
+            and str(row.get("status") or "") == "running"
+            and str(row.get("execution_key") or "")
+        ):
+            keys.add(str(row.get("execution_key") or ""))
+    return keys
+
+
+def _reconcile_orphaned_running_todos(
+    todos: list[dict[str, Any]],
+    *,
+    active_execution_keys: set[str] | None = None,
+) -> bool:
+    changed = False
+    active_keys = active_execution_keys or set()
+    for todo in todos:
+        if str(todo.get("status") or "") != "running":
+            continue
+        execution_key = str(todo.get("execution_key") or "")
+        if not execution_key:
+            pass
+        elif execution_key in active_keys:
+            continue
+        todo["status"] = "failed"
+        if not str(todo.get("result_summary") or "").strip():
+            todo["result_summary"] = "dispatch_orphaned"
+        changed = True
+    return changed
+
+
 def _guard_scheduler_no_progress(
     state: Dict[str, Any],
     *,
@@ -1464,6 +1560,8 @@ def _clear_model_step_retry_flags(state: Mapping[str, Any]) -> dict[str, Any]:
 
 async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
     services = services_from_config(config, state)
+    retry_applied_meta: dict[str, Any] | None = None
+    retry_clear_update: dict[str, Any] = {}
     if isinstance(state.get("task_step_failure_retry"), Mapping):
         retry_payload = state.get("task_step_failure_retry")
         step_kind = str((retry_payload or {}).get("step_kind") or STEP_KIND_TODO)
@@ -1474,32 +1572,16 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
                 retryable=False,
                 details={"step_id": (retry_payload or {}).get("step_id")},
             )
-        retry_meta = services.apply_step_failure_retry()
-        task_id = str(state.get("agent_task_id") or "")
-        affected_ids = {
-            str(value) for value in (retry_meta.get("affected_todo_ids") or [retry_meta.get("todo_id")]) if value
-        }
-        todos = await services.list_todos(task_id)
-        todo_payloads: list[dict[str, Any]] = []
-        for todo in todos:
-            payload = _todo_payload(todo)
-            if str(todo.id) in affected_ids:
-                payload["manual_step_failure_retry"] = True
-                if str(todo.id) == str(retry_meta.get("todo_id")):
-                    payload["terminal_reason"] = None
-                    payload["result_summary"] = None
-            todo_payloads.append(payload)
-        return {
+        retry_applied_meta = services.apply_step_failure_retry()
+        retry_clear_update = {
             "task_step_failure_retry": None,
             "task_step_failure": None,
             "task_controller_route": None,
             "task_controller_reason": None,
-            "task_todos": task_todos_replace(
-                int(state.get("task_plan_revision") or 0),
-                todo_payloads,
-            ),
-            "task_work_items": [],
-            "task_step_failure_retry_applied": retry_meta,
+            "task_step_failure_retry_applied": retry_applied_meta,
+            "task_scheduler_idle_passes": 0,
+            "task_control_stall_cycles": 0,
+            "task_control_progress_fingerprint": None,
         }
     limits = state.get("task_limits") if isinstance(state.get("task_limits"), dict) else {}
     boundary = await services.budget_boundary()
@@ -1615,14 +1697,24 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
             "status": "running",
             "timeout_ms": item.get("timeout_ms"),
         }, state=state, work_items=work_items))
-    return {
-        "task_todos": [_todo_payload(todo) for todo in todos],
+    todos_payload = [_todo_payload(todo) for todo in todos]
+    todos_update: Any = todos_payload
+    if retry_applied_meta:
+        todos_update = task_todos_replace(plan_revision, todos_payload)
+    schedule_update = {
+        "task_todos": todos_update,
         "task_work_items": work_items,
         "task_subagent_history": subagent_history,
         "task_controller_route": "dispatch" if work_items else "control",
         "task_budget_usage": dict(await services.budget_snapshot()),
         "task_scheduler_idle_passes": idle_passes,
     }
+    if retry_applied_meta:
+        retry_todo_id = str(retry_applied_meta.get("todo_id") or "")
+        for entry in subagent_history:
+            if str(entry.get("todo_id") or "") == retry_todo_id:
+                entry["manual_step_failure_retry"] = True
+    return {**retry_clear_update, **schedule_update}
 
 
 def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
@@ -1660,7 +1752,13 @@ def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
     return sends
 
 
-async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, item: Dict[str, Any]) -> list[Dict[str, Any]]:
+async def _invoke_profile_tools(
+    state: Dict[str, Any],
+    config: RunnableConfig,
+    item: Dict[str, Any],
+    *,
+    model_output_budget: ModelOutputRetryBudget | None = None,
+) -> list[Dict[str, Any]]:
     configurable = dict((config or {}).get("configurable") or {})
     run_id = str(configurable.get("agent_run_id") or state.get("agent_run_id") or "")
     tool_call_ids: list[str] = []
@@ -1697,9 +1795,51 @@ async def _invoke_profile_tools(state: Dict[str, Any], config: RunnableConfig, i
             query=query,
             todo=todo,
             tool_call_ids=tool_call_ids,
+            model_output_budget=model_output_budget or ModelOutputRetryBudget.fresh(),
         )
     finally:
         clear_mcp_images_for_tool_calls(run_id, tool_call_ids)
+
+
+def _subagent_tool_observations(outputs: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    observations: list[dict[str, Any]] = []
+    for value in outputs:
+        artifacts = value.get("artifacts") if isinstance(value.get("artifacts"), Mapping) else {}
+        entry: dict[str, Any] = {
+            "tool": value.get("trace", {}).get("tool_name") if isinstance(value.get("trace"), Mapping) else None,
+            "content": str(value.get("content") or "")[:4_000],
+            "warnings": list(value.get("warnings") or []),
+        }
+        continuation = artifacts.get("continuation")
+        if continuation not in (None, ""):
+            entry["continuation"] = continuation
+            entry["continuation_resume"] = {
+                "action": "tool",
+                "tool": "read_context",
+                "cursor": continuation,
+            }
+            from runtime_protocol.read_context_request import (
+                read_context_continuation_json_example,
+                READ_CONTEXT_CONTINUATION_TOOL_HINT,
+            )
+
+            entry["continuation_hint"] = (
+                "Output truncated. "
+                + READ_CONTEXT_CONTINUATION_TOOL_HINT
+                + " Required shape: "
+                + json.dumps(
+                    {
+                        "action": "tool",
+                        "tool": "read_context",
+                        "cursor": continuation,
+                    },
+                    ensure_ascii=True,
+                )
+                + " or tool args "
+                + read_context_continuation_json_example(continuation)
+            )
+        observations.append(entry)
+    return observations
 
 
 async def _invoke_profile_tools_loop(
@@ -1717,23 +1857,16 @@ async def _invoke_profile_tools_loop(
     query: str,
     todo: Mapping[str, Any],
     tool_call_ids: list[str],
+    model_output_budget: ModelOutputRetryBudget,
 ) -> list[Dict[str, Any]]:
     used_tools: list[str] = []
     finish_rejected = False
     page_ranges = extract_page_ranges(f"{objective}\n{work_item}")
     decisions = 0
     tool_feedback_messages: list[Any] = []
-    tool_argument_retries = 0
-    tool_argument_retry_budget = model_output_max_retries()
     while len(used_tools) < max_actions and decisions < max_actions + 1:
         decisions += 1
-        observations = [
-            {
-                "tool": value.get("trace", {}).get("tool_name"),
-                "content": str(value.get("content") or "")[:4_000],
-            }
-            for value in outputs
-        ]
+        observations = _subagent_tool_observations(outputs)
         attached_documents = _attached_documents_for_subagent(state)
         tool_hints = _subagent_tool_argument_hints(permitted)
         selection_prompt = f"""Choose the next action needed for this work item.
@@ -1745,7 +1878,7 @@ Attached documents (use document_id values exactly for inspect_document): {json.
 Permitted tools and argument contracts: {json.dumps(tool_hints, ensure_ascii=True)}
 Detected page ranges in objective/work item: {json.dumps(page_ranges, ensure_ascii=True)}. When non-empty, call read_context with document_id and pages before finishing instead of search_knowledge.
 Tools already used: {json.dumps(used_tools)}
-Bounded observations: {json.dumps(observations, ensure_ascii=True)}
+Bounded observations (include tool warnings when present): {json.dumps(observations, ensure_ascii=True)}
 Premature finish previously rejected: {json.dumps(finish_rejected)}
 Return JSON only with top-level fields matching the schema (no nested "arguments" object):
 {{"action":"tool","tool":string,...optional tool fields...}} or {{"action":"finish"}}.
@@ -1768,7 +1901,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 config,
                 DEEP_NODE_SUBAGENT,
                 messages,
-                structured_schema=DeepResearchSubagentActionDecision,
+                structured_schema=DeepResearchSubagentActionStructuredSchema,
             )
             return {"content": text}
 
@@ -1796,7 +1929,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 else:
                     try:
                         _build_subagent_tool_input(decision, tool)
-                    except Exception as exc:
+                    except ModelOutputInvalid as exc:
                         errors.append(str(exc))
             return errors
 
@@ -1810,6 +1943,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
             parse=_parse_selection,
             validate=_validate_selection,
             model_name=state.get("llm_model"),
+            shared_budget=model_output_budget,
         )
         if decision.action == "finish":
             observed = [tool_result_evidence(value) for value in outputs]
@@ -1843,21 +1977,15 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 error_code or "tool_execution_failed",
                 str(normalized.get("content") or error.get("message") or ""),
             )
-            if error_code in {"invalid_tool_arguments", "tool_arguments_invalid"} or is_tool_argument_validation_error(
-                argument_exc
-            ):
-                tool_argument_retries += 1
-                if tool_argument_retries > tool_argument_retry_budget:
-                    raise AgentRuntimeError(
-                        "model_output_retries_exhausted",
-                        "Tool argument validation did not pass within the configured retry budget.",
-                        retryable=False,
-                        details={
-                            "tool": tool_name,
-                            "tool_argument_retries": tool_argument_retries,
-                            "max_retries": tool_argument_retry_budget,
-                        },
-                    )
+            if is_model_fixable_tool_error_code(error_code):
+                message = str(normalized.get("content") or error.get("message") or error_code)
+                model_output_budget.record_failure(validation_errors=(message,))
+                model_output_budget.raise_if_exhausted(
+                    message=(
+                        f"Tool {tool_name!r} argument validation did not pass within the configured "
+                        f"retry budget ({model_output_budget.trace.max_retries} retries)."
+                    ),
+                )
                 feedback_trace = normalized.get("trace") if isinstance(normalized.get("trace"), Mapping) else {}
                 feedback_tool_call_id = str(feedback_trace.get("tool_call_id") or "").strip() or f"subagent-tool-{uuid.uuid4().hex}"
                 tool_feedback_messages.append(
@@ -1868,6 +1996,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                         ),
                     )
                 )
+                decisions -= 1
                 continue
             raise AgentRuntimeError(
                 error_code or "tool_execution_failed",
@@ -1965,6 +2094,7 @@ async def deep_research_subagent(state: Dict[str, Any], config: RunnableConfig) 
         await sink.emit("worker.started", worker_payload)
     captured_docs: list[dict[str, str]] = []
     result_artifact_ids: list[str] = []
+    model_output_budget = ModelOutputRetryBudget.fresh()
     try:
         await _emit_subagent_progress(
             config,
@@ -1976,7 +2106,7 @@ async def deep_research_subagent(state: Dict[str, Any], config: RunnableConfig) 
             status="collecting_tools",
         )
         outputs = await run_cancellable(
-            _invoke_profile_tools(state, config, item),
+            _invoke_profile_tools(state, config, item, model_output_budget=model_output_budget),
             services.cancellation,
             timeout_seconds=int(item.get("timeout_ms") or 180_000) / 1000,
         )
@@ -2106,6 +2236,7 @@ Use status "completed_with_warnings" and populate gaps when evidence is missing 
             parse=_parse_envelope,
             validate=_validate_envelope,
             model_name=state.get("llm_model"),
+            shared_budget=model_output_budget,
         )
         result_warnings: list[dict[str, Any]] = []
         metadata = envelope_validation.get("metadata") if isinstance(envelope_validation.get("metadata"), Mapping) else {}
@@ -2325,6 +2456,13 @@ def project_task_subagent_history_entry(
             "tools": list(_permitted_profile_tools(state, profile_id)),
         })
     status = _normalize_subagent_history_status(str(packet.get("status") or "failed"))
+    todo_row = work_item.get("todo") if isinstance(work_item.get("todo"), Mapping) else {}
+    max_attempts = max(1, int(todo_row.get("max_attempts") or 2))
+    attempt = max(1, int(packet.get("attempt") or todo_row.get("attempt") or 1))
+    manual_retry = bool(
+        packet.get("manual_step_failure_retry")
+        or todo_row.get("manual_step_failure_retry")
+    )
     projection: dict[str, Any] = {
         "todo_id": str(packet.get("todo_id") or ""),
         "attempt": max(1, int(packet.get("attempt") or 1)),
@@ -2334,6 +2472,8 @@ def project_task_subagent_history_entry(
         "status": status,
         "timeout_ms": timeout_ms,
     }
+    if manual_retry:
+        projection["manual_step_failure_retry"] = True
     for optional_key in ("artifact_ids", "usage", "error", "tool_policy_hash"):
         if optional_key == "tool_policy_hash":
             if tool_policy_hash:
@@ -2413,6 +2553,14 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             "failed": failed,
         })
     todos = await _record_result_packets(state, config)
+    if not work_items and not packets and isinstance(todos, list):
+        materialized = [dict(row) for row in todos if isinstance(row, Mapping)]
+        active_execution_keys = _checkpoint_live_execution_keys(state)
+        if materialized and _reconcile_orphaned_running_todos(
+            materialized,
+            active_execution_keys=active_execution_keys,
+        ):
+            todos = materialized
     context_update = await assemble_artifact_context({**state, "task_todos": todos}, config)
     cancel_requested = bool(state.get("task_cancel_requested")) or await services.cancellation.requested()
     pause_requested = await services.pause_requested()
@@ -2432,9 +2580,6 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     elif course_corrections:
         route = "replan"
         reason = "course_correction"
-    elif state.get("task_identical_replan_skipped"):
-        route = "synthesize"
-        reason = "identical_replan_skipped"
     elif any(todo.get("status") in {"pending", "ready", "running"} for todo in todos):
         route = "dispatch_more"
         reason = "work_remaining"
@@ -2453,6 +2598,8 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             failure_error = {"code": "step_failed", "message": str(failed_todo.get("result_summary") or "required step failed")}
         failure_details = failure_error.get("details") if isinstance(failure_error.get("details"), Mapping) else {}
         retry_trace = failure_details.get("model_output_retry")
+        if not isinstance(retry_trace, Mapping) and isinstance(failed_todo, Mapping):
+            retry_trace = failed_todo.get("model_output_retry")
         if not isinstance(retry_trace, Mapping):
             retry_trace = failure_error.get("model_output_retry")
         retry_trace = retry_trace if isinstance(retry_trace, Mapping) else {}
@@ -2469,19 +2616,44 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             "attempts": list(retry_trace.get("attempts") or []),
             "model_output_retry": retry_trace,
         }
+    elif state.get("task_identical_replan_skipped"):
+        route = "synthesize"
+        reason = "identical_replan_skipped"
     elif todos:
         route = "synthesize"
         reason = "all_work_terminal"
     else:
         route = "fail"
         reason = "no_todos"
+    progress_fingerprint = _task_control_progress_fingerprint(todos if isinstance(todos, list) else [])
+    stall_cycles = int(state.get("task_control_stall_cycles") or 0)
+    if packets or work_items:
+        stall_cycles = 0
+    elif route == "dispatch_more" and not work_items and not packets:
+        prior = str(state.get("task_control_progress_fingerprint") or "")
+        stall_cycles = stall_cycles + 1 if prior and prior == progress_fingerprint else 1
+        if stall_cycles >= _DEEP_CONTROL_MAX_STALL_CYCLES:
+            raise AgentRuntimeError(
+                "deep_research_control_loop_stalled",
+                "The deep research scheduler and coordinator made no progress across repeated cycles.",
+                retryable=False,
+                details={
+                    "stall_cycles": stall_cycles,
+                    "non_terminal_todo_ids": non_terminal_todo_ids(todos),
+                },
+            )
     subagent_history = [
         project_task_subagent_history_entry(packet, state=state, work_items=work_items)
         for packet in packets
     ]
+    plan_revision = int(state.get("task_plan_revision") or 1)
+    todos_rows = [dict(row) for row in todos if isinstance(row, Mapping)]
+    todos_state_update: Any = todos_rows
+    if step_failure_payload is not None:
+        todos_state_update = task_todos_replace(plan_revision, todos_rows)
     update = {
         **context_update,
-        "task_todos": todos,
+        "task_todos": todos_state_update,
         "task_work_items": [],
         "task_subagent_history": subagent_history,
         "task_result_packets": consume_task_result_packets(packet_identities),
@@ -2493,6 +2665,8 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
         "task_budget_boundary": budget_boundary or {},
         "task_course_corrections": course_corrections,
         "task_identical_replan_skipped": False,
+        "task_control_progress_fingerprint": progress_fingerprint,
+        "task_control_stall_cycles": stall_cycles,
     }
     if step_failure_payload is not None:
         update["task_step_failure"] = step_failure_payload

@@ -75,6 +75,7 @@ class TodoRecord:
     execution_key: str | None = None
     requires_thread_capture: bool = False
     evidence_expectations: list[str] = field(default_factory=list)
+    manual_step_failure_retry: bool = False
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any], **overrides: Any) -> "TodoRecord":
@@ -98,6 +99,7 @@ class TodoRecord:
             execution_key=str(data["execution_key"]) if data.get("execution_key") else None,
             requires_thread_capture=todo_requires_thread_capture(data),
             evidence_expectations=list(data.get("evidence_expectations") or []),
+            manual_step_failure_retry=bool(data.get("manual_step_failure_retry")),
         )
 
 
@@ -429,22 +431,61 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             if str(todo.get("id")) != todo_id:
                 continue
             matched = True
-            if todo.get("status") not in self._FAILED_STATUSES:
+            status = str(todo.get("status") or "")
+            if status == "running":
+                raise AgentRuntimeError(
+                    "step_failure_retry_invalid",
+                    "Step failure retry cannot re-dispatch a todo that is already running.",
+                    details={"todo_id": todo_id, "status": status},
+                    retryable=False,
+                )
+            if status not in self._FAILED_STATUSES:
                 raise AgentRuntimeError(
                     "step_failure_retry_invalid",
                     "Step failure retry targets a todo that is not in a failed state.",
-                    details={"todo_id": todo_id, "status": todo.get("status")},
+                    details={"todo_id": todo_id, "status": status},
                     retryable=False,
                 )
-            dispatch_attempt = 1
-            todo["status"] = "pending"
-            todo["attempt"] = dispatch_attempt
-            todo["progress"] = 0
-            todo["terminal_reason"] = None
-            todo["error"] = None
-            todo["result_summary"] = None
-            todo["current_subagent_run_id"] = None
-            todo["version"] = int(todo.get("version") or 0) + 1
+            dispatch_attempt = int(todo.get("attempt") or 1) + 1
+            next_version = int(todo.get("version") or 0) + 1
+            preserved = {
+                key: value
+                for key, value in todo.items()
+                if key
+                in {
+                    "id",
+                    "title",
+                    "description",
+                    "completion_criteria",
+                    "dependency_ids",
+                    "dependency_ids_json",
+                    "priority",
+                    "required",
+                    "profile_id",
+                    "max_attempts",
+                    "plan_revision",
+                    "artifact_ids",
+                    "artifact_ids_json",
+                    "requires_thread_capture",
+                    "evidence_expectations",
+                }
+            }
+            reset_row = {
+                **preserved,
+                "status": "pending",
+                "attempt": dispatch_attempt,
+                "manual_step_failure_retry": True,
+                "progress": 0,
+                "terminal_reason": None,
+                "error": None,
+                "result_summary": None,
+                "current_subagent_run_id": None,
+                "execution_key": None,
+                "model_output_retry": None,
+                "version": next_version,
+            }
+            todo.clear()
+            todo.update(reset_row)
             break
         if not matched:
             raise AgentRuntimeError(
@@ -616,17 +657,23 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             previous_status = str(value.get("status") or "pending")
             attempt = int(value.get("attempt") or 0)
             max_attempts = max(1, int(value.get("max_attempts") or 2))
+            manual_user_retry = bool(value.get("manual_step_failure_retry"))
             if previous_status == "ready":
-                if attempt >= max_attempts:
+                if attempt >= max_attempts and not manual_user_retry:
                     value.update({
                         "status": "failed",
                         "result_summary": "max_attempts_exhausted",
                     })
                     continue
-                attempt += 1
+                if not manual_user_retry:
+                    attempt += 1
             else:
                 attempt = max(1, attempt)
-            value.update({"status": "running", "attempt": attempt})
+            value.update({
+                "status": "running",
+                "attempt": attempt,
+                "manual_step_failure_retry": False,
+            })
             ready.append(TodoRecord.from_mapping(value))
 
         self._write_task_todos(todos)
@@ -698,14 +745,16 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     details={"todo_id": todo_id},
                 )
             packet_status = self._normalize_todo_status(packet.get("status"))
+            max_attempts = max(1, int(todo.get("max_attempts") or 2))
             if packet_status == "completed":
                 todo["status"] = "completed"
-            elif bool(packet.get("retryable")) and expected_attempt < int(todo.get("max_attempts") or 2):
+            elif bool(packet.get("retryable")) and expected_attempt < max_attempts:
                 todo["status"] = "ready"
             else:
                 todo["status"] = self._normalize_todo_status(packet.get("status") or "failed")
                 if bool(packet.get("retryable")):
                     todo["status"] = "failed"
+            todo["manual_step_failure_retry"] = False
             packet_summary = str(packet.get("summary") or "").strip()
             if packet_summary:
                 from runtime_protocol.evidence_manifest import validate_subagent_summary_size
@@ -713,6 +762,16 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 todo["result_summary"] = validate_subagent_summary_size(packet_summary)
             elif todo.get("status") == "failed" and bool(packet.get("retryable")):
                 todo["result_summary"] = "max_attempts_exhausted"
+            packet_error = packet.get("error")
+            if isinstance(packet_error, Mapping):
+                todo["error"] = dict(packet_error)
+                failure_details = packet_error.get("details") if isinstance(packet_error.get("details"), Mapping) else {}
+                retry_trace = failure_details.get("model_output_retry")
+                if isinstance(retry_trace, Mapping):
+                    todo["model_output_retry"] = dict(retry_trace)
+            elif todo.get("status") == "completed":
+                todo["error"] = None
+                todo["model_output_retry"] = None
             todo["artifact_ids"] = list(dict.fromkeys([*(todo.get("artifact_ids") or []), *(packet.get("artifact_ids") or [])]))
             todo["progress"] = 100 if todo["status"] == "completed" else todo.get("progress", 0)
         self._write_task_todos(todos)

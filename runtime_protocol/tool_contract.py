@@ -8,10 +8,11 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
-MAX_TOOL_RESULT_BYTES = 256_000
-MAX_TOOL_RESULT_STRING_LENGTH = 20_000
-MAX_TOOL_RESULT_COLLECTION_ITEMS = 2_000
+from runtime_protocol.operational_limits import (
+    MAX_RUNTIME_JSON_BYTES as MAX_TOOL_RESULT_BYTES,
+    MAX_RUNTIME_JSON_COLLECTION_ITEMS as MAX_TOOL_RESULT_COLLECTION_ITEMS,
+    MAX_RUNTIME_JSON_STRING_LENGTH as MAX_TOOL_RESULT_STRING_LENGTH,
+)
 
 
 class ToolWarningCode(str, Enum):
@@ -100,9 +101,7 @@ class ToolResult(BaseModel):
 
     def to_payload(self) -> Dict[str, Any]:
         value = self.model_dump(mode="json", exclude_none=False)
-        validate_tool_result_envelope(value)
-        validate_tool_result_payload(value)
-        return value
+        return validate_tool_result_payload(validate_tool_result_envelope(value))
 
     def to_json(self) -> str:
         return json.dumps(self.to_payload(), ensure_ascii=False)
@@ -183,4 +182,5 @@ def normalize_tool_result(raw: Any, *, tool_name: str = "unknown_tool", config: 
         raise ValueError(f"tool {tool_name} returned legacy fields: {', '.join(legacy)}")
     value = dict(raw)
     validate_tool_result_envelope(value)
-    return ToolResult.model_validate(value, strict=True).to_payload()
+    validated = ToolResult.model_validate(value, strict=True).model_dump(mode="json", exclude_none=False)
+    return validate_tool_result_payload(validated)

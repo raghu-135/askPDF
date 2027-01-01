@@ -15,8 +15,6 @@ from langgraph_runtime.workflows.node_catalog import (
 NODE_RUNTIME_CONFIG_KEY = "agent_workflow_node_runtime"
 TASK_RESULT_PACKET_CONSUME_KEY = "__consume_task_result_packets__"
 TASK_TODOS_REPLACE_KEY = "__task_todos_replace__"
-
-
 class WorkflowBudgetExceeded(RuntimeError):
     """Raised when a workflow reaches its configured visit budget."""
 
@@ -505,6 +503,8 @@ class RouterRagState(TypedDict, total=False):
     task_model_step_retry: Dict[str, Any]
     task_retry_target_node: str
     task_scheduler_idle_passes: int
+    task_control_progress_fingerprint: str
+    task_control_stall_cycles: int
     task_pause_requested: bool
     task_cancel_requested: bool
     task_draft_metadata: Dict[str, Any]

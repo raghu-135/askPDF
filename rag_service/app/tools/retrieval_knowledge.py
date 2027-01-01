@@ -6,12 +6,19 @@ import base64
 import json
 import logging
 import re
+import time
 from collections import defaultdict
 from dataclasses import replace
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from runtime_protocol.evidence_contract import evidence_segment
-from app.agent.tool_contract import ToolWarningCode, make_tool_error_result, make_tool_result, tool_started
+from app.agent.tool_contract import (
+    ToolWarningCode,
+    make_tool_error_result,
+    make_tool_result,
+    tool_started,
+    tool_trace,
+)
 from app.db.repositories.canonical_document_repo import get_canonical_document_repo
 from app.rag.retrieval import (
     _combine_group_bodies,
@@ -19,7 +26,14 @@ from app.rag.retrieval import (
     format_search_knowledge_content,
     reassemble_document_chunks_by_reading_order,
 )
-from app.tools.contracts import InspectDocumentRequest, ReadContextRequest, SearchKnowledgeRequest
+from app.tools.contracts import InspectDocumentRequest, SearchKnowledgeRequest
+from runtime_protocol.mcp_tool_errors import ReadContextToolArgumentError, TOOL_ARGUMENTS_INVALID
+from runtime_protocol.read_context_request import (
+    ReadContextRequest,
+    ReadContextToolArguments,
+    materialize_read_context_request,
+    read_context_continuation_notice,
+)
 from app.tools.context import ToolInvocationContext
 from app.tools.document_scope import scoped_files as _scoped_files
 from app.tools.services import DefaultToolServices, get_tool_services
@@ -31,7 +45,109 @@ from runtime_protocol.read_context_pages import (
     printed_page_labels,
 )
 
+from runtime_protocol.read_context_cursor import (
+    decode_read_context_cursor as _context_cursor_payload,
+    encode_read_context_cursor as _context_cursor,
+)
+from runtime_protocol.tool_contract import ToolErrorCode, ToolMetrics, ToolResult, validate_tool_result_payload
+
 logger = logging.getLogger(__name__)
+
+
+def _pages_partial_after_segment(
+    *,
+    pages_with_text: list[int],
+    overlapping: list[Any],
+    requested_pages: list[int],
+    offset: int,
+    pages_included: set[int],
+    pages_touched: set[int],
+    seen_chunk_ids: set[str],
+    chunk: Any | None,
+    page_no: int | None,
+    truncated: bool,
+) -> list[int]:
+    if not truncated:
+        return []
+    included_ids = set(seen_chunk_ids)
+    touched = set(pages_touched)
+    included_pages = set(pages_included)
+    if chunk is not None:
+        chunk_id = str(chunk.chunk_id or "")
+        if chunk_id:
+            included_ids.add(chunk_id)
+    if page_no is not None:
+        touched.add(page_no)
+        included_pages.add(page_no)
+    pages_partial: list[int] = []
+    for page in pages_with_text:
+        page_chunks = [item for item in overlapping if page in chunk_page_numbers(item)]
+        included = {str(item.chunk_id) for item in page_chunks if str(item.chunk_id) in included_ids}
+        if page in touched and len(included) < len({str(item.chunk_id) for item in page_chunks}):
+            pages_partial.append(page)
+        elif page not in included_pages and page in requested_pages[offset:]:
+            pages_partial.append(page)
+    return sorted(set(pages_partial))
+
+
+def _read_context_transport_fits(
+    *,
+    content: str,
+    sources: list[dict[str, Any]],
+    warnings: list[str],
+    artifacts: dict[str, Any],
+    tool_name: str,
+    context: ToolInvocationContext,
+    started: float,
+    token_budget: int,
+    read_mode: Literal["pages", "source"],
+    next_cursor: str | None,
+) -> bool:
+    from datetime import timedelta
+
+    from app.time_utils import iso_utc_z, utc_now
+
+    body = str(content or "")
+    final_artifacts = dict(artifacts)
+    if next_cursor:
+        final_artifacts["continuation"] = next_cursor
+        final_artifacts["truncated"] = True
+        final_warnings = list(warnings)
+        if ToolWarningCode.RESPONSE_TRUNCATED.value not in final_warnings:
+            final_warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
+        body += read_context_continuation_notice(
+            token_budget=token_budget,
+            next_cursor=next_cursor,
+            read_mode=read_mode,
+        )
+    else:
+        final_artifacts["continuation"] = None
+        final_artifacts["truncated"] = False
+        final_warnings = list(warnings)
+    source_items = [item for item in sources if isinstance(item, dict)]
+    completed_at = utc_now()
+    trace = tool_trace(tool_name, context=context)
+    if started is not None:
+        trace.start_time = iso_utc_z(completed_at - timedelta(milliseconds=(time.perf_counter() - started) * 1000))
+        trace.end_time = iso_utc_z(completed_at)
+    preview = ToolResult(
+        ok=True,
+        content=body,
+        sources=source_items,
+        artifacts=final_artifacts,
+        warnings=final_warnings,
+        metrics=ToolMetrics(
+            result_chars=len(body),
+            source_count=len(source_items),
+            warning_count=len(final_warnings),
+        ),
+        trace=trace,
+    )
+    try:
+        validate_tool_result_payload(preview.model_dump(mode="json", exclude_none=False))
+        return True
+    except ValueError:
+        return False
 
 
 async def _with_thread_embedding(context: ToolInvocationContext) -> ToolInvocationContext | None:
@@ -60,53 +176,6 @@ def _cursor(offset: int) -> str:
     return base64.urlsafe_b64encode(json.dumps({"offset": max(0, offset)}, separators=(",", ":")).encode()).decode()
 
 
-def _context_cursor(
-    *,
-    manifest_id: str,
-    generation: str,
-    source_version: str,
-    token_budget: int,
-    tokenizer_fingerprint: str,
-    segment_index: int,
-    read_mode: str = "source",
-    anchor_chunk_id: str | None = None,
-    expansion: str | None = None,
-    document_id: str | None = None,
-    pages: list[int] | None = None,
-) -> str:
-    payload: dict[str, Any] = {
-        "version": 2,
-        "kind": "read_context",
-        "read_mode": read_mode,
-        "manifest_id": manifest_id,
-        "generation": generation,
-        "source_version": source_version,
-        "token_budget": int(token_budget),
-        "tokenizer_fingerprint": tokenizer_fingerprint,
-        "segment_index": max(0, int(segment_index)),
-    }
-    if read_mode == "pages":
-        payload["document_id"] = str(document_id or "")
-        payload["pages"] = list(pages or [])
-    else:
-        payload["anchor_chunk_id"] = str(anchor_chunk_id or "")
-        payload["expansion"] = str(expansion or "chunk")
-    return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
-
-
-def _context_cursor_payload(value: str | None) -> dict[str, Any]:
-    if not value:
-        return {"segment_index": 0}
-    try:
-        decoded = json.loads(base64.urlsafe_b64decode(value.encode("ascii")).decode("utf-8"))
-    except Exception as exc:
-        raise ValueError("invalid context continuation cursor") from exc
-    if not isinstance(decoded, dict) or decoded.get("kind") != "read_context" or decoded.get("version") != 2:
-        raise ValueError("invalid context continuation cursor")
-    decoded["segment_index"] = max(0, int(decoded.get("segment_index", 0)))
-    if "read_mode" not in decoded:
-        decoded["read_mode"] = "source"
-    return decoded
 
 
 def _normalise_pages(value: Any) -> list[int]:
@@ -628,6 +697,7 @@ async def _read_context_for_pages(
     services: DefaultToolServices,
     requested_pages: list[int],
     page_coverage_gap_lines,
+    continuation_cursor: str | None = None,
 ):
     tool_name = "read_context"
     document_id = str(request.document_id or "")
@@ -745,12 +815,12 @@ async def _read_context_for_pages(
         else:
             segments.append((anchor, body_text, page))
 
-    cursor = _context_cursor_payload(request.cursor)
+    cursor = _context_cursor_payload(continuation_cursor)
     offset = int(cursor.get("segment_index", 0))
-    if request.cursor:
+    if continuation_cursor:
         mode = str(cursor.get("read_mode") or "source")
         if mode != "pages":
-            raise ValueError("context continuation cursor does not match the requested page read")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested page read")
         if (
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
@@ -760,7 +830,7 @@ async def _read_context_for_pages(
             or int(cursor.get("token_budget", -1)) != int(token_budget)
             or str(cursor.get("tokenizer_fingerprint")) != str(tokenizer_config.fingerprint)
         ):
-            raise ValueError("context continuation cursor does not match the requested page read")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested page read")
 
     total_segments = len(segments)
     segments = segments[offset:]
@@ -774,6 +844,100 @@ async def _read_context_for_pages(
     for _index, (chunk, body, page_no) in enumerate(segments):
         candidate = "\n\n".join([*parts, body])
         if counter.count(candidate) > token_budget:
+            break
+        provisional_sources = list(sources)
+        if chunk is not None:
+            chunk_id = str(chunk.chunk_id or "")
+            if chunk_id not in seen_chunk_ids:
+                provisional_sources.append(
+                    _source_from_chunk(
+                        chunk,
+                        role="evidence",
+                        generation=canonical.generation,
+                        manifest_id=manifest_id,
+                        extraction_fingerprint=canonical.extraction_fingerprint,
+                        chunking_fingerprint=str(getattr(manifest, "chunking_fingerprint", "") or ""),
+                        document_lookup=lookup,
+                    )
+                )
+        would_truncate = _index < len(segments) - 1
+        preview_next_cursor = (
+            _context_cursor(
+                manifest_id=manifest_id,
+                generation=str(canonical.generation),
+                source_version=source_version,
+                token_budget=token_budget,
+                tokenizer_fingerprint=tokenizer_config.fingerprint,
+                segment_index=offset + consumed + 1,
+                read_mode="pages",
+                document_id=document_id,
+                pages=requested_pages,
+            )
+            if would_truncate
+            else None
+        )
+        preview_pages_included = set(pages_included)
+        if page_no is not None:
+            preview_pages_included.add(page_no)
+        pages_unread = sorted(
+            page
+            for page in requested_pages
+            if page not in preview_pages_included
+            and page not in pages_missing
+            and would_truncate
+        )
+        pages_partial_preview = _pages_partial_after_segment(
+            pages_with_text=pages_with_text,
+            overlapping=overlapping,
+            requested_pages=requested_pages,
+            offset=offset,
+            pages_included=pages_included,
+            pages_touched=pages_touched,
+            seen_chunk_ids=seen_chunk_ids,
+            chunk=chunk,
+            page_no=page_no,
+            truncated=would_truncate,
+        )
+        coverage_preview = {
+            "document_id": document_id,
+            "requested_pages": requested_pages,
+            "pages_with_text": pages_with_text,
+            "pages_missing": pages_missing,
+            "pages_partial": pages_partial_preview,
+            "printed_page_labels": printed,
+            "pages_unread": pages_unread,
+        }
+        gap_lines_preview = page_coverage_gap_lines(coverage_preview)
+        preview_artifacts: dict[str, Any] = {
+            "readiness": "ready",
+            "read_mode": "pages",
+            "token_count": counter.count(candidate),
+            "page_coverage": coverage_preview,
+        }
+        if gap_lines_preview:
+            preview_artifacts["coverage_gaps"] = gap_lines_preview
+        if not _read_context_transport_fits(
+            content=candidate,
+            sources=provisional_sources,
+            warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if preview_next_cursor else [],
+            artifacts=preview_artifacts,
+            tool_name=tool_name,
+            context=context,
+            started=started,
+            token_budget=token_budget,
+            read_mode="pages",
+            next_cursor=preview_next_cursor,
+        ):
+            if not parts:
+                return make_tool_error_result(
+                    tool_name=tool_name,
+                    error=ValueError("read_context segment exceeds transport limits"),
+                    context=context,
+                    started=started,
+                    user_message="A single evidence segment exceeds the tool response size limit.",
+                    code=ToolErrorCode.RESULT_TOO_LARGE.value,
+                    evidence_gap=True,
+                )
             break
         parts.append(body)
         used = counter.count(candidate)
@@ -838,14 +1002,13 @@ async def _read_context_for_pages(
     }
     content = "\n\n".join(parts)
     if truncated and next_cursor:
-        content += (
-            f"\n\n[Response truncated at {token_budget} tokens. "
-            f"Call read_context again with the same document_id, pages, "
-            f"and cursor={next_cursor!r} to continue.]"
+        content += read_context_continuation_notice(
+            token_budget=token_budget,
+            next_cursor=next_cursor,
+            read_mode="pages",
         )
     gap_lines = page_coverage_gap_lines(coverage)
     artifacts = {
-        "document_sources": sources,
         "readiness": "ready",
         "token_count": used,
         "truncated": truncated,
@@ -861,17 +1024,18 @@ async def _read_context_for_pages(
         content=content or "No text was indexed for the requested page range.",
         context=context,
         started=started,
-        sources=sources[:200],
+        sources=sources,
         artifacts=artifacts,
         warnings=warnings,
     )
 
 
-async def read_context(request: ReadContextRequest, context: ToolInvocationContext, *, services: DefaultToolServices | None = None):
+async def read_context(arguments: ReadContextToolArguments, context: ToolInvocationContext, *, services: DefaultToolServices | None = None):
     started = tool_started()
     tool_name = "read_context"
     services = services or get_tool_services()
     try:
+        request, continuation_cursor = materialize_read_context_request(arguments)
         context = await _with_thread_embedding(context) or context
         if not context.thread_id or not context.embedding_model:
             return make_tool_result(tool_name=tool_name, content="No thread context found.", context=context, started=started, warnings=[ToolWarningCode.MISSING_THREAD_CONTEXT])
@@ -886,6 +1050,7 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                 services=services,
                 requested_pages=requested_pages,
                 page_coverage_gap_lines=page_coverage_gap_lines,
+                continuation_cursor=continuation_cursor,
             )
         lookup, file_hashes = await _scoped_files(context, services=services)
         # Context reads depend on the same exact tokenizer as indexing. Resolve
@@ -1012,20 +1177,21 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             if not body:
                 continue
             segments.extend((chunk, segment) for segment in counter.split(body, token_budget))
-        cursor = _context_cursor_payload(request.cursor)
+        cursor = _context_cursor_payload(continuation_cursor)
         offset = int(cursor.get("segment_index", 0))
-        if request.cursor and str(cursor.get("read_mode") or "source") != "source":
-            raise ValueError("context continuation cursor does not match the requested evidence")
-        if request.cursor and (
+        if continuation_cursor and str(cursor.get("read_mode") or "source") != "source":
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested evidence")
+        if continuation_cursor and (
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
             or str(cursor.get("source_version")) != source_version
+            or str(cursor.get("source_id")) != str(request.source_id)
             or str(cursor.get("anchor_chunk_id")) != str(source_chunk.chunk_id)
             or str(cursor.get("expansion")) != request.expansion
             or int(cursor.get("token_budget", -1)) != int(token_budget)
             or str(cursor.get("tokenizer_fingerprint")) != str(tokenizer_config.fingerprint)
         ):
-            raise ValueError("context continuation cursor does not match the requested evidence")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested evidence")
         total_segments = len(segments)
         segments = segments[offset:]
         parts: list[str] = []
@@ -1036,10 +1202,9 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             candidate = "\n\n".join([*parts, body])
             if counter.count(candidate) > token_budget:
                 break
-            parts.append(body)
-            used = counter.count(candidate)
             evidence = chunk.chunk_id == source_chunk.chunk_id or chunk.source_id == source_chunk.source_id
-            sources.append(
+            provisional_sources = [
+                *sources,
                 _source_from_chunk(
                     chunk,
                     role="evidence" if evidence else "surrounding_context",
@@ -1048,25 +1213,78 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                     extraction_fingerprint=canonical.extraction_fingerprint,
                     chunking_fingerprint=str(selected_manifest.chunking_fingerprint or ""),
                     document_lookup=lookup,
+                ),
+            ]
+            preview_next_cursor = (
+                _context_cursor(
+                    manifest_id=manifest_id,
+                    generation=str(canonical.generation),
+                    source_version=source_version,
+                    source_id=str(request.source_id or ""),
+                    anchor_chunk_id=str(source_chunk.chunk_id),
+                    expansion=request.expansion,
+                    token_budget=token_budget,
+                    tokenizer_fingerprint=tokenizer_config.fingerprint,
+                    segment_index=offset + consumed + 1,
                 )
+                if index < len(segments) - 1
+                else None
             )
+            if not _read_context_transport_fits(
+                content=candidate,
+                sources=provisional_sources,
+                warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if preview_next_cursor else [],
+                artifacts={
+                    "expansion": request.expansion,
+                    "readiness": "ready",
+                    "token_count": counter.count(candidate),
+                    "original_evidence_source_id": request.source_id,
+                },
+                tool_name=tool_name,
+                context=context,
+                started=started,
+                token_budget=token_budget,
+                read_mode="source",
+                next_cursor=preview_next_cursor,
+            ):
+                if not parts:
+                    return make_tool_error_result(
+                        tool_name=tool_name,
+                        error=ValueError("read_context segment exceeds transport limits"),
+                        context=context,
+                        started=started,
+                        user_message="A single evidence segment exceeds the tool response size limit.",
+                        code=ToolErrorCode.RESULT_TOO_LARGE.value,
+                        evidence_gap=True,
+                    )
+                break
+            parts.append(body)
+            used = counter.count(candidate)
+            sources.append(provisional_sources[-1])
             consumed += 1
         content = "\n\n".join(parts)
+        truncated_source = offset + consumed < total_segments
         next_cursor = (
             _context_cursor(
                 manifest_id=manifest_id,
                 generation=str(canonical.generation),
                 source_version=source_version,
+                source_id=str(request.source_id or ""),
                 anchor_chunk_id=str(source_chunk.chunk_id),
                 expansion=request.expansion,
                 token_budget=token_budget,
                 tokenizer_fingerprint=tokenizer_config.fingerprint,
                 segment_index=offset + consumed,
             )
-            if offset + consumed < total_segments else None
+            if truncated_source else None
         )
+        if truncated_source and next_cursor:
+            content += read_context_continuation_notice(
+                token_budget=token_budget,
+                next_cursor=next_cursor,
+                read_mode="source",
+            )
         artifacts = {
-            "document_sources": sources,
             "expansion": request.expansion,
             "readiness": "ready",
             "token_count": used,
@@ -1076,6 +1294,15 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
         }
         warnings = [ToolWarningCode.RESPONSE_TRUNCATED] if artifacts["truncated"] else []
         return make_tool_result(tool_name=tool_name, content=content, context=context, started=started, sources=sources, artifacts=artifacts, warnings=warnings)
+    except ReadContextToolArgumentError as exc:
+        return make_tool_error_result(
+            tool_name=tool_name,
+            error=exc,
+            context=context,
+            started=started,
+            user_message=str(exc),
+            code=TOOL_ARGUMENTS_INVALID,
+        )
     except EmbeddingTokenizerUnavailableError as exc:
         return make_tool_error_result(tool_name=tool_name, error=exc, context=context, started=started, user_message=str(exc), code="embedding_tokenizer_unavailable", evidence_gap=True)
     except PermissionError as exc:

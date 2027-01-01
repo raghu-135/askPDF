@@ -4,10 +4,14 @@ import hashlib
 import json
 import re
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Mapping, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, PrivateAttr, Tag, field_validator, model_validator
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import core_schema
 
+from runtime_protocol.read_context_cursor import READ_CONTEXT_CURSOR_MAX_LENGTH
+from runtime_protocol.read_context_request import ReadContextToolArguments
 from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 
@@ -254,6 +258,33 @@ class DeepResearchPlanProposal(BaseModel):
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+class DeepResearchSubagentFinishDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["finish"]
+
+
+class DeepResearchSubagentCursorContinuationDecision(BaseModel):
+    """Provider JSON-schema variant: continuation is cursor-only (no action/tool fields)."""
+
+    model_config = ConfigDict(extra="forbid")
+    cursor: str = Field(max_length=READ_CONTEXT_CURSOR_MAX_LENGTH)
+
+
+def _discriminate_subagent_structured_action(value: Any) -> str:
+    if not isinstance(value, dict):
+        return "action"
+    if value.get("action") == "finish":
+        return "finish"
+    keys = set(value.keys())
+    if "cursor" not in keys:
+        return "action"
+    if keys == {"cursor"}:
+        return "cursor_continuation"
+    if value.get("action") == "tool" and value.get("tool") == "read_context":
+        return "action"
+    return "cursor_continuation"
+
+
 class DeepResearchSubagentActionDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["tool", "finish"]
@@ -266,10 +297,10 @@ class DeepResearchSubagentActionDecision(BaseModel):
     query: Optional[str] = Field(default=None, max_length=4000)
     url: Optional[str] = Field(default=None, max_length=4000)
     level: Optional[str] = Field(default=None, max_length=32)
-    expansion: Optional[str] = Field(default=None, max_length=32)
+    expansion: Optional[ReadContextToolArguments.model_fields["expansion"].annotation] = None  # type: ignore[name-defined]
     max_results: Optional[int] = Field(default=None, ge=1, le=30)
     token_budget: Optional[int] = Field(default=None, ge=1, le=8000)
-    cursor: Optional[str] = Field(default=None, max_length=512)
+    cursor: Optional[str] = Field(default=None, max_length=READ_CONTEXT_CURSOR_MAX_LENGTH)
 
     @field_validator("url", mode="before")
     @classmethod
@@ -287,6 +318,32 @@ class DeepResearchSubagentActionDecision(BaseModel):
             url = str(self.url or "").strip()
             if url and not re.match(r"^https?://", url, flags=re.IGNORECASE):
                 raise ValueError("url must be a full http:// or https:// URL")
+        if self.action == "tool" and self.tool == "read_context":
+            if self.cursor:
+                extra_fields = [
+                    key
+                    for key in (
+                        "document_id",
+                        "source_id",
+                        "section_id",
+                        "pages",
+                        "char_budget",
+                        "query",
+                        "url",
+                        "level",
+                        "expansion",
+                        "max_results",
+                        "token_budget",
+                    )
+                    if getattr(self, key) is not None
+                ]
+                if extra_fields:
+                    extras = ", ".join(extra_fields)
+                    raise ValueError(
+                        'When continuing with cursor, pass only {"cursor": "<continuation>"}. '
+                        f"Remove extra field(s): {extras}."
+                    )
+            ReadContextToolArguments.model_validate(self.tool_arguments())
         return self
 
     def tool_arguments(self) -> Dict[str, Any]:
@@ -309,6 +366,90 @@ class DeepResearchSubagentActionDecision(BaseModel):
             if value is not None:
                 payload[key] = value
         return payload
+
+
+_SubagentStructuredActionVariant = Union[
+    DeepResearchSubagentFinishDecision,
+    DeepResearchSubagentCursorContinuationDecision,
+    DeepResearchSubagentActionDecision,
+]
+
+
+def provider_subagent_action_openai_strict_json_schema() -> dict[str, Any]:
+    """OpenAI strict-mode payload: anyOf closed objects (oneOf is rejected by strict)."""
+
+    from openai.lib._pydantic import to_strict_json_schema
+
+    return {
+        "anyOf": [
+            to_strict_json_schema(DeepResearchSubagentFinishDecision),
+            to_strict_json_schema(DeepResearchSubagentCursorContinuationDecision),
+            to_strict_json_schema(DeepResearchSubagentActionDecision),
+        ]
+    }
+
+
+def _validate_subagent_structured_variant(value: Any) -> _SubagentStructuredActionVariant:
+    if not isinstance(value, Mapping):
+        raise ValueError("subagent action must be a JSON object")
+    tag = _discriminate_subagent_structured_action(dict(value))
+    if tag == "finish":
+        return DeepResearchSubagentFinishDecision.model_validate(value)
+    if tag == "cursor_continuation":
+        return DeepResearchSubagentCursorContinuationDecision.model_validate(value)
+    return DeepResearchSubagentActionDecision.model_validate(value)
+
+
+class DeepResearchSubagentActionStructuredSchema(BaseModel):
+    """Top-level schema passed to provider json_schema structured output."""
+
+    model_config = ConfigDict(extra="forbid")
+    _root: _SubagentStructuredActionVariant = PrivateAttr()
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls,
+        core_schema: core_schema.CoreSchema,
+        handler: Any,
+    ) -> JsonSchemaValue:
+        del core_schema, handler
+        return provider_subagent_action_openai_strict_json_schema()
+
+    @classmethod
+    def model_validate(
+        cls,
+        obj: Any,
+        *,
+        strict: bool | None = None,
+        from_attributes: bool | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> "DeepResearchSubagentActionStructuredSchema":
+        del from_attributes
+        if isinstance(obj, cls):
+            return obj
+        variant = _validate_subagent_structured_variant(obj)
+        instance = cls.model_construct()
+        object.__setattr__(instance, "_root", variant)
+        return instance
+
+    @property
+    def root(self) -> _SubagentStructuredActionVariant:
+        return self._root
+
+
+def subagent_structured_action_to_decision(
+    parsed: DeepResearchSubagentActionStructuredSchema | _SubagentStructuredActionVariant,
+) -> DeepResearchSubagentActionDecision:
+    root = parsed.root if isinstance(parsed, DeepResearchSubagentActionStructuredSchema) else parsed
+    if isinstance(root, DeepResearchSubagentFinishDecision):
+        return DeepResearchSubagentActionDecision(action="finish")
+    if isinstance(root, DeepResearchSubagentCursorContinuationDecision):
+        return DeepResearchSubagentActionDecision(
+            action="tool",
+            tool="read_context",
+            cursor=root.cursor,
+        )
+    return root
 
 
 class DeepResearchSubagentResult(BaseModel):

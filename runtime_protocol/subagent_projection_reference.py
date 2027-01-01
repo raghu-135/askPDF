@@ -18,6 +18,7 @@ SUBAGENT_CHANGE_PUBLIC_KEYS = frozenset({
     "error",
     "tool_policy_hash",
     "artifact_ids",
+    "manual_step_failure_retry",
 })
 
 

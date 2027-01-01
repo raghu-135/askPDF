@@ -77,7 +77,7 @@ def parallel_retryable_error(exc: BaseException) -> bool:
         return True
     if isinstance(exc, (ConnectionError, OSError, TimeoutError)):
         return True
-    retryable, _ = is_retryable_model_error(str(exc))
+    retryable, _ = is_retryable_model_error(exc)
     return bool(retryable)
 
 

@@ -83,3 +83,58 @@ def test_mcp_malformed_payloads_remain_non_retryable_protocol_failures():
     from langgraph_runtime.mcp_client import classify_mcp_failure
 
     assert classify_mcp_failure(ValueError("missing structuredContent")) == ("protocol", False)
+
+
+@pytest.mark.asyncio
+async def test_invoke_tool_for_node_maps_coerced_argument_errors(monkeypatch):
+    import json
+
+    from langgraph_runtime import mcp_client
+    from langgraph_runtime.workflows import runtime_invocation
+
+    async def fake_call(name, arguments, config):
+        return json.dumps(
+            {
+                "ok": True,
+                "content": "ok",
+                "sources": [],
+                "artifacts": {},
+                "warnings": [],
+                "error": None,
+                "metrics": {},
+                "trace": {},
+            }
+        )
+
+    monkeypatch.setattr(mcp_client, "_call", fake_call)
+    result = await runtime_invocation.invoke_tool_for_node(
+        "read_context",
+        {"source_id": "chunk-1", "pages": [1], "document_id": "doc-1"},
+        state={},
+        config={
+            "configurable": {
+                "tool_call_id": "call-read",
+                "mcp_execution_context_token": "grant",
+            }
+        },
+        node="deep_research_subagent",
+        started=0.0,
+    )
+    assert result["ok"] is False
+    assert result["error"]["code"] == "tool_arguments_invalid"
+
+
+@pytest.mark.asyncio
+async def test_invoke_tool_for_node_maps_langchain_schema_validation_errors():
+    from langgraph_runtime.workflows import runtime_invocation
+
+    result = await runtime_invocation.invoke_tool_for_node(
+        "search_knowledge",
+        {},
+        state={},
+        config={"configurable": {"tool_call_id": "call-search", "mcp_execution_context_token": "grant"}},
+        node="deep_research_subagent",
+        started=0.0,
+    )
+    assert result["ok"] is False
+    assert result["error"]["code"] == "tool_arguments_invalid"
