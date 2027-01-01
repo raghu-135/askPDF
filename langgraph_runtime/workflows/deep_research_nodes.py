@@ -1478,7 +1478,7 @@ def _reconcile_orphaned_running_todos(
         if str(todo.get("status") or "") != "running":
             continue
         execution_key = str(todo.get("execution_key") or "")
-        if execution_key and execution_key in active_keys:
+        if execution_key:
             continue
         todo["status"] = "failed"
         if not str(todo.get("result_summary") or "").strip():
@@ -2543,9 +2543,6 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     elif course_corrections:
         route = "replan"
         reason = "course_correction"
-    elif state.get("task_identical_replan_skipped"):
-        route = "synthesize"
-        reason = "identical_replan_skipped"
     elif any(todo.get("status") in {"pending", "ready", "running"} for todo in todos):
         route = "dispatch_more"
         reason = "work_remaining"
@@ -2582,6 +2579,9 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             "attempts": list(retry_trace.get("attempts") or []),
             "model_output_retry": retry_trace,
         }
+    elif state.get("task_identical_replan_skipped"):
+        route = "synthesize"
+        reason = "identical_replan_skipped"
     elif todos:
         route = "synthesize"
         reason = "all_work_terminal"

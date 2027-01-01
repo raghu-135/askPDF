@@ -373,6 +373,7 @@ async def _stub_planner_pending(_state, _config):
     return {
         "task_plan_revision": 1,
         "task_todos": [todo],
+        "task_identical_replan_skipped": True,
     }
 
 
@@ -382,6 +383,16 @@ async def _stub_synthesizer_done(_state, _config):
 
 async def _stub_critic_pass(_state, _config):
     return {"task_critic_report": {"pass": True, "issues": []}}
+
+
+async def _continue_until_interrupt(app, config, *, min_subagent_calls: int | None = None, subagent_calls: dict | None = None):
+    for _ in range(8):
+        if subagent_calls is not None and min_subagent_calls is not None and subagent_calls["count"] >= min_subagent_calls:
+            break
+        snapshot = await app.aget_state(config)
+        if snapshot.interrupts:
+            break
+        await app.ainvoke(None, config)
 
 
 _REAL_SCHEDULER_COORDINATOR = {DEEP_NODE_SCHEDULER, DEEP_NODE_COORDINATOR}
@@ -435,6 +446,7 @@ async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_s
         "max_attempts": 2,
     }
     await app.ainvoke(Command(resume={"action": "retry"}), config)
+    await _continue_until_interrupt(app, config, min_subagent_calls=2, subagent_calls=subagent_calls)
     final_state = (await app.aget_state(config)).values
     assert subagent_calls["count"] == 2
     assert _db_todo_projection(final_state.get("task_todos") or []) == {
@@ -474,8 +486,9 @@ async def test_compiled_workflow_todo_failure_retry_then_fails_pauses_again(monk
     initial = _runtime_graph_initial("task-todo-retry-fail")
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
-    after_retry = await app.ainvoke(Command(resume={"action": "retry"}), config)
-    assert after_retry.get("__interrupt__")
+    await app.ainvoke(Command(resume={"action": "retry"}), config)
+    await _continue_until_interrupt(app, config, min_subagent_calls=2, subagent_calls=subagent_calls)
+    assert (await app.aget_state(config)).interrupts
     assert subagent_calls["count"] == 2
     final_state = (await app.aget_state(config)).values
     assert _db_todo_projection(final_state.get("task_todos") or []) == {
@@ -527,8 +540,9 @@ async def test_compiled_workflow_todo_failure_double_retry_third_attempt_succeed
     initial = _runtime_graph_initial("task-todo-double-retry")
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
-    after_first_retry = await app.ainvoke(Command(resume={"action": "retry"}), config)
-    assert after_first_retry.get("__interrupt__")
+    await app.ainvoke(Command(resume={"action": "retry"}), config)
+    await _continue_until_interrupt(app, config, min_subagent_calls=2, subagent_calls=subagent_calls)
+    assert (await app.aget_state(config)).interrupts
     assert _db_todo_projection((await app.aget_state(config)).values.get("task_todos") or []) == {
         "id": "todo-fail",
         "status": "failed",
@@ -536,6 +550,7 @@ async def test_compiled_workflow_todo_failure_double_retry_third_attempt_succeed
         "max_attempts": 2,
     }
     await app.ainvoke(Command(resume={"action": "retry"}), config)
+    await _continue_until_interrupt(app, config, min_subagent_calls=3, subagent_calls=subagent_calls)
     final_state = (await app.aget_state(config)).values
     assert subagent_calls["count"] == 3
     assert _db_todo_projection(final_state.get("task_todos") or []) == {
