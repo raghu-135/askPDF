@@ -4,7 +4,7 @@ from runtime_protocol.read_context_cursor import (
     encode_read_context_cursor,
 )
 from runtime_protocol.read_context_pages import MAX_READ_CONTEXT_PAGES_SPAN
-from runtime_protocol.read_context_request import ReadContextRequest
+from runtime_protocol.read_context_request import ReadContextToolArguments
 
 
 def _realistic_common() -> dict:

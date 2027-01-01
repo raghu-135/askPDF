@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from runtime_protocol.read_context_cursor import encode_read_context_cursor
-from runtime_protocol.read_context_request import ReadContextRequest
+from runtime_protocol.read_context_request import ReadContextToolArguments as ReadContextRequest
 
 
 def _realistic_common() -> dict:
