@@ -19,7 +19,6 @@ from runtime_protocol.model_output_retry import (
     ModelOutputRetryBudget,
     ModelOutputRetryTrace,
     format_validation_feedback,
-    is_model_output_validation_error,
     model_output_max_retries,
     retries_exhausted_details,
 )
@@ -102,11 +101,19 @@ async def invoke_with_model_output_validation(
     last_response: Any = None
     last_parsed: T | None = None
 
+    def _model_output_parse_error(exc: BaseException) -> ModelOutputInvalid | None:
+        if isinstance(exc, ModelOutputInvalid):
+            return exc
+        if isinstance(exc, (ValidationError, JSONDecodeError)):
+            return ModelOutputInvalid(str(exc))
+        return None
+
     def _record_parse_failure(exc: BaseException, *, response: Any, attempt_index: int) -> bool:
         nonlocal conversation
-        if not is_model_output_validation_error(exc):
+        model_exc = _model_output_parse_error(exc)
+        if model_exc is None:
             raise exc
-        errors = [str(exc)]
+        errors = [str(model_exc)]
         full_text = _raw_model_text(response)
         trace.record(
             ModelOutputAttempt(
@@ -141,16 +148,20 @@ async def invoke_with_model_output_validation(
                 failure_data=failure_data,
             )
         except (ModelOutputInvalid, ValidationError) as exc:
-            if isinstance(exc, ValidationError):
-                exc = ModelOutputInvalid(str(exc))
-            if not _record_parse_failure(exc, response=last_response or {}, attempt_index=attempt_index):
+            model_exc = _model_output_parse_error(exc)
+            if model_exc is None:
+                raise exc
+            if not _record_parse_failure(model_exc, response=last_response or {}, attempt_index=attempt_index):
                 break
             continue
         last_response = response
         try:
             parsed = parse(response)
         except _MODEL_OUTPUT_PARSE_ERRORS as exc:
-            if not _record_parse_failure(exc, response=response, attempt_index=attempt_index):
+            model_exc = _model_output_parse_error(exc)
+            if model_exc is None:
+                raise exc
+            if not _record_parse_failure(model_exc, response=response, attempt_index=attempt_index):
                 break
             continue
 
