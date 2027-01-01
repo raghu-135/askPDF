@@ -56,8 +56,12 @@ def test_decode_research_plan_unknown_dependency_user_message():
 
 
 def test_browser_navigate_does_not_map_query_to_url():
-    with pytest.raises(ValidationError):
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+    from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+
+    with pytest.raises(AgentRuntimeError) as error:
         coerce_tool_arguments("browser_navigate", {"query": "BLEU benchmark site"})
+    assert error.value.code == TOOL_ARGUMENTS_INVALID
 
 
 def test_subagent_history_preserves_running_status():
