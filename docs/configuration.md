@@ -75,6 +75,16 @@ heartbeats, runtime leases, reconnect attempts, and cleanup retention.
 Do not duplicate the complete default table here. Use .env.example for exact
 defaults and comments.
 
+### Step-failure interrupt size (operator-only)
+
+`PENDING_INTERRUPT_STEP_FAILURE_MAX_BYTES` bounds the serialized size of
+`task_step_failure` interrupt payloads after attempt history is checked against
+`MODEL_OUTPUT_MAX_RETRIES`. It is not a runtime tuning knob for agents; change it
+only when operator storage or transport limits require a different ceiling. The
+value must be an integer at least `16000` (the generic pending-interrupt cap).
+Invalid values raise a clear startup/configuration error when interrupts are
+normalized, not at import time.
+
 ## Document processing
 
 Docling, OCR, table extraction, formula enrichment, Poppler, Tesseract,

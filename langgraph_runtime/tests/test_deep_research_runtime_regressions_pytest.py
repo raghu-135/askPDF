@@ -14,6 +14,10 @@ from langgraph_runtime.workflows.deep_research_nodes import (
     deep_task_synthesizer,
 )
 from langgraph_runtime.workflows import deep_research_nodes
+from langgraph_runtime.workflows.deep_research_nodes import (
+    _checkpoint_live_execution_keys,
+    _reconcile_orphaned_running_todos,
+)
 from langgraph_runtime.workflows.state import (
     merge_task_todos,
     task_todos_replace,
@@ -127,6 +131,37 @@ def test_task_todos_replace_user_retry_resets_failed_todo():
     assert merged[0]["status"] == "pending"
     assert merged[0]["attempt"] == 3
     assert merged[0].get("error") is None
+
+
+def test_checkpoint_live_execution_keys_includes_running_subagent_history():
+    keys = _checkpoint_live_execution_keys(
+        {
+            "task_work_items": [],
+            "task_result_packets": [],
+            "task_subagent_history": [
+                {
+                    "todo_id": "todo-1",
+                    "attempt": 1,
+                    "status": "running",
+                    "execution_key": "ek-live",
+                }
+            ],
+        }
+    )
+    assert keys == {"ek-live"}
+
+
+def test_orphan_reconcile_skips_running_todo_with_live_execution_key():
+    todos = [{"id": "todo-1", "status": "running", "execution_key": "ek-live"}]
+    assert not _reconcile_orphaned_running_todos(todos, active_execution_keys={"ek-live"})
+    assert todos[0]["status"] == "running"
+
+
+def test_orphan_reconcile_fails_running_todo_without_execution_key():
+    todos = [{"id": "todo-1", "status": "running", "execution_key": ""}]
+    assert _reconcile_orphaned_running_todos(todos, active_execution_keys=set())
+    assert todos[0]["status"] == "failed"
+    assert todos[0]["result_summary"] == "dispatch_orphaned"
 
 
 def test_merge_task_todos_replace_resets_failed_todo_on_new_plan_revision():

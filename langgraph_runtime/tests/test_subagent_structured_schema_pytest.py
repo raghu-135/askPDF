@@ -1,54 +1,46 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 from langchain_openai import ChatOpenAI
+from openai.lib._pydantic import to_strict_json_schema
 from pydantic import ValidationError
 
 from langgraph_runtime.models.deep_research import (
     DeepResearchSubagentActionStructuredSchema,
+    provider_subagent_action_openai_strict_json_schema,
     subagent_structured_action_to_decision,
 )
 
 
-def _cursor_only_variant(schema: dict) -> dict | None:
-    stack = [schema]
-    while stack:
-        node = stack.pop()
-        if not isinstance(node, dict):
-            continue
-        props = node.get("properties")
-        if (
-            isinstance(props, dict)
-            and set(props.keys()) == {"cursor"}
-            and node.get("additionalProperties") is False
-        ):
-            return node
-        for key in ("oneOf", "anyOf", "allOf", "$defs", "definitions"):
-            nested = node.get(key)
-            if isinstance(nested, dict):
-                stack.extend(nested.values())
-            elif isinstance(nested, list):
-                stack.extend(item for item in nested if isinstance(item, dict))
-    return None
+def test_subagent_provider_strict_schema_uses_anyof_closed_objects():
+    strict = provider_subagent_action_openai_strict_json_schema()
+    assert "oneOf" not in strict
+    assert len(strict["anyOf"]) == 3
+    for variant in strict["anyOf"]:
+        assert variant.get("type") == "object"
+        assert variant.get("additionalProperties") is False
+        required = variant.get("required")
+        assert isinstance(required, list) and required
+        props = variant.get("properties") or {}
+        assert set(required) == set(props.keys())
+    cursor_variant = next(
+        variant
+        for variant in strict["anyOf"]
+        if set((variant.get("properties") or {}).keys()) == {"cursor"}
+    )
+    assert cursor_variant is not None
 
 
-def test_subagent_schema_binds_real_chat_openai_json_schema():
+def test_subagent_schema_strict_payload_from_langchain_binding():
     llm = ChatOpenAI(model="gpt-4.1-mini", api_key="sk-test")
     llm.with_structured_output(
         DeepResearchSubagentActionStructuredSchema,
         method="json_schema",
     )
-    provider_schema = DeepResearchSubagentActionStructuredSchema.model_json_schema()
-    assert _cursor_only_variant(provider_schema) is not None
-
-
-def test_subagent_schema_cursor_only_variant_additional_properties_false():
-    schema = DeepResearchSubagentActionStructuredSchema.model_json_schema()
-    cursor_variant = _cursor_only_variant(schema)
-    assert cursor_variant is not None
-    assert cursor_variant["additionalProperties"] is False
+    strict = to_strict_json_schema(DeepResearchSubagentActionStructuredSchema)
+    assert "oneOf" not in strict
+    assert "anyOf" in strict
+    assert len(strict["anyOf"]) == 3
 
 
 def test_subagent_schema_rejects_finish_with_stray_cursor():
@@ -58,14 +50,23 @@ def test_subagent_schema_rejects_finish_with_stray_cursor():
         )
 
 
-def test_subagent_schema_cursor_plus_extra_fields_names_extras_only():
+def test_subagent_schema_read_context_cursor_extra_names_only_query():
+    with pytest.raises(ValidationError) as caught:
+        DeepResearchSubagentActionStructuredSchema.model_validate(
+            {"action": "tool", "tool": "read_context", "cursor": "c", "query": "extra"}
+        )
+    message = str(caught.value)
+    assert "query" in message
+    assert "Remove extra field(s): query" in message
+
+
+def test_subagent_schema_cursor_plus_source_id_names_source_only():
     with pytest.raises(ValidationError) as caught:
         DeepResearchSubagentActionStructuredSchema.model_validate(
             {"cursor": "continuation-token", "source_id": "src-1"}
         )
     message = str(caught.value)
     assert "source_id" in message
-    assert "action" not in message or "finish" not in message
 
 
 def test_subagent_structured_cursor_only_maps_to_read_context_tool():

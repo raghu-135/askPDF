@@ -741,7 +741,7 @@ def test_provider_json_schema_rejected_detects_gemini_invalid_argument():
 
 
 @pytest.mark.asyncio
-async def test_call_model_falls_back_when_provider_rejects_json_schema(monkeypatch):
+async def test_call_model_provider_json_schema_rejection_fails_fast_for_openai(monkeypatch):
     class Provider400(Exception):
         status_code = 400
 
@@ -772,17 +772,18 @@ async def test_call_model_falls_back_when_provider_rejects_json_schema(monkeypat
         return await func(messages)
 
     monkeypatch.setattr(deep_research_nodes, "invoke_llm_for_node", invoke_direct)
-    text, _metadata = await deep_research_nodes._call_model(
-        {"llm_model": "openai/gpt-4.1-mini", "agent_task_id": "task-1"},
-        {},
-        "deep_task_planner",
-        [],
-        structured_schema=DeepResearchPlanProposal,
-        structured_output_strategy="provider_json_schema",
-        meter_research=False,
-    )
-    assert '"objective":"ok"' in text
-    model.ainvoke.assert_awaited()
+    with pytest.raises(AgentRuntimeError) as error:
+        await deep_research_nodes._call_model(
+            {"llm_model": "openai/gpt-4.1-mini", "agent_task_id": "task-1"},
+            {},
+            "deep_task_planner",
+            [],
+            structured_schema=DeepResearchPlanProposal,
+            structured_output_strategy="provider_json_schema",
+            meter_research=False,
+        )
+    assert error.value.code == "structured_output_setup_failed"
+    model.ainvoke.assert_not_awaited()
     structured.ainvoke.assert_awaited()
 
 

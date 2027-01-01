@@ -635,10 +635,22 @@ async def _call_model(
                 mark_runtime_vision_downgrade(model_name)
                 stripped = sanitize_messages_for_provider(strip_image_blocks_from_messages(messages))
                 response = await _invoke_structured(invoke, stripped)
-            elif strategy != "provider_json_schema" or structured_schema is None or not _provider_json_schema_rejected(exc):
-                raise
+            elif (
+                strategy == "provider_json_schema"
+                and structured_schema is not None
+                and _provider_json_schema_rejected(exc)
+            ):
+                raise AgentRuntimeError(
+                    "structured_output_setup_failed",
+                    "The provider rejected the structured output schema.",
+                    retryable=False,
+                    details={
+                        "exception_type": type(exc).__name__,
+                        "http_status": http_status_code_from_exception(exc),
+                    },
+                ) from exc
             else:
-                response = await _invoke_structured(model.ainvoke, active_messages)
+                raise
     finally:
         # The execution-scoped provider client is owned by the adapter.
         pass
@@ -1473,6 +1485,28 @@ def _task_control_progress_fingerprint(todos: Iterable[Mapping[str, Any]]) -> st
     return canonical_hash(rows)
 
 
+def _checkpoint_live_execution_keys(state: Mapping[str, Any]) -> set[str]:
+    """Execution keys that still correspond to an in-flight dispatch in checkpoint state."""
+
+    keys: set[str] = set()
+    for item in state.get("task_work_items") or []:
+        if isinstance(item, Mapping) and str(item.get("execution_key") or ""):
+            keys.add(str(item.get("execution_key") or ""))
+    for packet in state.get("task_result_packets") or []:
+        if isinstance(packet, Mapping):
+            work_id = str(packet.get("execution_key") or packet.get("work_id") or "")
+            if work_id:
+                keys.add(work_id)
+    for row in state.get("task_subagent_history") or []:
+        if (
+            isinstance(row, Mapping)
+            and str(row.get("status") or "") == "running"
+            and str(row.get("execution_key") or "")
+        ):
+            keys.add(str(row.get("execution_key") or ""))
+    return keys
+
+
 def _reconcile_orphaned_running_todos(
     todos: list[dict[str, Any]],
     *,
@@ -1484,7 +1518,9 @@ def _reconcile_orphaned_running_todos(
         if str(todo.get("status") or "") != "running":
             continue
         execution_key = str(todo.get("execution_key") or "")
-        if execution_key and execution_key in active_keys:
+        if not execution_key:
+            pass
+        elif execution_key in active_keys:
             continue
         todo["status"] = "failed"
         if not str(todo.get("result_summary") or "").strip():
@@ -1893,7 +1929,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 else:
                     try:
                         _build_subagent_tool_input(decision, tool)
-                    except Exception as exc:
+                    except ModelOutputInvalid as exc:
                         errors.append(str(exc))
             return errors
 
@@ -2519,11 +2555,7 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     todos = await _record_result_packets(state, config)
     if not work_items and not packets and isinstance(todos, list):
         materialized = [dict(row) for row in todos if isinstance(row, Mapping)]
-        active_execution_keys = {
-            str(item.get("execution_key") or "")
-            for item in (state.get("task_work_items") or [])
-            if isinstance(item, Mapping) and str(item.get("execution_key") or "")
-        }
+        active_execution_keys = _checkpoint_live_execution_keys(state)
         if materialized and _reconcile_orphaned_running_todos(
             materialized,
             active_execution_keys=active_execution_keys,
