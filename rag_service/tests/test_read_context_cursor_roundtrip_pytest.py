@@ -41,17 +41,12 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         expansion="chunk",
     )
 
-    ReadContextRequest(
-        document_id="doc-roundtrip",
-        pages="1-50",
-        token_budget=token_budget,
-        cursor=pages_cursor,
-    )
-    ReadContextRequest(
-        source_id="src_anchor",
-        token_budget=token_budget,
-        expansion="chunk",
-        cursor=source_cursor,
+    ReadContextRequest(cursor=pages_cursor, token_budget=token_budget)
+    ReadContextRequest(cursor=source_cursor, token_budget=token_budget)
+    from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDecision
+
+    DeepResearchSubagentActionDecision.model_validate(
+        {"action": "tool", "tool": "read_context", "cursor": pages_cursor, "token_budget": token_budget}
     )
 
     class FakeChunk:
@@ -131,36 +126,21 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         "tools/call",
         {
             "name": "read_context",
-            "arguments": {
-                "document_id": "doc-roundtrip",
-                "pages": "1-50",
-                "token_budget": 80,
-                "cursor": pages_cursor,
-            },
+            "arguments": {"cursor": pages_cursor, "token_budget": 80},
         },
     )
     assert mcp_pages["isError"] is False
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
     continued_pages = await read_context(
-        ReadContextRequest(
-            document_id="doc-roundtrip",
-            pages="1-50",
-            token_budget=80,
-            cursor=pages_cursor,
-        ),
+        ReadContextRequest(cursor=pages_cursor, token_budget=80),
         context,
     )
     assert continued_pages.ok is True
     assert continued_pages.content
 
     continued_source = await read_context(
-        ReadContextRequest(
-            source_id="src_anchor",
-            expansion="chunk",
-            token_budget=token_budget,
-            cursor=source_cursor,
-        ),
+        ReadContextRequest(cursor=source_cursor, token_budget=token_budget),
         context,
     )
     assert continued_source.ok is True
@@ -170,12 +150,13 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         "tools/call",
         {
             "name": "read_context",
-            "arguments": {
-                "source_id": "src_anchor",
-                "expansion": "chunk",
-                "token_budget": token_budget,
-                "cursor": source_cursor,
-            },
+            "arguments": {"cursor": source_cursor, "token_budget": token_budget},
         },
     )
+    with pytest.raises(ValueError, match="only cursor"):
+        ReadContextRequest(
+            cursor=source_cursor,
+            source_id="src_anchor",
+            token_budget=token_budget,
+        )
     assert mcp_source["isError"] is False

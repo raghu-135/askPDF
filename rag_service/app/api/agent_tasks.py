@@ -469,18 +469,38 @@ async def command_agent_task(
             and pending.get("status") == "pending"
             and pending.get("type") == "task_step_failure"
         ):
-            await _require_task_capability(task, action)
-            await AgentRunService().resume_agent_run(
-                run.id,
-                interrupt_id=str(pending.get("interrupt_id") or ""),
-                action="retry",
-                resume_token=pending.get("resume_token"),
-                resume_version=int(pending.get("resume_version") or 1),
-                expected_thread_id=thread_id,
-                client_metadata={"source": "agent_task_command_retry"},
-            )
-            task = await repository.get_task(task.id) or task
-            return {"task": await _task_payload(task), "command_id": None, "duplicate": False}
+            try:
+                task, command, duplicate = await repository.apply_interrupt_step_retry_command(
+                    task.id,
+                    idempotency_key=idempotency_key,
+                    expected_version=req.expected_version,
+                    actor_id=current_principal(),
+                )
+            except repository.AgentTaskConflict as exc:
+                raise _conflict(exc) from exc
+            if not duplicate:
+                await AgentRunService().resume_agent_run(
+                    run.id,
+                    interrupt_id=str(pending.get("interrupt_id") or ""),
+                    action="retry",
+                    resume_token=pending.get("resume_token"),
+                    resume_version=int(pending.get("resume_version") or 1),
+                    expected_thread_id=thread_id,
+                    client_metadata={"source": "agent_task_command_retry"},
+                )
+                await repository.complete_control_command(
+                    command.id,
+                    result={
+                        "task_id": task.id,
+                        "run_id": run.id,
+                        "status": task.status,
+                        "version": task.version,
+                        "action": "retry",
+                        "interrupt_type": "task_step_failure",
+                    },
+                )
+                task = await repository.get_task(task.id) or task
+            return {"task": await _task_payload(task), "command_id": command.id, "duplicate": duplicate}
     try:
         expected_version = req.expected_version
         task, command, duplicate = await repository.apply_command(

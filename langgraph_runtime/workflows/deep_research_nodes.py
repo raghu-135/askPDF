@@ -746,12 +746,12 @@ def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, 
             "enums": contract.get("enums") or {},
         }
         if tool_name == "read_context":
+            from runtime_protocol.read_context_request import READ_CONTEXT_CONTINUATION_TOOL_HINT
+
             entry["notes"] = (
-                "Provide exactly one of source_id or pages (not both). "
-                "Use token_budget (not char_budget). document_id is required when pages is set. "
-                "When a tool result includes continuation, resume with read_context using only the "
-                'top-level field cursor (no source_id, document_id, or pages): '
-                '{"action":"tool","tool":"read_context","cursor":"<exact continuation value>"}.'
+                "Provide exactly one target: source_id (optional expansion) OR document_id with pages. "
+                "Use token_budget (not char_budget). "
+                + READ_CONTEXT_CONTINUATION_TOOL_HINT
             )
         if tool_name == "browser_navigate":
             entry["notes"] = (
@@ -1721,9 +1721,12 @@ def _subagent_tool_observations(outputs: Iterable[Mapping[str, Any]]) -> list[di
                 "tool": "read_context",
                 "cursor": continuation,
             }
+            from runtime_protocol.read_context_request import READ_CONTEXT_CONTINUATION_TOOL_HINT
+
             entry["continuation_hint"] = (
-                "Output truncated. Continue by calling read_context with ONLY the top-level field "
-                "cursor set to continuation (exact value above). Required shape: "
+                "Output truncated. "
+                + READ_CONTEXT_CONTINUATION_TOOL_HINT
+                + " Required shape: "
                 + json.dumps(
                     {"action": "tool", "tool": "read_context", "cursor": continuation},
                     ensure_ascii=True,

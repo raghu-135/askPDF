@@ -53,17 +53,14 @@ def _read_context_continuation_notice(
     next_cursor: str,
     read_mode: Literal["pages", "source"],
 ) -> str:
+    from runtime_protocol.read_context_request import READ_CONTEXT_CONTINUATION_TOOL_HINT
+
+    prefix = f"\n\n[Response truncated at {token_budget} tokens"
     if read_mode == "pages":
-        return (
-            f"\n\n[Response truncated at {token_budget} tokens. "
-            f"Call read_context again with the same document_id, pages, "
-            f"and cursor={next_cursor!r} to continue.]"
-        )
-    return (
-        f"\n\n[Response truncated at {token_budget} tokens or transport limits. "
-        f"Call read_context again with the same source_id, expansion, "
-        f"and cursor={next_cursor!r} to continue.]"
-    )
+        prefix += ". "
+    else:
+        prefix += " or transport limits. "
+    return prefix + READ_CONTEXT_CONTINUATION_TOOL_HINT + f" Continuation cursor: {next_cursor!r}.]"
 
 
 def _pages_partial_after_segment(
@@ -709,6 +706,7 @@ async def _read_context_for_pages(
     services: DefaultToolServices,
     requested_pages: list[int],
     page_coverage_gap_lines,
+    continuation_cursor: str | None = None,
 ):
     tool_name = "read_context"
     document_id = str(request.document_id or "")
@@ -826,9 +824,9 @@ async def _read_context_for_pages(
         else:
             segments.append((anchor, body_text, page))
 
-    cursor = _context_cursor_payload(request.cursor)
+    cursor = _context_cursor_payload(continuation_cursor)
     offset = int(cursor.get("segment_index", 0))
-    if request.cursor:
+    if continuation_cursor:
         mode = str(cursor.get("read_mode") or "source")
         if mode != "pages":
             raise ValueError("context continuation cursor does not match the requested page read")
@@ -1046,6 +1044,9 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
     tool_name = "read_context"
     services = services or get_tool_services()
     try:
+        from runtime_protocol.read_context_request import split_read_context_continuation
+
+        request, continuation_cursor = split_read_context_continuation(request)
         context = await _with_thread_embedding(context) or context
         if not context.thread_id or not context.embedding_model:
             return make_tool_result(tool_name=tool_name, content="No thread context found.", context=context, started=started, warnings=[ToolWarningCode.MISSING_THREAD_CONTEXT])
@@ -1060,6 +1061,7 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                 services=services,
                 requested_pages=requested_pages,
                 page_coverage_gap_lines=page_coverage_gap_lines,
+                continuation_cursor=continuation_cursor,
             )
         lookup, file_hashes = await _scoped_files(context, services=services)
         # Context reads depend on the same exact tokenizer as indexing. Resolve
@@ -1186,11 +1188,11 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             if not body:
                 continue
             segments.extend((chunk, segment) for segment in counter.split(body, token_budget))
-        cursor = _context_cursor_payload(request.cursor)
+        cursor = _context_cursor_payload(continuation_cursor)
         offset = int(cursor.get("segment_index", 0))
-        if request.cursor and str(cursor.get("read_mode") or "source") != "source":
+        if continuation_cursor and str(cursor.get("read_mode") or "source") != "source":
             raise ValueError("context continuation cursor does not match the requested evidence")
-        if request.cursor and (
+        if continuation_cursor and (
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
             or str(cursor.get("source_version")) != source_version

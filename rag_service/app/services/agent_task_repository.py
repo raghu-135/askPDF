@@ -1121,6 +1121,98 @@ async def apply_command(
         return task, command, False
 
 
+async def apply_interrupt_step_retry_command(
+    task_id: str,
+    *,
+    idempotency_key: str,
+    expected_version: int,
+    actor_id: Optional[str] = None,
+) -> tuple[AgentTask, AgentTaskCommand, bool]:
+    async with async_session_maker() as session:
+        async with session.begin():
+            duplicate = (
+                await session.execute(
+                    select(AgentTaskCommand).where(
+                        AgentTaskCommand.task_id == task_id,
+                        AgentTaskCommand.action == "retry",
+                        AgentTaskCommand.idempotency_key == idempotency_key,
+                    )
+                )
+            ).scalar_one_or_none()
+            task = (
+                await session.execute(select(AgentTask).where(AgentTask.id == task_id).with_for_update())
+            ).scalar_one_or_none()
+            if task is None:
+                raise AgentTaskConflict("task_not_found", "Agent task not found")
+            if duplicate:
+                return task, duplicate, True
+            if task.version != expected_version:
+                raise AgentTaskConflict(
+                    "task_version_conflict",
+                    "Task version is stale",
+                    current_version=task.version,
+                )
+            if task.status != AgentTaskStatus.AWAITING_APPROVAL.value:
+                raise AgentTaskConflict(
+                    "task_transition_invalid",
+                    "Step-failure retry is only available while awaiting approval",
+                    current_version=task.version,
+                )
+            run = None
+            if task.active_run_id is not None:
+                run = (
+                    await session.execute(
+                        select(AgentRun).where(AgentRun.id == task.active_run_id).with_for_update()
+                    )
+                ).scalar_one_or_none()
+            pending = dict(run.pending_interrupt_json or {}) if run is not None else {}
+            if pending.get("status") != "pending" or pending.get("type") != "task_step_failure":
+                raise AgentTaskConflict(
+                    "task_step_failure_missing",
+                    "No pending research step failure is waiting for retry",
+                    current_version=task.version,
+                )
+            command = AgentTaskCommand(
+                task_id=task.id,
+                action="retry",
+                idempotency_key=idempotency_key,
+                expected_version=expected_version,
+                actor_id=actor_id,
+            )
+            session.add(command)
+            now = utc_now()
+            task.version += 1
+            task.updated_at = now
+            command.status = "accepted"
+            command.result_version = task.version
+            replace_jsonb_field(
+                command,
+                "result_json",
+                {
+                    "task_id": task.id,
+                    "status": task.status,
+                    "version": task.version,
+                    "interrupt_type": pending.get("type"),
+                },
+            )
+            await _append_event(
+                session,
+                task,
+                "task.retry_requested",
+                actor_type="user",
+                actor_id=actor_id,
+                agent_run_id=task.active_run_id,
+                payload={
+                    "status": task.status,
+                    "version": task.version,
+                    "source": "interrupt_step_failure",
+                },
+            )
+        await session.refresh(task)
+        await session.refresh(command)
+        return task, command, False
+
+
 async def complete_control_command(command_id: str, *, result: dict[str, Any] | None = None, rejected: bool = False) -> None:
     async with async_session_maker() as session:
         async with session.begin():

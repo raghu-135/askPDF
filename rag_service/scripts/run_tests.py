@@ -31,6 +31,7 @@ RUNTIME_PROTOCOL_UNIT_TEST_TARGETS = (
     REPO_DIR / "runtime_protocol" / "tests" / "test_deep_research_todo_pytest.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_errors_sanitized_pytest.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_read_context_cursor_pytest.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_read_context_request_cursor_target_pytest.py",
 )
 
 UNIT_TEST_FILES = [
@@ -105,6 +106,7 @@ UNIT_TEST_FILES = [
     "test_corrective_search_knowledge_evidence_pytest.py",
     "test_research_gaps_protocol_pytest.py",
     "test_task_step_failure_resume_pytest.py",
+    "test_task_step_failure_retry_command_pytest.py",
     "test_document_visual_inspection_protocol_pytest.py",
     "test_runtime_protocol_package_pytest.py",
     "test_runtime_provider_usage_budget_pytest.py",
