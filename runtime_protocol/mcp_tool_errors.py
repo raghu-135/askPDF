@@ -7,6 +7,12 @@ from typing import Any
 from pydantic import ValidationError
 
 TOOL_ARGUMENTS_INVALID = "tool_arguments_invalid"
+
+
+class ReadContextToolArgumentError(ValueError):
+    """Model-fixable read_context argument mistakes (cursor, target, wire shape)."
+
+
 TOOL_RESULT_SIZE_EXCEEDED = "tool_result_size_exceeded"
 SUBAGENT_TOOL_INPUT_INVALID = "invalid_tool_arguments"
 
@@ -68,6 +74,17 @@ def structured_tool_argument_error(
 
 def json_safe_validation_errors(exc: ValidationError) -> list[dict[str, Any]]:
     return list(exc.errors(include_context=False))
+
+
+def tool_argument_error_from_validation(
+    exc: ValidationError,
+    *,
+    tool_name: str,
+    code: str = TOOL_ARGUMENTS_INVALID,
+) -> "RuntimeError":
+    from runtime_protocol.errors import RuntimeError
+
+    return tool_arguments_invalid_error(exc, tool_name=tool_name, code=code)
 
 
 def tool_arguments_invalid_error(

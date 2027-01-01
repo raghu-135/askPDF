@@ -27,7 +27,7 @@ from app.rag.retrieval import (
     reassemble_document_chunks_by_reading_order,
 )
 from app.tools.contracts import InspectDocumentRequest, SearchKnowledgeRequest
-from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+from runtime_protocol.mcp_tool_errors import ReadContextToolArgumentError, TOOL_ARGUMENTS_INVALID
 from runtime_protocol.read_context_request import (
     ReadContextRequest,
     ReadContextToolArguments,
@@ -820,7 +820,7 @@ async def _read_context_for_pages(
     if continuation_cursor:
         mode = str(cursor.get("read_mode") or "source")
         if mode != "pages":
-            raise ValueError("context continuation cursor does not match the requested page read")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested page read")
         if (
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
@@ -830,7 +830,7 @@ async def _read_context_for_pages(
             or int(cursor.get("token_budget", -1)) != int(token_budget)
             or str(cursor.get("tokenizer_fingerprint")) != str(tokenizer_config.fingerprint)
         ):
-            raise ValueError("context continuation cursor does not match the requested page read")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested page read")
 
     total_segments = len(segments)
     segments = segments[offset:]
@@ -1180,7 +1180,7 @@ async def read_context(arguments: ReadContextToolArguments, context: ToolInvocat
         cursor = _context_cursor_payload(continuation_cursor)
         offset = int(cursor.get("segment_index", 0))
         if continuation_cursor and str(cursor.get("read_mode") or "source") != "source":
-            raise ValueError("context continuation cursor does not match the requested evidence")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested evidence")
         if continuation_cursor and (
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
@@ -1191,7 +1191,7 @@ async def read_context(arguments: ReadContextToolArguments, context: ToolInvocat
             or int(cursor.get("token_budget", -1)) != int(token_budget)
             or str(cursor.get("tokenizer_fingerprint")) != str(tokenizer_config.fingerprint)
         ):
-            raise ValueError("context continuation cursor does not match the requested evidence")
+            raise ReadContextToolArgumentError("context continuation cursor does not match the requested evidence")
         total_segments = len(segments)
         segments = segments[offset:]
         parts: list[str] = []
@@ -1294,7 +1294,7 @@ async def read_context(arguments: ReadContextToolArguments, context: ToolInvocat
         }
         warnings = [ToolWarningCode.RESPONSE_TRUNCATED] if artifacts["truncated"] else []
         return make_tool_result(tool_name=tool_name, content=content, context=context, started=started, sources=sources, artifacts=artifacts, warnings=warnings)
-    except ValueError as exc:
+    except ReadContextToolArgumentError as exc:
         return make_tool_error_result(
             tool_name=tool_name,
             error=exc,

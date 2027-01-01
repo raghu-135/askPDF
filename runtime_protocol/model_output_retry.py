@@ -41,7 +41,11 @@ class ModelOutputRetryBudget:
         return cls(trace=ModelOutputRetryTrace(max_retries=max_retries))
 
     def remaining_attempt_slots(self) -> int:
-        return max(0, self.trace.max_retries + 1 - len(self.trace.attempts))
+        failures = self.fixable_failure_count()
+        return max(0, self.trace.max_retries + 1 - failures)
+
+    def fixable_failure_count(self) -> int:
+        return sum(1 for attempt in self.trace.attempts if attempt.validation_errors)
 
     def record_failure(
         self,
@@ -60,7 +64,7 @@ class ModelOutputRetryBudget:
         )
 
     def raise_if_exhausted(self, *, message: str | None = None) -> None:
-        if len(self.trace.attempts) <= self.trace.max_retries:
+        if self.fixable_failure_count() <= self.trace.max_retries:
             return
         from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 

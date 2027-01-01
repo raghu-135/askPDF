@@ -63,7 +63,8 @@ def test_runtime_mcp_decoder_preserves_valid_success_and_failure_envelopes():
 
 
 def test_runtime_mcp_wrapper_advertises_required_query_schema():
-    from langgraph_runtime.mcp_client import create_mcp_langchain_tool
+    from langgraph_runtime.mcp_client import _argument_model, create_mcp_langchain_tool
 
-    schema = create_mcp_langchain_tool("search_web").args_schema.model_json_schema()
+    schema = _argument_model("search_web").model_json_schema()
     assert schema["required"] == ["query"]
+    assert create_mcp_langchain_tool("search_web").args_schema.__name__ == "_LangChainPermissiveToolArguments"

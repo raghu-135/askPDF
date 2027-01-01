@@ -6,6 +6,7 @@ import base64
 import json
 from typing import Any, Literal
 
+from runtime_protocol.mcp_tool_errors import ReadContextToolArgumentError
 from runtime_protocol.read_context_pages import MAX_READ_CONTEXT_PAGES_SPAN, parse_pages_spec
 
 READ_CONTEXT_CURSOR_VERSION = 4
@@ -71,9 +72,9 @@ def decode_read_context_cursor(value: str | None) -> dict[str, Any]:
     try:
         decoded = json.loads(base64.urlsafe_b64decode(value.encode("ascii")).decode("utf-8"))
     except Exception as exc:
-        raise ValueError("invalid context continuation cursor") from exc
+        raise ReadContextToolArgumentError("invalid context continuation cursor") from exc
     if not isinstance(decoded, dict) or int(decoded.get("v", 0)) != READ_CONTEXT_CURSOR_VERSION:
-        raise ValueError("invalid context continuation cursor")
+        raise ReadContextToolArgumentError("invalid context continuation cursor")
     read_mode = str(decoded.get("rm") or "source")
     normalized: dict[str, Any] = {
         "version": READ_CONTEXT_CURSOR_VERSION,

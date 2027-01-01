@@ -436,7 +436,7 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     details={"todo_id": todo_id, "status": todo.get("status")},
                     retryable=False,
                 )
-            dispatch_attempt = 1
+            dispatch_attempt = int(todo.get("attempt") or 1) + 1
             todo["status"] = "pending"
             todo["attempt"] = dispatch_attempt
             todo["progress"] = 0
@@ -444,6 +444,8 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             todo["error"] = None
             todo["result_summary"] = None
             todo["current_subagent_run_id"] = None
+            todo["execution_key"] = None
+            todo["model_output_retry"] = None
             todo["version"] = int(todo.get("version") or 0) + 1
             break
         if not matched:
@@ -713,6 +715,16 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                 todo["result_summary"] = validate_subagent_summary_size(packet_summary)
             elif todo.get("status") == "failed" and bool(packet.get("retryable")):
                 todo["result_summary"] = "max_attempts_exhausted"
+            packet_error = packet.get("error")
+            if isinstance(packet_error, Mapping):
+                todo["error"] = dict(packet_error)
+                failure_details = packet_error.get("details") if isinstance(packet_error.get("details"), Mapping) else {}
+                retry_trace = failure_details.get("model_output_retry")
+                if isinstance(retry_trace, Mapping):
+                    todo["model_output_retry"] = dict(retry_trace)
+            elif todo.get("status") == "completed":
+                todo["error"] = None
+                todo["model_output_retry"] = None
             todo["artifact_ids"] = list(dict.fromkeys([*(todo.get("artifact_ids") or []), *(packet.get("artifact_ids") or [])]))
             todo["progress"] = 100 if todo["status"] == "completed" else todo.get("progress", 0)
         self._write_task_todos(todos)

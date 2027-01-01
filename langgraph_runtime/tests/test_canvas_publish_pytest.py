@@ -25,7 +25,7 @@ from runtime_protocol.model_output_retry import MODEL_OUTPUT_RETRIES_EXHAUSTED
 
 
 def test_research_canvas_schema_exposes_operation():
-    schema = create_mcp_langchain_tool("research_canvas").args_schema.model_json_schema()
+    schema = _ResearchCanvasArguments.model_json_schema()
     props = schema.get("properties", {})
     assert "operation" in props
     assert "source" in props
@@ -35,8 +35,9 @@ def test_research_canvas_schema_exposes_operation():
 @pytest.mark.asyncio
 async def test_research_canvas_rejects_query_only_arguments():
     tool = create_mcp_langchain_tool("research_canvas")
-    with pytest.raises(ValidationError):
+    with pytest.raises(AgentRuntimeError) as exc:
         await tool.ainvoke({"query": "make a canvas"})
+    assert exc.value.code == "tool_arguments_invalid"
 
 
 def test_canvas_idempotency_key_distinguishes_create_and_revision():

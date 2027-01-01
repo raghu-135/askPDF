@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from runtime_protocol.mcp_tool_errors import ReadContextToolArgumentError
 from runtime_protocol.read_context_pages import parse_pages_spec
 from runtime_protocol.read_context_cursor import (
     READ_CONTEXT_CURSOR_MAX_LENGTH,
@@ -162,7 +163,7 @@ def materialize_read_context_request(
         read_mode = str(payload.get("read_mode") or "source")
         token_budget = int(payload.get("token_budget") or 0)
         if token_budget < 1 or token_budget > 8000:
-            raise ValueError("invalid continuation cursor")
+            raise ReadContextToolArgumentError("invalid continuation cursor")
         if read_mode == "pages":
             page_list = list(payload.get("pages") or [])
             return (
@@ -177,7 +178,7 @@ def materialize_read_context_request(
         source_id = str(payload.get("source_id") or "")
         expansion = str(payload.get("expansion") or "chunk")
         if expansion not in {"chunk", "section", "table"}:
-            raise ValueError("invalid continuation cursor")
+            raise ReadContextToolArgumentError("invalid continuation cursor")
         return (
             ReadContextRequest(
                 source_id=source_id,

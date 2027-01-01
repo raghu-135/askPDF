@@ -501,6 +501,30 @@ async def test_deep_coordinator_pauses_when_required_work_failed(monkeypatch):
     assert result.get("task_step_failure", {}).get("todo_id") == "todo-fail"
 
 
+@pytest.mark.asyncio
+async def test_record_result_packets_persists_failure_error():
+    error_payload = {
+        "code": "model_output_retries_exhausted",
+        "safe_message": "retries exhausted",
+        "details": {"model_output_retry": {"attempts": [{"attempt": 1}], "max_retries": 2}},
+    }
+    services = _services([
+        {"id": "todo-1", "status": "running", "attempt": 1, "max_attempts": 2, "dependency_ids": []},
+    ])
+    await services.record_result_packets([{
+        "todo_id": "todo-1",
+        "attempt": 1,
+        "status": "failed",
+        "retryable": False,
+        "summary": "",
+        "error": error_payload,
+    }])
+    todo = services.state["task_todos"][0]
+    assert todo["status"] == "failed"
+    assert todo["error"]["code"] == "model_output_retries_exhausted"
+    assert todo["model_output_retry"]["attempts"] == [{"attempt": 1}]
+
+
 def test_apply_step_failure_retry_resets_failed_todo():
     state = {
         "task_todos": [
@@ -527,9 +551,9 @@ def test_apply_step_failure_retry_resets_failed_todo():
     )
     meta = services.apply_step_failure_retry()
     assert meta["todo_id"] == "todo-fail"
-    assert meta["attempt"] == 1
+    assert meta["attempt"] == 2
     assert state["task_todos"][0]["status"] == "pending"
-    assert state["task_todos"][0]["attempt"] == 1
+    assert state["task_todos"][0]["attempt"] == 2
 
 
 @pytest.mark.asyncio

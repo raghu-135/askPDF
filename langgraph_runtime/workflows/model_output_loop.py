@@ -157,7 +157,6 @@ async def invoke_with_model_output_validation(
         last_parsed = parsed
         errors = validate(parsed)
         if not errors:
-            trace.record(ModelOutputAttempt(attempt=attempt_index + 1))
             return parsed, response, transport_attempts, trace
 
         full_text = _raw_model_text(response, parsed)

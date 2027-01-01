@@ -90,4 +90,4 @@ async def test_todo_step_failure_retry_resets_via_scheduler():
     meta = services.apply_step_failure_retry()
     assert meta["todo_id"] == "todo-1"
     assert state["task_todos"][0]["status"] == "pending"
-    assert state["task_todos"][0]["attempt"] == 1
+    assert state["task_todos"][0]["attempt"] == 3

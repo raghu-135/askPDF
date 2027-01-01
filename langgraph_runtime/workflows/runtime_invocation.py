@@ -7,11 +7,8 @@ import time
 from uuid import uuid4
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
-from json import JSONDecodeError
-
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphBubbleUp
-from pydantic import ValidationError
 
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id, validate_tool_call_allowed
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
@@ -46,8 +43,6 @@ from langgraph_runtime.time_utils import iso_utc_z, utc_now
 from langgraph_runtime.mcp_client import create_mcp_langchain_tool
 from langgraph_runtime.mcp_client import MCPUnavailableError
 from runtime_protocol.evidence import evidence_event_fields
-from langgraph_runtime.workflows.structured_model_output import reraise_structured_output_validation_error
-
 
 logger = logging.getLogger(__name__)
 
@@ -252,10 +247,6 @@ async def invoke_llm_for_node(
         raise
     except ModelOutputInvalid:
         raise
-    except JSONDecodeError as exc:
-        raise ModelOutputInvalid(str(exc)) from exc
-    except ValidationError as exc:
-        reraise_structured_output_validation_error(exc)
     except Exception as exc:
         await _emit_progress_event(config, "llm.failed", {
             **progress,

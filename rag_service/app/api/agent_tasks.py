@@ -441,6 +441,18 @@ async def command_agent_task(
     interrupt_step_failure_retry = False
     interrupt_step_failure_run = None
     if action == "retry":
+        duplicate_command = await repository.find_task_command_by_idempotency(
+            task.id,
+            action="retry",
+            idempotency_key=idempotency_key,
+        )
+        if duplicate_command is not None:
+            task = await repository.get_task(task.id) or task
+            return {
+                "task": await _task_payload(task),
+                "command_id": duplicate_command.id,
+                "duplicate": True,
+            }
         interrupt_step_failure_run = await repository.get_task_run(task.id)
         pending = (
             dict(interrupt_step_failure_run.pending_interrupt_json or {})
@@ -453,18 +465,6 @@ async def command_agent_task(
             and pending.get("type") == "task_step_failure"
         ):
             interrupt_step_failure_retry = True
-            duplicate_command = await repository.find_task_command_by_idempotency(
-                task.id,
-                action="retry",
-                idempotency_key=idempotency_key,
-            )
-            if duplicate_command is not None:
-                task = await repository.get_task(task.id) or task
-                return {
-                    "task": await _task_payload(task),
-                    "command_id": duplicate_command.id,
-                    "duplicate": True,
-                }
     if action != "cancel":
         require_valid_task_contract(task)
     await _require_task_capability(task, action)

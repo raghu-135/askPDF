@@ -2489,6 +2489,8 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             failure_error = {"code": "step_failed", "message": str(failed_todo.get("result_summary") or "required step failed")}
         failure_details = failure_error.get("details") if isinstance(failure_error.get("details"), Mapping) else {}
         retry_trace = failure_details.get("model_output_retry")
+        if not isinstance(retry_trace, Mapping) and isinstance(failed_todo, Mapping):
+            retry_trace = failed_todo.get("model_output_retry")
         if not isinstance(retry_trace, Mapping):
             retry_trace = failure_error.get("model_output_retry")
         retry_trace = retry_trace if isinstance(retry_trace, Mapping) else {}
