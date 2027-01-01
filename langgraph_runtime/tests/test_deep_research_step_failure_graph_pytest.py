@@ -293,7 +293,7 @@ _PENDING_TODO = {
     "required": True,
     "dependency_ids": [],
     "profile_id": "document_researcher",
-    "attempt": 0,
+    "attempt": 1,
     "max_attempts": 2,
 }
 
@@ -369,10 +369,10 @@ def _runtime_graph_initial(task_id: str) -> dict:
 
 
 async def _stub_planner_pending(_state, _config):
+    todo = {**dict(_PENDING_TODO), "attempt": 1}
     return {
         "task_plan_revision": 1,
-        "task_todos": [dict(_PENDING_TODO)],
-        "task_identical_replan_skipped": True,
+        "task_todos": [todo],
     }
 
 
