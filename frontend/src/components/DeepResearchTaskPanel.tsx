@@ -1199,7 +1199,9 @@ export default function DeepResearchTaskPanel({
       </Typography>
       <Typography variant="body2" color="text.secondary">
         {pendingInterrupt.type === 'task_step_failure'
-          ? 'A required step failed after exhausting model-output retries. Retry the step with a fresh budget or cancel the run.'
+          ? (pendingInterrupt.step_failure as { error_code?: string } | undefined)?.error_code === 'model_output_retries_exhausted'
+            ? 'A required step failed after exhausting model-output retries. Retry the step with a fresh budget or cancel the run.'
+            : 'A required research step failed. Retry the step with a fresh budget or cancel the run.'
           : 'The task is paused at a durable checkpoint. Use Resume to continue or Cancel to stop the task.'}
       </Typography>
       {pendingInterrupt.type === 'task_step_failure' && pendingInterrupt.step_failure ? (

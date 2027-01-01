@@ -131,7 +131,9 @@ async def invoke_with_model_output_validation(
                 model_name=model_name,
                 failure_data=failure_data,
             )
-        except ModelOutputInvalid as exc:
+        except (ModelOutputInvalid, ValidationError) as exc:
+            if isinstance(exc, ValidationError):
+                exc = ModelOutputInvalid(str(exc))
             if not _record_parse_failure(exc, response=last_response or {}, attempt_index=attempt_index):
                 break
             continue

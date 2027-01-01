@@ -461,6 +461,26 @@ async def command_agent_task(
         except AgentRuntimeError as exc:
             if not cancellation_submission_deferred(exc):
                 raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
+    if action == "retry":
+        run = await repository.get_task_run(task.id)
+        pending = dict(run.pending_interrupt_json or {}) if run is not None else {}
+        if (
+            run is not None
+            and pending.get("status") == "pending"
+            and pending.get("type") == "task_step_failure"
+        ):
+            await _require_task_capability(task, action)
+            await AgentRunService().resume_agent_run(
+                run.id,
+                interrupt_id=str(pending.get("interrupt_id") or ""),
+                action="retry",
+                resume_token=pending.get("resume_token"),
+                resume_version=int(pending.get("resume_version") or 1),
+                expected_thread_id=thread_id,
+                client_metadata={"source": "agent_task_command_retry"},
+            )
+            task = await repository.get_task(task.id) or task
+            return {"task": await _task_payload(task), "command_id": None, "duplicate": False}
     try:
         expected_version = req.expected_version
         task, command, duplicate = await repository.apply_command(

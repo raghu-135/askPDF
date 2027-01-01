@@ -8,8 +8,19 @@ def test_context_length_provider_error_is_non_retryable_and_coded():
     classified = classify_model_error_message(message)
     assert classified["code"] == CONTEXT_LENGTH_EXCEEDED
     assert classified["retryable"] is False
-    retryable, _ = is_retryable_model_error(message)
+    retryable, _ = is_retryable_model_error(Exception(message))
     assert retryable is False
+
+
+def test_transient_http_status_requires_typed_exception():
+    class Provider503(Exception):
+        status_code = 503
+
+    retryable, reason = is_retryable_model_error(Provider503("upstream"))
+    assert retryable is True
+    assert "503" in reason
+    retryable_message, _ = is_retryable_model_error("temporary 503 in text only")
+    assert retryable_message is False
 
 
 def test_error_summary_uses_context_length_code():

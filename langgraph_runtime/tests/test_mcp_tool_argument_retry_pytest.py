@@ -64,8 +64,9 @@ def test_tool_result_validates_instead_of_clamping_oversized_content():
 
 def test_subagent_action_rejects_read_context_source_id_and_pages():
     from langgraph_runtime.workflows.deep_research_nodes import _parse_subagent_action
+    from runtime_protocol.model_output_invalid import ModelOutputInvalid
 
-    with pytest.raises(ValidationError, match="source_id or pages"):
+    with pytest.raises(ModelOutputInvalid, match="source_id or pages"):
         _parse_subagent_action(
             {
                 "action": "tool",

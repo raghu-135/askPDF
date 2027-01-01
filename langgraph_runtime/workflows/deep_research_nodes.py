@@ -19,6 +19,10 @@ from langgraph.func import task
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id
 from langgraph_runtime.workflows.model_output_loop import invoke_with_model_output_validation
+from langgraph_runtime.workflows.structured_model_output import (
+    raise_if_structured_response_invalid,
+    reraise_structured_output_validation_error,
+)
 from langgraph_runtime.workflows.runtime_invocation import (
     append_tool_event_for_node,
     invoke_llm_for_node,
@@ -74,7 +78,7 @@ from runtime_protocol.model_output_retry import (
     model_output_max_retries,
     step_failure_from_model_output_error,
 )
-from langgraph_runtime.models.retry import is_retryable_model_error
+from langgraph_runtime.models.retry import http_status_code_from_exception, is_retryable_model_error
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.prompt_assembly import workflow_char_limit
 from runtime_protocol.evidence import inherited_evidence_packets, tool_result_evidence
@@ -426,10 +430,10 @@ def _structured_output_strategy_for_model(model_name: str, preferred: str) -> st
 
 def _provider_json_schema_rejected(exc: BaseException) -> bool:
     """Gemini/OpenRouter often reject json_schema with a non-retryable 400."""
-    retryable, _reason = is_retryable_model_error(str(exc))
+    retryable, _reason = is_retryable_model_error(exc)
     if retryable:
         return False
-    status = getattr(getattr(exc, "response", None), "status_code", None) or getattr(exc, "status_code", None)
+    status = http_status_code_from_exception(exc)
     text = str(exc).lower()
     return status in {400, 404, 422} or "invalid_argument" in text or "error code: 400" in text
 
@@ -600,6 +604,10 @@ async def _call_model(
             response = await _invoke_structured(invoke, active_messages)
         except (ChatRunCancellationRequested, GraphBubbleUp, AgentRuntimeError):
             raise
+        except ValidationError as exc:
+            if structured_schema is not None:
+                reraise_structured_output_validation_error(exc)
+            raise
         except Exception as exc:
             if is_vision_unsupported_error(exc) and model_name:
                 mark_runtime_vision_downgrade(model_name)
@@ -612,6 +620,8 @@ async def _call_model(
     finally:
         # The execution-scoped provider client is owned by the adapter.
         pass
+    if structured_schema is not None:
+        raise_if_structured_response_invalid(response)
     raw_response = response.get("raw") if isinstance(response, Mapping) and "raw" in response else response
     metadata = llm_result_metadata(raw_response, model_name=model_name, retry_attempts=attempts)
     metadata["accounting_phase"] = accounting_phase
@@ -738,7 +748,10 @@ def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, 
         if tool_name == "read_context":
             entry["notes"] = (
                 "Provide exactly one of source_id or pages (not both). "
-                "Use token_budget (not char_budget). document_id is required when pages is set."
+                "Use token_budget (not char_budget). document_id is required when pages is set. "
+                "When a tool result includes continuation, resume with read_context using only the "
+                'top-level field cursor (no source_id, document_id, or pages): '
+                '{"action":"tool","tool":"read_context","cursor":"<exact continuation value>"}.'
             )
         if tool_name == "browser_navigate":
             entry["notes"] = (
@@ -788,7 +801,10 @@ def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -
         raise ModelOutputInvalid(
             'subagent action must not use a nested "arguments" object; use top-level tool fields'
         )
-    decision = DeepResearchSubagentActionDecision.model_validate(dict(raw))
+    try:
+        decision = DeepResearchSubagentActionDecision.model_validate(dict(raw))
+    except ValidationError as exc:
+        raise ModelOutputInvalid(str(exc)) from exc
     if decision.action == "tool" and str(decision.tool or "") not in permitted:
         raise ModelOutputInvalid("subagent tool is not permitted")
     return decision
@@ -1700,6 +1716,19 @@ def _subagent_tool_observations(outputs: Iterable[Mapping[str, Any]]) -> list[di
         continuation = artifacts.get("continuation")
         if continuation not in (None, ""):
             entry["continuation"] = continuation
+            entry["continuation_resume"] = {
+                "action": "tool",
+                "tool": "read_context",
+                "cursor": continuation,
+            }
+            entry["continuation_hint"] = (
+                "Output truncated. Continue by calling read_context with ONLY the top-level field "
+                "cursor set to continuation (exact value above). Required shape: "
+                + json.dumps(
+                    {"action": "tool", "tool": "read_context", "cursor": continuation},
+                    ensure_ascii=True,
+                )
+            )
         observations.append(entry)
     return observations
 

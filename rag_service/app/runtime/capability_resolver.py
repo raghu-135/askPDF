@@ -717,6 +717,18 @@ async def resolve_run_capability_resolution(
         operations[RuntimeOperationId.TASK_RESUME] = _disabled(operations[RuntimeOperationId.TASK_RESUME], RuntimeCapabilityDisabledReason.TASK_NOT_RESUMABLE)
     if RuntimeOperationId.TASK_RETRY in operations and task_status not in RETRYABLE_TASK_STATES:
         operations[RuntimeOperationId.TASK_RETRY] = _disabled(operations[RuntimeOperationId.TASK_RETRY], RuntimeCapabilityDisabledReason.TASK_NOT_RETRYABLE)
+    if (
+        RuntimeOperationId.TASK_RETRY in operations
+        and task_status == AgentTaskStatus.AWAITING_APPROVAL.value
+        and pending_type == "task_step_failure"
+    ):
+        run_resume = operations.get(RuntimeOperationId.RUN_RESUME)
+        if run_resume is not None and run_resume.enabled:
+            operations[RuntimeOperationId.TASK_RETRY] = replace(
+                operations[RuntimeOperationId.TASK_RETRY],
+                enabled=True,
+                disabled_reason=None,
+            )
 
     if task is None and status in TERMINAL_RUN_STATES:
         for operation in TASK_ONLY_OPERATIONS:

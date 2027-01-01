@@ -38,6 +38,21 @@ def test_synthetic_pause_gate_routes_step_failure_to_task_pause_gate():
     ) == "task_pause_gate"
 
 
+def test_step_failure_resume_retry_clears_controller_route():
+    failure = step_failure_from_model_output_error(
+        AgentRuntimeError(MODEL_OUTPUT_RETRIES_EXHAUSTED, "bad", details={"model_output_retry": {"attempts": []}}),
+        step_id="todo-1",
+        todo_id="todo-1",
+    )["task_step_failure"]
+    resume_update = {
+        "task_step_failure": None,
+        "task_step_failure_retry": dict(failure),
+        "task_controller_route": None,
+        "task_controller_reason": None,
+    }
+    assert resume_update["task_controller_route"] is None
+
+
 def test_model_step_retry_resume_state_targets_failed_node():
     failure = step_failure_from_model_output_error(
         AgentRuntimeError(MODEL_OUTPUT_RETRIES_EXHAUSTED, "bad plan", details={"model_output_retry": {"attempts": []}}),

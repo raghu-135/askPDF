@@ -19,6 +19,8 @@ def test_subagent_observations_surface_continuation_separately_from_truncated_co
     observations = _subagent_tool_observations(outputs)
     assert len(observations) == 1
     assert observations[0]["continuation"] == cursor
+    assert observations[0]["continuation_resume"]["cursor"] == cursor
+    assert "read_context" in observations[0]["continuation_hint"]
     assert len(observations[0]["content"]) <= 4_000
     assert cursor not in observations[0]["content"][-200:]
 

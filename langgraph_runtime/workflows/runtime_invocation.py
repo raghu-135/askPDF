@@ -13,6 +13,7 @@ from langgraph.errors import GraphBubbleUp
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id, validate_tool_call_allowed
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+from runtime_protocol.model_output_invalid import ModelOutputInvalid
 from runtime_protocol.tool_contract import ToolError, ToolResult, ToolTrace
 from langgraph_runtime.workflows.enums import NodeEventStatus
 from langgraph_runtime.workflows.cancellation import ChatRunCancellationRequested, raise_if_chat_run_cancelled
@@ -244,6 +245,8 @@ async def invoke_llm_for_node(
         await _emit_progress_event(config, "llm.completed", completed_payload)
         return response
     except (ChatRunCancellationRequested, GraphBubbleUp):
+        raise
+    except ModelOutputInvalid:
         raise
     except Exception as exc:
         await _emit_progress_event(config, "llm.failed", {

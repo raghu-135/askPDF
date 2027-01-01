@@ -351,6 +351,8 @@ class NodeRegistry:
                                 "task_step_failure_retry": None,
                                 "task_model_step_retry": {"step_id": step_id},
                                 "task_retry_target_node": step_id,
+                                "task_controller_route": None,
+                                "task_controller_reason": None,
                                 "hitl_gate_route": "approve",
                                 "hitl_gate_routes": gate_routes,
                             }
@@ -360,6 +362,8 @@ class NodeRegistry:
                                 "task_model_step_retry": None,
                                 "task_retry_target_node": None,
                                 "task_step_failure_retry": dict(step_failure),
+                                "task_controller_route": None,
+                                "task_controller_reason": None,
                                 "hitl_gate_route": "approve",
                                 "hitl_gate_routes": gate_routes,
                             }
