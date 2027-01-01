@@ -35,7 +35,7 @@ def test_tool_result_payload_rejects_oversized_content():
     [
         ({"source_id": "src_a", "pages": "1", "document_id": "doc-1"}, "source_id or pages"),
         ({"document_id": "doc-1", "pages": "1", "cursor": "1"}, "continuation token"),
-        ({}, "source_id or pages"),
+        ({}, "source_id, pages, or cursor"),
         ({"source_id": "src_a", "expansion": "full"}, "chunk"),
     ],
 )

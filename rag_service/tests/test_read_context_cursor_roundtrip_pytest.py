@@ -43,11 +43,6 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
 
     ReadContextRequest(cursor=pages_cursor, token_budget=token_budget)
     ReadContextRequest(cursor=source_cursor, token_budget=token_budget)
-    from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDecision
-
-    DeepResearchSubagentActionDecision.model_validate(
-        {"action": "tool", "tool": "read_context", "cursor": pages_cursor, "token_budget": token_budget}
-    )
 
     class FakeChunk:
         chunk_id = "chunk-round"

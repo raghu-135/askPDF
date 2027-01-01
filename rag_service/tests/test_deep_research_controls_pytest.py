@@ -56,7 +56,7 @@ def test_read_context_request_accepts_compact_continuation_token():
         tokenizer_fingerprint="tokenizer-1",
         segment_index=1,
     )
-    req = ReadContextRequest(source_id="src_abc", cursor=token)
+    req = ReadContextRequest(cursor=token)
     assert req.cursor == token
 
 
