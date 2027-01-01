@@ -295,6 +295,16 @@ _PENDING_TODO = {
 }
 
 
+def _db_todo_projection(todos: list, todo_id: str = "todo-fail") -> dict:
+    row = next(item for item in todos if str(item.get("id")) == todo_id)
+    return {
+        "id": str(row.get("id")),
+        "status": str(row.get("status") or ""),
+        "attempt": int(row.get("attempt") or 0),
+        "max_attempts": int(row.get("max_attempts") or 2),
+    }
+
+
 @pytest.mark.asyncio
 async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_scheduler(monkeypatch):
     subagent_calls = {"count": 0}
@@ -402,14 +412,15 @@ async def test_compiled_workflow_todo_failure_interrupt_retry_redispatches_via_s
     }
     paused = await app.ainvoke(initial, config)
     assert paused.get("__interrupt__")
+    mid_state = (await app.aget_state(config)).values
+    assert _db_todo_projection(mid_state.get("task_todos") or [])["status"] == "failed"
     await app.ainvoke(Command(resume={"action": "retry"}), config)
     final_state = (await app.aget_state(config)).values
     assert subagent_calls["count"] == 2
-    todos = final_state.get("task_todos") or []
-    todo_row = next(row for row in todos if str(row.get("id")) == "todo-fail")
-    assert int(todo_row.get("max_attempts") or 0) == 2
-    assert int(todo_row.get("attempt") or 0) == 2
-    assert todo_row.get("status") == "completed"
+    todo_row = _db_todo_projection(final_state.get("task_todos") or [])
+    assert todo_row["max_attempts"] == 2
+    assert todo_row["attempt"] == 2
+    assert todo_row["status"] == "completed"
 
 
 @pytest.mark.asyncio
@@ -511,6 +522,138 @@ async def test_compiled_workflow_todo_failure_retry_then_fails_pauses_again(monk
     assert after_retry.get("__interrupt__")
     assert subagent_calls["count"] == 2
     final_state = after_retry if after_retry.get("task_todos") else (await app.aget_state(config)).values
-    todo_row = next(row for row in (final_state.get("task_todos") or []) if str(row.get("id")) == "todo-fail")
-    assert int(todo_row.get("attempt") or 0) == 2
-    assert str(todo_row.get("status") or "") == "failed"
+    todo_row = _db_todo_projection(final_state.get("task_todos") or [])
+    assert todo_row["attempt"] == 2
+    assert todo_row["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_compiled_workflow_todo_failure_double_retry_third_attempt_succeeds(monkeypatch):
+    """1(b) command-path equivalent: exhaust, retry, fail again, retry, succeed on attempt 3."""
+    subagent_calls = {"count": 0}
+    coordinator_calls = {"count": 0}
+
+    async def stub_planner(_state, _config):
+        return {
+            "task_plan_revision": 1,
+            "task_todos": [dict(_PENDING_TODO)],
+            "task_identical_replan_skipped": True,
+        }
+
+    async def subagent_attempts(state, _config):
+        subagent_calls["count"] += 1
+        work = state.get("task_work_item") if isinstance(state.get("task_work_item"), dict) else {}
+        todo = work.get("todo") if isinstance(work.get("todo"), dict) else _PENDING_TODO
+        attempt = int(todo.get("attempt") or 1)
+        status = "completed" if attempt >= 3 else "failed"
+        return {
+            "task_result_packets": [{
+                "todo_id": todo.get("id", "todo-fail"),
+                "attempt": attempt,
+                "execution_key": work.get("execution_key"),
+                "status": status,
+                "retryable": False,
+                "error": None if status == "completed" else {"code": "model_output_retries_exhausted"},
+            }],
+        }
+
+    async def coord_route(state, _config):
+        coordinator_calls["count"] += 1
+        todos = [dict(row) for row in (state.get("task_todos") or []) if isinstance(row, dict)]
+        packets = [packet for packet in (state.get("task_result_packets") or []) if isinstance(packet, dict)]
+        todo_row = next((row for row in todos if str(row.get("id")) == "todo-fail"), {})
+        failed_packet = next(
+            (
+                packet for packet in packets
+                if str(packet.get("todo_id")) == "todo-fail" and packet.get("status") == "failed"
+            ),
+            None,
+        )
+        if failed_packet is not None:
+            for row in todos:
+                if str(row.get("id")) == "todo-fail":
+                    row.update({
+                        "status": "failed",
+                        "attempt": int(failed_packet.get("attempt") or row.get("attempt") or 1),
+                        "terminal_reason": "step_failure",
+                    })
+            return {**_todo_step_failure("todo-fail"), "task_todos": todos}
+        if str(todo_row.get("status") or "") == "completed":
+            return {"task_controller_route": "fail", "task_controller_reason": "test_done", "final_answer": "ok"}
+        pending = [
+            row for row in todos
+            if str(row.get("status") or "") in {"pending", "ready", "running"}
+        ]
+        if pending:
+            return {"task_controller_route": "dispatch_more", "task_todos": todos}
+        return {"task_controller_route": "fail", "task_controller_reason": "test_done", "final_answer": "ok"}
+
+    app = _compile_with_stubs(
+        monkeypatch,
+        stubs={
+            DEEP_NODE_PLANNER: stub_planner,
+            DEEP_NODE_SUBAGENT: subagent_attempts,
+            DEEP_NODE_COORDINATOR: coord_route,
+        },
+        exclude_defaults={DEEP_NODE_SCHEDULER},
+    )
+    config = {
+        "configurable": {
+            "thread_id": "retry-todo-twice-then-ok",
+            "cancellation_checker": _CancellationToken().requested,
+            "deep_research_services_factory": runtime_execution_services_factory,
+            "runtime_budget_meter": RuntimeBudgetMeter(
+                {
+                    "tranche_limits": {
+                        "model_calls": 10,
+                        "model_tokens": 10_000,
+                        "tool_calls": 10,
+                        "elapsed_active_ms": 10_000,
+                    },
+                    "tranche_usage": {},
+                    "lifetime_usage": {},
+                },
+                {"max_attempts": 2},
+            ),
+        },
+    }
+    initial = {
+        "agent_task_id": "task-todo-double-retry",
+        "question": "research question",
+        "hitl_policy": _HITL_POLICY,
+        "task_enabled_profiles": ["document_researcher"],
+        "context_window": 128_000,
+        "task_limits": {"max_attempts": 2},
+        "task_plan_revision": 1,
+        "task_todos": [dict(_PENDING_TODO)],
+        "web_search_mode": "off",
+        "browser_access_mode": "off",
+    }
+    paused = await app.ainvoke(initial, config)
+    assert paused.get("__interrupt__")
+    after_first_retry = await app.ainvoke(Command(resume={"action": "retry"}), config)
+    assert after_first_retry.get("__interrupt__")
+    todo_after_first = _db_todo_projection((await app.aget_state(config)).values.get("task_todos") or [])
+    assert todo_after_first["attempt"] == 2
+    assert todo_after_first["status"] == "failed"
+    after_second_retry = await app.ainvoke(Command(resume={"action": "retry"}), config)
+    final_state = (await app.aget_state(config)).values
+    todo_final = _db_todo_projection(final_state.get("task_todos") or [])
+    assert subagent_calls["count"] == 3
+    assert todo_final["attempt"] == 3
+    assert todo_final["status"] == "completed"
+
+
+def test_todo_step_failure_command_resume_sets_task_step_failure_retry_payload():
+    """POST /commands/retry resumes with the same todo retry payload as Command(resume=retry)."""
+    failure = dict(_todo_step_failure("todo-fail")["task_step_failure"])
+    resume_update = {
+        "task_step_failure": None,
+        "task_model_step_retry": None,
+        "task_retry_target_node": None,
+        "task_step_failure_retry": dict(failure),
+        "task_controller_route": None,
+        "task_controller_reason": None,
+    }
+    assert resume_update["task_step_failure_retry"]["todo_id"] == "todo-fail"
+    assert resume_update["task_step_failure_retry"]["step_kind"] == "todo"

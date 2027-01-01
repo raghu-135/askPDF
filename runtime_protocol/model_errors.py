@@ -195,14 +195,6 @@ def classify_model_exception(exc: BaseException) -> Mapping[str, Any]:
         return metadata
     if isinstance(exc, ModelOutputInvalid):
         return {"code": "model_output_invalid", "retryable": True}
-    try:
-        from pydantic import ValidationError as PydanticValidationError
-    except ImportError:
-        PydanticValidationError = None  # type: ignore[misc, assignment]
-    if PydanticValidationError is not None and isinstance(exc, PydanticValidationError):
-        return {"code": "model_output_invalid", "retryable": True}
-    if isinstance(exc, json.JSONDecodeError):
-        return {"code": "model_output_invalid", "retryable": True}
     if is_context_length_error(str(exc)):
         return {"code": CONTEXT_LENGTH_EXCEEDED, "retryable": False}
     transport = classify_transport_exception(exc)

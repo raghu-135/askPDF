@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -256,6 +256,18 @@ class DeepResearchPlanProposal(BaseModel):
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+class DeepResearchSubagentFinishDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["finish"]
+
+
+class DeepResearchSubagentReadContextContinuationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["tool"]
+    tool: Literal["read_context"]
+    cursor: str = Field(max_length=READ_CONTEXT_CURSOR_MAX_LENGTH)
+
+
 class DeepResearchSubagentActionDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["tool", "finish"]
@@ -290,6 +302,25 @@ class DeepResearchSubagentActionDecision(BaseModel):
             if url and not re.match(r"^https?://", url, flags=re.IGNORECASE):
                 raise ValueError("url must be a full http:// or https:// URL")
         if self.action == "tool" and self.tool == "read_context":
+            if self.cursor and any(
+                getattr(self, key) is not None
+                for key in (
+                    "document_id",
+                    "source_id",
+                    "section_id",
+                    "pages",
+                    "char_budget",
+                    "query",
+                    "url",
+                    "level",
+                    "expansion",
+                    "max_results",
+                    "token_budget",
+                )
+            ):
+                raise ValueError(
+                    'When continuing with cursor, use the read_context continuation schema with only {"cursor": "..."}.'
+                )
             ReadContextToolArguments.model_validate(self.tool_arguments())
         return self
 
@@ -313,6 +344,13 @@ class DeepResearchSubagentActionDecision(BaseModel):
             if value is not None:
                 payload[key] = value
         return payload
+
+
+DeepResearchSubagentActionStructuredSchema = Union[
+    DeepResearchSubagentFinishDecision,
+    DeepResearchSubagentReadContextContinuationDecision,
+    DeepResearchSubagentActionDecision,
+]
 
 
 class DeepResearchSubagentResult(BaseModel):

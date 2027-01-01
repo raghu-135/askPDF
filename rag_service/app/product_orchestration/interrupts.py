@@ -149,13 +149,18 @@ def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at
         raise ValueError("pending interrupt payload must be an object")
 
     now = requested_at or utc_now()
-    normalized = compact_interrupt_value(dict(payload))
-    if not isinstance(normalized, dict):
-        normalized = {}
+    step_failure_preserved = None
+    payload_to_compact = dict(payload)
     if payload.get("type") == "task_step_failure":
         step_failure = payload.get("step_failure")
         if isinstance(step_failure, Mapping):
-            normalized["step_failure"] = json.loads(json.dumps(step_failure, ensure_ascii=True))
+            step_failure_preserved = json.loads(json.dumps(step_failure, ensure_ascii=True))
+            payload_to_compact.pop("step_failure", None)
+    normalized = compact_interrupt_value(payload_to_compact)
+    if not isinstance(normalized, dict):
+        normalized = {}
+    if step_failure_preserved is not None:
+        normalized["step_failure"] = step_failure_preserved
     if payload.get("type") == "tool_approval":
         # Authorization must display exact arguments, including whitespace and
         # nested values. The total byte limit below rejects oversized requests.
@@ -182,8 +187,16 @@ def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at
     normalized["response_schema"] = dict(response_schema) if isinstance(response_schema, dict) else {}
 
     encoded = json.dumps(normalized, ensure_ascii=True, sort_keys=True, default=str)
-    if len(encoded.encode("utf-8")) > PENDING_INTERRUPT_MAX_BYTES:
-        raise ValueError("pending interrupt payload is too large")
+    encoded_bytes = len(encoded.encode("utf-8"))
+    if encoded_bytes > PENDING_INTERRUPT_MAX_BYTES:
+        if step_failure_preserved is None:
+            raise ValueError("pending interrupt payload is too large")
+        shell = {key: value for key, value in normalized.items() if key != "step_failure"}
+        shell_bytes = len(
+            json.dumps(shell, ensure_ascii=True, sort_keys=True, default=str).encode("utf-8")
+        )
+        if shell_bytes > PENDING_INTERRUPT_MAX_BYTES:
+            raise ValueError("pending interrupt payload is too large")
     return normalized
 
 

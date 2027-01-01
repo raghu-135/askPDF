@@ -525,6 +525,29 @@ async def test_record_result_packets_persists_failure_error():
     assert todo["model_output_retry"]["attempts"] == [{"attempt": 1}]
 
 
+def test_apply_step_failure_retry_rejects_running_todo():
+    state = {
+        "task_todos": [
+            {"id": "todo-fail", "status": "running", "attempt": 1, "max_attempts": 2, "version": 1},
+        ],
+        "task_step_failure_retry": {"todo_id": "todo-fail"},
+    }
+    services = RuntimeExecutionServices(
+        todos=None,
+        artifacts=None,
+        budgets=None,
+        cancellation=type("C", (), {"requested": lambda self: False})(),
+        events=None,
+        memory=None,
+        state=state,
+    )
+    from runtime_protocol.errors import RuntimeError as AgentRuntimeError
+
+    with pytest.raises(AgentRuntimeError) as error:
+        services.apply_step_failure_retry()
+    assert error.value.code == "step_failure_retry_invalid"
+
+
 def test_apply_step_failure_retry_resets_failed_todo():
     state = {
         "task_todos": [

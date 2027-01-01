@@ -14,7 +14,12 @@ from langgraph_runtime.workflows.deep_research_nodes import (
     deep_task_synthesizer,
 )
 from langgraph_runtime.workflows import deep_research_nodes
-from langgraph_runtime.workflows.state import merge_task_todos, task_todos_replace
+from langgraph_runtime.workflows.state import (
+    TASK_TODO_USER_RETRY_RESET_KEY,
+    mark_task_todo_user_retry_reset,
+    merge_task_todos,
+    task_todos_replace,
+)
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
 from runtime_protocol.deep_research_todo import non_terminal_todo_ids
 from runtime_protocol.errors import RuntimeError as AgentRuntimeError
@@ -94,6 +99,36 @@ def test_merge_task_todos_prefers_running_over_pending():
         [{"id": "todo-1", "status": "running", "progress": 0, "attempt": 1, "plan_revision": 1}],
     )
     assert merged[0]["status"] == "running"
+
+
+def test_merge_task_todos_user_retry_reset_supersedes_terminal_status():
+    merged = merge_task_todos(
+        [
+            {
+                "id": "todo-1",
+                "status": "failed",
+                "attempt": 2,
+                "error": {"code": "model_output_retries_exhausted"},
+                "plan_revision": 1,
+            }
+        ],
+        [
+            mark_task_todo_user_retry_reset(
+                {
+                    "id": "todo-1",
+                    "status": "pending",
+                    "attempt": 3,
+                    "manual_step_failure_retry": True,
+                    "error": None,
+                    "plan_revision": 1,
+                }
+            )
+        ],
+    )
+    assert merged[0]["status"] == "pending"
+    assert merged[0]["attempt"] == 3
+    assert merged[0].get("error") is None
+    assert TASK_TODO_USER_RETRY_RESET_KEY not in merged[0]
 
 
 def test_merge_task_todos_replace_resets_failed_todo_on_new_plan_revision():

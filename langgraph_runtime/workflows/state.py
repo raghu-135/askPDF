@@ -15,6 +15,7 @@ from langgraph_runtime.workflows.node_catalog import (
 NODE_RUNTIME_CONFIG_KEY = "agent_workflow_node_runtime"
 TASK_RESULT_PACKET_CONSUME_KEY = "__consume_task_result_packets__"
 TASK_TODOS_REPLACE_KEY = "__task_todos_replace__"
+TASK_TODO_USER_RETRY_RESET_KEY = "__user_retry_reset__"
 
 
 class WorkflowBudgetExceeded(RuntimeError):
@@ -173,6 +174,8 @@ _LEGAL_TODO_STATUS_TRANSITIONS = frozenset({
     ("pending", "blocked"),
     ("pending", "cancelled"),
     ("pending", "skipped"),
+    ("failed", "pending"),
+    ("blocked", "pending"),
 })
 
 
@@ -205,6 +208,14 @@ def task_todos_stored_plan_revision(todos: List[Any] | None) -> int:
     return max(revisions) if revisions else 0
 
 
+def mark_task_todo_user_retry_reset(todo: Mapping[str, Any]) -> dict[str, Any]:
+    """Tag one todo row so the reducer applies a failed→pending user retry reset."""
+
+    row = dict(todo)
+    row[TASK_TODO_USER_RETRY_RESET_KEY] = True
+    return row
+
+
 def task_todos_replace(plan_revision: int, todos: List[Any]) -> dict[str, Any]:
     """Authoritative task_todos update for a new or refreshed plan revision."""
 
@@ -222,8 +233,26 @@ def task_todos_replace(plan_revision: int, todos: List[Any]) -> dict[str, Any]:
 
 
 def _merge_task_todo_row(left: Mapping[str, Any], right: Mapping[str, Any]) -> dict[str, Any]:
+    if right.get(TASK_TODO_USER_RETRY_RESET_KEY):
+        merged = {**dict(left), **{k: v for k, v in right.items() if k != TASK_TODO_USER_RETRY_RESET_KEY}}
+        merged.pop(TASK_TODO_USER_RETRY_RESET_KEY, None)
+        merged["status"] = str(right.get("status") or "pending")
+        merged["attempt"] = max(1, int(right.get("attempt") or left.get("attempt") or 1))
+        if "error" in right:
+            merged["error"] = right.get("error")
+        if "terminal_reason" in right:
+            merged["terminal_reason"] = right.get("terminal_reason")
+        if "result_summary" in right:
+            merged["result_summary"] = right.get("result_summary")
+        if "manual_step_failure_retry" in right:
+            merged["manual_step_failure_retry"] = right.get("manual_step_failure_retry")
+        if "progress" in right:
+            merged["progress"] = int(right.get("progress") or 0)
+        return merged
     merged = dict(left)
     for key, value in right.items():
+        if key == TASK_TODO_USER_RETRY_RESET_KEY:
+            continue
         if key == "status":
             merged["status"] = _resolve_todo_status_merge(
                 str(left.get("status") or "pending"),

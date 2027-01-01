@@ -196,7 +196,7 @@ def step_failure_from_model_output_error(
 
 def is_model_output_validation_error(exc: BaseException) -> bool:
     """Errors that should consume the shared model-output retry budget."""
-    return isinstance(exc, (ModelOutputInvalid, ValidationError, JSONDecodeError))
+    return isinstance(exc, ModelOutputInvalid)
 
 
 def is_tool_argument_validation_error(exc: BaseException) -> bool:

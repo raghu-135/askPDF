@@ -1144,10 +1144,7 @@ async def apply_runtime_task_delta(
                 if status not in allowed_subagent_statuses:
                     raise RuntimeTaskProjectionConflict(f"runtime delta contains invalid subagent status {status!r}")
                 attempt = max(1, int(packet.get("attempt") or todos[todo_id].attempt or 1))
-                manual_user_retry = bool(
-                    packet.get("manual_step_failure_retry")
-                    or todos[todo_id].attempt > int(todos[todo_id].max_attempts or 2)
-                )
+                manual_user_retry = bool(packet.get("manual_step_failure_retry"))
                 if attempt > int(todos[todo_id].max_attempts or 2) and not manual_user_retry:
                     raise RuntimeTaskProjectionConflict("runtime subagent attempt exceeds the product limit")
                 timeout_ms = int(packet.get("timeout_ms") or 180_000)

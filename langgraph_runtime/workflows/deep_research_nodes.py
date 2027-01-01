@@ -62,6 +62,7 @@ from runtime_protocol.mcp_media import (
 from langgraph_runtime.models.deep_research import (
     DeepResearchPlanProposal,
     DeepResearchSubagentActionDecision,
+    DeepResearchSubagentActionStructuredSchema,
     DeepResearchSubagentResult,
     DeepResearchTodoProposal,
     SubagentProfileId,
@@ -583,35 +584,43 @@ async def _call_model(
             active_messages = compact_message_images(active_messages, keep_last=1)
         active_messages = sanitize_messages_for_provider(active_messages)
 
-        async def _invoke_structured(current_invoke, current_messages):
-            from json import JSONDecodeError
+        def _structured_invoke_runnable(current_invoke):
+            async def structured_runnable(messages):
+                from json import JSONDecodeError
 
-            from pydantic import ValidationError
+                from pydantic import ValidationError
 
-            from runtime_protocol.model_output_invalid import ModelOutputInvalid
+                from runtime_protocol.model_output_invalid import ModelOutputInvalid
 
-            async with services.execution_span(enabled=meter_research):
                 try:
-                    return await run_cancellable(
-                        invoke_llm_for_node(
-                            current_invoke,
-                            current_messages,
-                            state=state,
-                            config=config,
-                            node=node,
-                            started=started,
-                            retry_observer=observer,
-                            retry_attempts=attempts,
-                            model_name=model_name,
-                        ),
-                        services.cancellation,
-                    )
+                    result = await current_invoke(messages)
                 except (ValidationError, JSONDecodeError) as exc:
                     if structured_schema is None:
                         raise
                     if isinstance(exc, ValidationError):
                         reraise_structured_output_validation_error(exc)
                     raise ModelOutputInvalid(str(exc)) from exc
+                if structured_schema is not None:
+                    raise_if_structured_response_invalid(result)
+                return result
+
+            return structured_runnable
+
+        async def _invoke_structured(current_invoke, current_messages):
+            return await run_cancellable(
+                invoke_llm_for_node(
+                    _structured_invoke_runnable(current_invoke),
+                    current_messages,
+                    state=state,
+                    config=config,
+                    node=node,
+                    started=started,
+                    retry_observer=observer,
+                    retry_attempts=attempts,
+                    model_name=model_name,
+                ),
+                services.cancellation,
+            )
 
         try:
             response = await _invoke_structured(invoke, active_messages)
@@ -1458,10 +1467,18 @@ def _task_control_progress_fingerprint(todos: Iterable[Mapping[str, Any]]) -> st
     return canonical_hash(rows)
 
 
-def _reconcile_orphaned_running_todos(todos: list[dict[str, Any]]) -> bool:
+def _reconcile_orphaned_running_todos(
+    todos: list[dict[str, Any]],
+    *,
+    active_execution_keys: set[str] | None = None,
+) -> bool:
     changed = False
+    active_keys = active_execution_keys or set()
     for todo in todos:
         if str(todo.get("status") or "") != "running":
+            continue
+        execution_key = str(todo.get("execution_key") or "")
+        if execution_key and execution_key in active_keys:
             continue
         todo["status"] = "failed"
         if not str(todo.get("result_summary") or "").strip():
@@ -1638,14 +1655,23 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
             "status": "running",
             "timeout_ms": item.get("timeout_ms"),
         }, state=state, work_items=work_items))
+    todos_payload = [_todo_payload(todo) for todo in todos]
+    todos_update: Any = todos_payload
+    if retry_applied_meta:
+        todos_update = task_todos_replace(plan_revision, todos_payload)
     schedule_update = {
-        "task_todos": [_todo_payload(todo) for todo in todos],
+        "task_todos": todos_update,
         "task_work_items": work_items,
         "task_subagent_history": subagent_history,
         "task_controller_route": "dispatch" if work_items else "control",
         "task_budget_usage": dict(await services.budget_snapshot()),
         "task_scheduler_idle_passes": idle_passes,
     }
+    if retry_applied_meta:
+        retry_todo_id = str(retry_applied_meta.get("todo_id") or "")
+        for entry in subagent_history:
+            if str(entry.get("todo_id") or "") == retry_todo_id:
+                entry["manual_step_failure_retry"] = True
     return {**retry_clear_update, **schedule_update}
 
 
@@ -1833,7 +1859,7 @@ For browser_navigate, include a top-level url field with a full http or https UR
                 config,
                 DEEP_NODE_SUBAGENT,
                 messages,
-                structured_schema=DeepResearchSubagentActionDecision,
+                structured_schema=DeepResearchSubagentActionStructuredSchema,
             )
             return {"content": text}
 
@@ -2389,7 +2415,13 @@ def project_task_subagent_history_entry(
         })
     status = _normalize_subagent_history_status(str(packet.get("status") or "failed"))
     todo_row = work_item.get("todo") if isinstance(work_item.get("todo"), Mapping) else {}
-    manual_retry = bool(packet.get("manual_step_failure_retry") or todo_row.get("manual_step_failure_retry"))
+    max_attempts = max(1, int(todo_row.get("max_attempts") or 2))
+    attempt = max(1, int(packet.get("attempt") or todo_row.get("attempt") or 1))
+    manual_retry = bool(
+        packet.get("manual_step_failure_retry")
+        or todo_row.get("manual_step_failure_retry")
+        or attempt > max_attempts
+    )
     projection: dict[str, Any] = {
         "todo_id": str(packet.get("todo_id") or ""),
         "attempt": max(1, int(packet.get("attempt") or 1)),
@@ -2482,7 +2514,15 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     todos = await _record_result_packets(state, config)
     if not work_items and not packets and isinstance(todos, list):
         materialized = [dict(row) for row in todos if isinstance(row, Mapping)]
-        if materialized and _reconcile_orphaned_running_todos(materialized):
+        active_execution_keys = {
+            str(item.get("execution_key") or "")
+            for item in (state.get("task_work_items") or [])
+            if isinstance(item, Mapping) and str(item.get("execution_key") or "")
+        }
+        if materialized and _reconcile_orphaned_running_todos(
+            materialized,
+            active_execution_keys=active_execution_keys,
+        ):
             todos = materialized
     context_update = await assemble_artifact_context({**state, "task_todos": todos}, config)
     cancel_requested = bool(state.get("task_cancel_requested")) or await services.cancellation.requested()

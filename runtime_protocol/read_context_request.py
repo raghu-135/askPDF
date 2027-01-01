@@ -128,10 +128,22 @@ class ReadContextToolArguments(BaseModel):
         has_pages = bool(page_list)
         has_document = bool(str(self.document_id or "").strip())
         if has_cursor:
-            if has_source or has_pages or has_document or self.expansion is not None or self.token_budget is not None:
+            extra_fields = []
+            if has_source:
+                extra_fields.append("source_id")
+            if has_document:
+                extra_fields.append("document_id")
+            if has_pages:
+                extra_fields.append("pages")
+            if self.expansion is not None:
+                extra_fields.append("expansion")
+            if self.token_budget is not None:
+                extra_fields.append("token_budget")
+            if extra_fields:
+                extras = ", ".join(extra_fields)
                 raise ValueError(
                     'When continuing with cursor, pass only {"cursor": "<continuation>"}. '
-                    "Do not combine cursor with source_id, document_id, pages, expansion, or token_budget."
+                    f"Remove extra field(s): {extras}."
                 )
             return self
         if has_source and has_pages:
