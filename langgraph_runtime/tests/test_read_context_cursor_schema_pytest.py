@@ -3,7 +3,7 @@
 from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDecision
 from runtime_protocol.read_context_cursor import encode_read_context_cursor
 from runtime_protocol.read_context_pages import MAX_READ_CONTEXT_PAGES_SPAN
-from runtime_protocol.read_context_request import ReadContextRequest
+from runtime_protocol.read_context_request import ReadContextToolArguments
 
 
 def _realistic_common(*, token_budget: int) -> dict:
@@ -29,6 +29,7 @@ def test_read_context_subagent_accepts_worst_case_realistic_cursors():
     source_cursor = encode_read_context_cursor(
         **{**common, "segment_index": 2},
         read_mode="source",
+        source_id="sec_roundtrip",
         anchor_chunk_id="c" * 32,
         expansion="section",
     )
@@ -37,6 +38,5 @@ def test_read_context_subagent_accepts_worst_case_realistic_cursors():
             action="tool",
             tool="read_context",
             cursor=cursor,
-            token_budget=token_budget,
         )
-        ReadContextRequest(cursor=cursor, token_budget=token_budget)
+        ReadContextToolArguments(cursor=cursor)

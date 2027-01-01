@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from runtime_protocol.read_context_cursor import READ_CONTEXT_CURSOR_MAX_LENGTH
-from runtime_protocol.read_context_request import ReadContextRequest
+from runtime_protocol.read_context_request import ReadContextToolArguments
 from runtime_protocol.deep_research_plan import plan_dependency_errors
 
 
@@ -268,7 +268,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
     query: Optional[str] = Field(default=None, max_length=4000)
     url: Optional[str] = Field(default=None, max_length=4000)
     level: Optional[str] = Field(default=None, max_length=32)
-    expansion: Optional[ReadContextRequest.model_fields["expansion"].annotation] = None  # type: ignore[name-defined]
+    expansion: Optional[ReadContextToolArguments.model_fields["expansion"].annotation] = None  # type: ignore[name-defined]
     max_results: Optional[int] = Field(default=None, ge=1, le=30)
     token_budget: Optional[int] = Field(default=None, ge=1, le=8000)
     cursor: Optional[str] = Field(default=None, max_length=READ_CONTEXT_CURSOR_MAX_LENGTH)
@@ -290,7 +290,7 @@ class DeepResearchSubagentActionDecision(BaseModel):
             if url and not re.match(r"^https?://", url, flags=re.IGNORECASE):
                 raise ValueError("url must be a full http:// or https:// URL")
         if self.action == "tool" and self.tool == "read_context":
-            ReadContextRequest.model_validate(self.tool_arguments())
+            ReadContextToolArguments.model_validate(self.tool_arguments())
         return self
 
     def tool_arguments(self) -> Dict[str, Any]:

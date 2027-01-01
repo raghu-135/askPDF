@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from runtime_protocol.read_context_pages import MAX_READ_CONTEXT_PAGES_SPAN, parse_pages_spec
 
-READ_CONTEXT_CURSOR_VERSION = 3
+READ_CONTEXT_CURSOR_VERSION = 4
 
 
 def format_pages_compact(pages: list[int]) -> str:
@@ -36,6 +36,7 @@ def encode_read_context_cursor(
     tokenizer_fingerprint: str,
     segment_index: int,
     read_mode: Literal["pages", "source"] = "source",
+    source_id: str | None = None,
     anchor_chunk_id: str | None = None,
     expansion: str | None = None,
     document_id: str | None = None,
@@ -58,6 +59,7 @@ def encode_read_context_cursor(
         payload["did"] = str(document_id or "")
         payload["pg"] = format_pages_compact(page_list)
     else:
+        payload["sid"] = str(source_id or "")
         payload["ac"] = str(anchor_chunk_id or "")
         payload["ex"] = str(expansion or "chunk")
     return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
@@ -88,6 +90,7 @@ def decode_read_context_cursor(value: str | None) -> dict[str, Any]:
         normalized["document_id"] = str(decoded.get("did") or "")
         normalized["pages"] = parse_pages_spec(str(decoded.get("pg") or ""))
     else:
+        normalized["source_id"] = str(decoded.get("sid") or "")
         normalized["anchor_chunk_id"] = str(decoded.get("ac") or "")
         normalized["expansion"] = str(decoded.get("ex") or "chunk")
     return normalized
@@ -112,8 +115,16 @@ def _worst_case_cursor_samples() -> list[dict[str, Any]]:
         {
             **realistic_common,
             "read_mode": "source",
+            "source_id": "sec_" + "s" * 240,
             "anchor_chunk_id": "c" * 32,
             "expansion": "section",
+        },
+        {
+            **realistic_common,
+            "read_mode": "source",
+            "source_id": "tbl_" + "t" * 240,
+            "anchor_chunk_id": "c" * 32,
+            "expansion": "table",
         },
     ]
 

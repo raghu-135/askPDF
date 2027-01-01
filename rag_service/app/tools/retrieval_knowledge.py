@@ -26,7 +26,13 @@ from app.rag.retrieval import (
     format_search_knowledge_content,
     reassemble_document_chunks_by_reading_order,
 )
-from app.tools.contracts import InspectDocumentRequest, ReadContextRequest, SearchKnowledgeRequest
+from app.tools.contracts import InspectDocumentRequest, SearchKnowledgeRequest
+from runtime_protocol.read_context_request import (
+    ReadContextRequest,
+    ReadContextToolArguments,
+    materialize_read_context_request,
+    read_context_continuation_notice,
+)
 from app.tools.context import ToolInvocationContext
 from app.tools.document_scope import scoped_files as _scoped_files
 from app.tools.services import DefaultToolServices, get_tool_services
@@ -45,22 +51,6 @@ from runtime_protocol.read_context_cursor import (
 from runtime_protocol.tool_contract import ToolErrorCode, ToolMetrics, ToolResult, validate_tool_result_payload
 
 logger = logging.getLogger(__name__)
-
-
-def _read_context_continuation_notice(
-    *,
-    token_budget: int,
-    next_cursor: str,
-    read_mode: Literal["pages", "source"],
-) -> str:
-    from runtime_protocol.read_context_request import READ_CONTEXT_CONTINUATION_TOOL_HINT
-
-    prefix = f"\n\n[Response truncated at {token_budget} tokens"
-    if read_mode == "pages":
-        prefix += ". "
-    else:
-        prefix += " or transport limits. "
-    return prefix + READ_CONTEXT_CONTINUATION_TOOL_HINT + f" Continuation cursor: {next_cursor!r}.]"
 
 
 def _pages_partial_after_segment(
@@ -124,7 +114,7 @@ def _read_context_transport_fits(
         final_warnings = list(warnings)
         if ToolWarningCode.RESPONSE_TRUNCATED.value not in final_warnings:
             final_warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
-        body += _read_context_continuation_notice(
+        body += read_context_continuation_notice(
             token_budget=token_budget,
             next_cursor=next_cursor,
             read_mode=read_mode,
@@ -1011,10 +1001,10 @@ async def _read_context_for_pages(
     }
     content = "\n\n".join(parts)
     if truncated and next_cursor:
-        content += (
-            f"\n\n[Response truncated at {token_budget} tokens. "
-            f"Call read_context again with the same document_id, pages, "
-            f"and cursor={next_cursor!r} to continue.]"
+        content += read_context_continuation_notice(
+            token_budget=token_budget,
+            next_cursor=next_cursor,
+            read_mode="pages",
         )
     gap_lines = page_coverage_gap_lines(coverage)
     artifacts = {
@@ -1039,14 +1029,12 @@ async def _read_context_for_pages(
     )
 
 
-async def read_context(request: ReadContextRequest, context: ToolInvocationContext, *, services: DefaultToolServices | None = None):
+async def read_context(arguments: ReadContextToolArguments, context: ToolInvocationContext, *, services: DefaultToolServices | None = None):
     started = tool_started()
     tool_name = "read_context"
     services = services or get_tool_services()
     try:
-        from runtime_protocol.read_context_request import split_read_context_continuation
-
-        request, continuation_cursor = split_read_context_continuation(request)
+        request, continuation_cursor = materialize_read_context_request(arguments)
         context = await _with_thread_embedding(context) or context
         if not context.thread_id or not context.embedding_model:
             return make_tool_result(tool_name=tool_name, content="No thread context found.", context=context, started=started, warnings=[ToolWarningCode.MISSING_THREAD_CONTEXT])
@@ -1196,6 +1184,7 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             str(cursor.get("manifest_id")) != manifest_id
             or str(cursor.get("generation")) != str(canonical.generation)
             or str(cursor.get("source_version")) != source_version
+            or str(cursor.get("source_id")) != str(request.source_id)
             or str(cursor.get("anchor_chunk_id")) != str(source_chunk.chunk_id)
             or str(cursor.get("expansion")) != request.expansion
             or int(cursor.get("token_budget", -1)) != int(token_budget)
@@ -1230,6 +1219,7 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                     manifest_id=manifest_id,
                     generation=str(canonical.generation),
                     source_version=source_version,
+                    source_id=str(request.source_id or ""),
                     anchor_chunk_id=str(source_chunk.chunk_id),
                     expansion=request.expansion,
                     token_budget=token_budget,
@@ -1278,6 +1268,7 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
                 manifest_id=manifest_id,
                 generation=str(canonical.generation),
                 source_version=source_version,
+                source_id=str(request.source_id or ""),
                 anchor_chunk_id=str(source_chunk.chunk_id),
                 expansion=request.expansion,
                 token_budget=token_budget,
@@ -1287,10 +1278,10 @@ async def read_context(request: ReadContextRequest, context: ToolInvocationConte
             if truncated_source else None
         )
         if truncated_source and next_cursor:
-            content += (
-                f"\n\n[Response truncated at {token_budget} tokens or transport limits. "
-                f"Call read_context again with the same source_id, expansion, "
-                f"and cursor={next_cursor!r} to continue.]"
+            content += read_context_continuation_notice(
+                token_budget=token_budget,
+                next_cursor=next_cursor,
+                read_mode="source",
             )
         artifacts = {
             "expansion": request.expansion,

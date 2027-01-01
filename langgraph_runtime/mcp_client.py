@@ -188,10 +188,10 @@ class _ResearchCanvasArguments(BaseModel):
 
 
 def _argument_model(tool_name: str) -> type[BaseModel]:
-    from runtime_protocol.read_context_request import ReadContextRequest
+    from runtime_protocol.read_context_request import ReadContextToolArguments
 
     if tool_name == "read_context":
-        return ReadContextRequest
+        return ReadContextToolArguments
     return _ARGUMENT_MODELS.get(tool_name, _OpenArguments)
 
 

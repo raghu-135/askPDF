@@ -28,12 +28,13 @@ def test_worst_case_cursors_fit_shared_schema_limit():
     source_cursor = encode_read_context_cursor(
         **_realistic_common(),
         read_mode="source",
+        source_id="sec_" + "y" * 20,
         anchor_chunk_id="chunk-" + "y" * 24,
         expansion="section",
     )
     assert len(pages_cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
     assert len(source_cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
-    ReadContextRequest(cursor=pages_cursor, token_budget=8000)
+    ReadContextRequest(cursor=pages_cursor)
     ReadContextRequest(cursor=source_cursor)
 
 

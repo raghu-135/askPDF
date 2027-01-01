@@ -1121,31 +1121,39 @@ async def apply_command(
         return task, command, False
 
 
-async def apply_interrupt_step_retry_command(
+async def find_task_command_by_idempotency(
+    task_id: str,
+    *,
+    action: str,
+    idempotency_key: str,
+) -> AgentTaskCommand | None:
+    async with async_session_maker() as session:
+        return (
+            await session.execute(
+                select(AgentTaskCommand).where(
+                    AgentTaskCommand.task_id == task_id,
+                    AgentTaskCommand.action == action,
+                    AgentTaskCommand.idempotency_key == idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+
+
+async def record_interrupt_step_retry_command(
     task_id: str,
     *,
     idempotency_key: str,
     expected_version: int,
     actor_id: Optional[str] = None,
-) -> tuple[AgentTask, AgentTaskCommand, bool]:
+    result: Optional[dict[str, Any]] = None,
+) -> tuple[AgentTask, AgentTaskCommand]:
     async with async_session_maker() as session:
         async with session.begin():
-            duplicate = (
-                await session.execute(
-                    select(AgentTaskCommand).where(
-                        AgentTaskCommand.task_id == task_id,
-                        AgentTaskCommand.action == "retry",
-                        AgentTaskCommand.idempotency_key == idempotency_key,
-                    )
-                )
-            ).scalar_one_or_none()
             task = (
                 await session.execute(select(AgentTask).where(AgentTask.id == task_id).with_for_update())
             ).scalar_one_or_none()
             if task is None:
                 raise AgentTaskConflict("task_not_found", "Agent task not found")
-            if duplicate:
-                return task, duplicate, True
             if task.version != expected_version:
                 raise AgentTaskConflict(
                     "task_version_conflict",
@@ -1183,18 +1191,17 @@ async def apply_interrupt_step_retry_command(
             now = utc_now()
             task.version += 1
             task.updated_at = now
-            command.status = "accepted"
+            command_result = {
+                "task_id": task.id,
+                "status": task.status,
+                "version": task.version,
+                "interrupt_type": pending.get("type"),
+                **dict(result or {}),
+            }
+            command.status = "completed"
             command.result_version = task.version
-            replace_jsonb_field(
-                command,
-                "result_json",
-                {
-                    "task_id": task.id,
-                    "status": task.status,
-                    "version": task.version,
-                    "interrupt_type": pending.get("type"),
-                },
-            )
+            replace_jsonb_field(command, "result_json", command_result)
+            command.completed_at = now
             await _append_event(
                 session,
                 task,
@@ -1210,7 +1217,7 @@ async def apply_interrupt_step_retry_command(
             )
         await session.refresh(task)
         await session.refresh(command)
-        return task, command, False
+        return task, command
 
 
 async def complete_control_command(command_id: str, *, result: dict[str, Any] | None = None, rejected: bool = False) -> None:

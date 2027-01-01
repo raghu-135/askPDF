@@ -37,12 +37,13 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
     source_cursor = encode_read_context_cursor(
         **{**common, "segment_index": 2},
         read_mode="source",
+        source_id="chunk-round",
         anchor_chunk_id="chunk-round",
         expansion="chunk",
     )
 
-    ReadContextRequest(cursor=pages_cursor, token_budget=token_budget)
-    ReadContextRequest(cursor=source_cursor, token_budget=token_budget)
+    ReadContextRequest(cursor=pages_cursor)
+    ReadContextRequest(cursor=source_cursor)
 
     class FakeChunk:
         chunk_id = "chunk-round"
@@ -127,17 +128,11 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
     assert mcp_pages["isError"] is False
 
     context = ToolInvocationContext(thread_id="thread-1", embedding_model="embed-model")
-    continued_pages = await read_context(
-        ReadContextRequest(cursor=pages_cursor, token_budget=80),
-        context,
-    )
+    continued_pages = await read_context(ReadContextRequest(cursor=pages_cursor), context)
     assert continued_pages.ok is True
     assert continued_pages.content
 
-    continued_source = await read_context(
-        ReadContextRequest(cursor=source_cursor, token_budget=token_budget),
-        context,
-    )
+    continued_source = await read_context(ReadContextRequest(cursor=source_cursor), context)
     assert continued_source.ok is True
     assert continued_source.content
 
@@ -145,7 +140,7 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         "tools/call",
         {
             "name": "read_context",
-            "arguments": {"cursor": source_cursor, "token_budget": token_budget},
+            "arguments": {"cursor": source_cursor},
         },
     )
     with pytest.raises(ValueError, match="only cursor"):

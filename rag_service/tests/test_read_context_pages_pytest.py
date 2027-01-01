@@ -210,10 +210,7 @@ async def test_read_context_page_mode_continuation_cursor(monkeypatch):
     cursor = first_payload["artifacts"]["continuation"]
     assert cursor
 
-    second = await read_context(
-        ReadContextRequest(cursor=cursor, token_budget=50),
-        context,
-    )
+    second = await read_context(ReadContextRequest(cursor=cursor), context)
     second_payload = normalize_tool_result(second.to_json(), tool_name="read_context")
     assert second_payload["ok"] is True
     assert len(second_payload["content"]) > 0
@@ -282,6 +279,6 @@ async def test_read_context_pages_mode_transport_preview_handles_long_continuati
     cursor = payload["artifacts"].get("continuation")
     assert cursor
     assert len(cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
-    ReadContextRequest(cursor=cursor, token_budget=80)
+    ReadContextRequest(cursor=cursor)
     assert cursor in payload["content"]
     assert payload["artifacts"].get("truncated") is True

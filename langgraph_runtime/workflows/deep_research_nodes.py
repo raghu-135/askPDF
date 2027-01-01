@@ -746,13 +746,9 @@ def _subagent_tool_argument_hints(permitted: tuple[str, ...]) -> list[dict[str, 
             "enums": contract.get("enums") or {},
         }
         if tool_name == "read_context":
-            from runtime_protocol.read_context_request import READ_CONTEXT_CONTINUATION_TOOL_HINT
+            from runtime_protocol.read_context_request import read_context_registry_default_prompt
 
-            entry["notes"] = (
-                "Provide exactly one target: source_id (optional expansion) OR document_id with pages. "
-                "Use token_budget (not char_budget). "
-                + READ_CONTEXT_CONTINUATION_TOOL_HINT
-            )
+            entry["notes"] = read_context_registry_default_prompt()
         if tool_name == "browser_navigate":
             entry["notes"] = (
                 "url must be a full http:// or https:// URL. Never pass a search query or page title."
@@ -1721,16 +1717,25 @@ def _subagent_tool_observations(outputs: Iterable[Mapping[str, Any]]) -> list[di
                 "tool": "read_context",
                 "cursor": continuation,
             }
-            from runtime_protocol.read_context_request import READ_CONTEXT_CONTINUATION_TOOL_HINT
+            from runtime_protocol.read_context_request import (
+                read_context_continuation_json_example,
+                READ_CONTEXT_CONTINUATION_TOOL_HINT,
+            )
 
             entry["continuation_hint"] = (
                 "Output truncated. "
                 + READ_CONTEXT_CONTINUATION_TOOL_HINT
                 + " Required shape: "
                 + json.dumps(
-                    {"action": "tool", "tool": "read_context", "cursor": continuation},
+                    {
+                        "action": "tool",
+                        "tool": "read_context",
+                        "cursor": continuation,
+                    },
                     ensure_ascii=True,
                 )
+                + " or tool args "
+                + read_context_continuation_json_example(continuation)
             )
         observations.append(entry)
     return observations

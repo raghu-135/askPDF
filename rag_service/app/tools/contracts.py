@@ -74,7 +74,10 @@ class InspectDocumentRequest(BaseModel):
         return value
 
 
-from runtime_protocol.read_context_request import ReadContextRequest  # noqa: E402
+from runtime_protocol.read_context_request import ReadContextToolArguments  # noqa: E402
+
+# Historical import name for MCP wire arguments in tests and handlers.
+ReadContextRequest = ReadContextToolArguments
 
 
 class TimelineRequest(QueryRequest):

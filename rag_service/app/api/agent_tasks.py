@@ -438,6 +438,33 @@ async def command_agent_task(
             status_code=409,
             detail={"code": "workflow_contract_invalidated", "retryable": False},
         )
+    interrupt_step_failure_retry = False
+    interrupt_step_failure_run = None
+    if action == "retry":
+        interrupt_step_failure_run = await repository.get_task_run(task.id)
+        pending = (
+            dict(interrupt_step_failure_run.pending_interrupt_json or {})
+            if interrupt_step_failure_run is not None
+            else {}
+        )
+        if (
+            interrupt_step_failure_run is not None
+            and pending.get("status") == "pending"
+            and pending.get("type") == "task_step_failure"
+        ):
+            interrupt_step_failure_retry = True
+            duplicate_command = await repository.find_task_command_by_idempotency(
+                task.id,
+                action="retry",
+                idempotency_key=idempotency_key,
+            )
+            if duplicate_command is not None:
+                task = await repository.get_task(task.id) or task
+                return {
+                    "task": await _task_payload(task),
+                    "command_id": duplicate_command.id,
+                    "duplicate": True,
+                }
     if action != "cancel":
         require_valid_task_contract(task)
     await _require_task_capability(task, action)
@@ -461,46 +488,39 @@ async def command_agent_task(
         except AgentRuntimeError as exc:
             if not cancellation_submission_deferred(exc):
                 raise HTTPException(status_code=409, detail=exc.to_dict()) from exc
-    if action == "retry":
-        run = await repository.get_task_run(task.id)
+    if interrupt_step_failure_retry:
+        run = interrupt_step_failure_run
         pending = dict(run.pending_interrupt_json or {}) if run is not None else {}
-        if (
-            run is not None
-            and pending.get("status") == "pending"
-            and pending.get("type") == "task_step_failure"
-        ):
-            try:
-                task, command, duplicate = await repository.apply_interrupt_step_retry_command(
-                    task.id,
-                    idempotency_key=idempotency_key,
-                    expected_version=req.expected_version,
-                    actor_id=current_principal(),
-                )
-            except repository.AgentTaskConflict as exc:
-                raise _conflict(exc) from exc
-            if not duplicate:
-                await AgentRunService().resume_agent_run(
-                    run.id,
-                    interrupt_id=str(pending.get("interrupt_id") or ""),
-                    action="retry",
-                    resume_token=pending.get("resume_token"),
-                    resume_version=int(pending.get("resume_version") or 1),
-                    expected_thread_id=thread_id,
-                    client_metadata={"source": "agent_task_command_retry"},
-                )
-                await repository.complete_control_command(
-                    command.id,
-                    result={
-                        "task_id": task.id,
-                        "run_id": run.id,
-                        "status": task.status,
-                        "version": task.version,
-                        "action": "retry",
-                        "interrupt_type": "task_step_failure",
-                    },
-                )
-                task = await repository.get_task(task.id) or task
-            return {"task": await _task_payload(task), "command_id": command.id, "duplicate": duplicate}
+        try:
+            await AgentRunService().resume_agent_run(
+                run.id,
+                interrupt_id=str(pending.get("interrupt_id") or ""),
+                action="retry",
+                resume_token=pending.get("resume_token"),
+                resume_version=int(pending.get("resume_version") or 1),
+                expected_thread_id=thread_id,
+                client_metadata={"source": "agent_task_command_retry"},
+            )
+        except AgentRuntimeError as exc:
+            raise HTTPException(
+                status_code=503 if exc.retryable else 409,
+                detail=exc.to_dict(),
+            ) from exc
+        try:
+            task, command = await repository.record_interrupt_step_retry_command(
+                task.id,
+                idempotency_key=idempotency_key,
+                expected_version=req.expected_version,
+                actor_id=current_principal(),
+                result={
+                    "run_id": run.id,
+                    "action": "retry",
+                    "interrupt_type": "task_step_failure",
+                },
+            )
+        except repository.AgentTaskConflict as exc:
+            raise _conflict(exc) from exc
+        return {"task": await _task_payload(task), "command_id": command.id, "duplicate": False}
     try:
         expected_version = req.expected_version
         task, command, duplicate = await repository.apply_command(
