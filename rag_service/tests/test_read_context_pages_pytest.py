@@ -221,21 +221,24 @@ async def test_read_context_page_mode_continuation_cursor(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_read_context_pages_mode_transport_preview_handles_long_continuation_cursor(monkeypatch):
-    """Pages-mode cursors exceed 512 chars when requested_pages is wide; preview must still validate."""
+    """Wide page ranges with realistic manifest ids must produce cursors within the shared limit."""
+    from runtime_protocol.read_context_cursor import READ_CONTEXT_CURSOR_MAX_LENGTH
+    from runtime_protocol.read_context_pages import MAX_READ_CONTEXT_PAGES_SPAN
+
     long_text = " ".join(f"w{index}" for index in range(120))
     chunks = [
         FakeChunk(chunk_id=f"c{page}", order=page, page=page, text=long_text, file_hash="doc1")
-        for page in range(1, 11)
+        for page in range(1, MAX_READ_CONTEXT_PAGES_SPAN + 1)
     ]
 
     class FakeManifest:
-        manifest_id = "manifest-wide-pages"
-        source_version = "v1"
+        manifest_id = "12345678-1234-5678-9012-123456789abc"
+        source_version = "s" * 64
         chunking_fingerprint = "cfp"
 
     class FakeCanonical:
         status = "completed"
-        generation = "gen1"
+        generation = "g" * 32
         extraction_fingerprint = "ext"
 
     async def fake_scoped_files(context, *, requested=None, services=None, **kwargs):
@@ -278,5 +281,12 @@ async def test_read_context_pages_mode_transport_preview_handles_long_continuati
     validate_tool_result_payload(payload)
     cursor = payload["artifacts"].get("continuation")
     assert cursor
-    assert len(cursor) >= 500
+    assert len(cursor) <= READ_CONTEXT_CURSOR_MAX_LENGTH
+    ReadContextRequest(
+        document_id="doc1",
+        pages=requested,
+        token_budget=80,
+        cursor=cursor,
+    )
     assert cursor in payload["content"]
+    assert payload["artifacts"].get("truncated") is True

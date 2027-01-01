@@ -42,7 +42,7 @@ def test_read_context_request_rejects_invalid_cursors():
             ReadContextRequest(source_id="src_abc", cursor=cursor)
 
 
-def test_read_context_request_accepts_v2_continuation_token():
+def test_read_context_request_accepts_compact_continuation_token():
     from app.tools.contracts import ReadContextRequest
     from app.tools.retrieval_knowledge import _context_cursor
 

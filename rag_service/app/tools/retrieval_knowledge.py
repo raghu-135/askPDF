@@ -6,12 +6,19 @@ import base64
 import json
 import logging
 import re
+import time
 from collections import defaultdict
 from dataclasses import replace
 from typing import Any, Literal, Mapping
 
 from runtime_protocol.evidence_contract import evidence_segment
-from app.agent.tool_contract import ToolWarningCode, make_tool_error_result, make_tool_result, tool_started
+from app.agent.tool_contract import (
+    ToolWarningCode,
+    make_tool_error_result,
+    make_tool_result,
+    tool_started,
+    tool_trace,
+)
 from app.db.repositories.canonical_document_repo import get_canonical_document_repo
 from app.rag.retrieval import (
     _combine_group_bodies,
@@ -31,7 +38,11 @@ from runtime_protocol.read_context_pages import (
     printed_page_labels,
 )
 
-from runtime_protocol.tool_contract import ToolErrorCode, ToolResult, validate_tool_result_payload
+from runtime_protocol.read_context_cursor import (
+    decode_read_context_cursor as _context_cursor_payload,
+    encode_read_context_cursor as _context_cursor,
+)
+from runtime_protocol.tool_contract import ToolErrorCode, ToolMetrics, ToolResult, validate_tool_result_payload
 
 logger = logging.getLogger(__name__)
 
@@ -104,12 +115,16 @@ def _read_context_transport_fits(
     read_mode: Literal["pages", "source"],
     next_cursor: str | None,
 ) -> bool:
+    from datetime import timedelta
+
+    from app.time_utils import iso_utc_z, utc_now
+
     body = str(content or "")
     final_artifacts = dict(artifacts)
-    final_warnings = list(warnings)
     if next_cursor:
         final_artifacts["continuation"] = next_cursor
         final_artifacts["truncated"] = True
+        final_warnings = list(warnings)
         if ToolWarningCode.RESPONSE_TRUNCATED.value not in final_warnings:
             final_warnings.append(ToolWarningCode.RESPONSE_TRUNCATED.value)
         body += _read_context_continuation_notice(
@@ -117,14 +132,28 @@ def _read_context_transport_fits(
             next_cursor=next_cursor,
             read_mode=read_mode,
         )
-    preview = make_tool_result(
-        tool_name=tool_name,
+    else:
+        final_artifacts["continuation"] = None
+        final_artifacts["truncated"] = False
+        final_warnings = list(warnings)
+    source_items = [item for item in sources if isinstance(item, dict)]
+    completed_at = utc_now()
+    trace = tool_trace(tool_name, context=context)
+    if started is not None:
+        trace.start_time = iso_utc_z(completed_at - timedelta(milliseconds=(time.perf_counter() - started) * 1000))
+        trace.end_time = iso_utc_z(completed_at)
+    preview = ToolResult(
+        ok=True,
         content=body,
-        context=context,
-        started=started,
-        sources=sources[:200],
+        sources=source_items,
         artifacts=final_artifacts,
         warnings=final_warnings,
+        metrics=ToolMetrics(
+            result_chars=len(body),
+            source_count=len(source_items),
+            warning_count=len(final_warnings),
+        ),
+        trace=trace,
     )
     try:
         validate_tool_result_payload(preview.model_dump(mode="json", exclude_none=False))
@@ -159,53 +188,6 @@ def _cursor(offset: int) -> str:
     return base64.urlsafe_b64encode(json.dumps({"offset": max(0, offset)}, separators=(",", ":")).encode()).decode()
 
 
-def _context_cursor(
-    *,
-    manifest_id: str,
-    generation: str,
-    source_version: str,
-    token_budget: int,
-    tokenizer_fingerprint: str,
-    segment_index: int,
-    read_mode: str = "source",
-    anchor_chunk_id: str | None = None,
-    expansion: str | None = None,
-    document_id: str | None = None,
-    pages: list[int] | None = None,
-) -> str:
-    payload: dict[str, Any] = {
-        "version": 2,
-        "kind": "read_context",
-        "read_mode": read_mode,
-        "manifest_id": manifest_id,
-        "generation": generation,
-        "source_version": source_version,
-        "token_budget": int(token_budget),
-        "tokenizer_fingerprint": tokenizer_fingerprint,
-        "segment_index": max(0, int(segment_index)),
-    }
-    if read_mode == "pages":
-        payload["document_id"] = str(document_id or "")
-        payload["pages"] = list(pages or [])
-    else:
-        payload["anchor_chunk_id"] = str(anchor_chunk_id or "")
-        payload["expansion"] = str(expansion or "chunk")
-    return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode()
-
-
-def _context_cursor_payload(value: str | None) -> dict[str, Any]:
-    if not value:
-        return {"segment_index": 0}
-    try:
-        decoded = json.loads(base64.urlsafe_b64decode(value.encode("ascii")).decode("utf-8"))
-    except Exception as exc:
-        raise ValueError("invalid context continuation cursor") from exc
-    if not isinstance(decoded, dict) or decoded.get("kind") != "read_context" or decoded.get("version") != 2:
-        raise ValueError("invalid context continuation cursor")
-    decoded["segment_index"] = max(0, int(decoded.get("segment_index", 0)))
-    if "read_mode" not in decoded:
-        decoded["read_mode"] = "source"
-    return decoded
 
 
 def _normalise_pages(value: Any) -> list[int]:
@@ -947,7 +929,7 @@ async def _read_context_for_pages(
             preview_artifacts["coverage_gaps"] = gap_lines_preview
         if not _read_context_transport_fits(
             content=candidate,
-            sources=provisional_sources[:200],
+            sources=provisional_sources,
             warnings=[ToolWarningCode.RESPONSE_TRUNCATED.value] if preview_next_cursor else [],
             artifacts=preview_artifacts,
             tool_name=tool_name,
@@ -1053,7 +1035,7 @@ async def _read_context_for_pages(
         content=content or "No text was indexed for the requested page range.",
         context=context,
         started=started,
-        sources=sources[:200],
+        sources=sources,
         artifacts=artifacts,
         warnings=warnings,
     )

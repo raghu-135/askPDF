@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from runtime_protocol.read_context_pages import parse_pages_spec
+from runtime_protocol.read_context_cursor import READ_CONTEXT_CURSOR_MAX_LENGTH
 
 _READ_CONTEXT_CURSOR_PARAM_NAMES = frozenset({
     "cursor",
@@ -31,6 +32,8 @@ def _validate_read_context_cursor(value: str) -> str:
         raise ValueError("cursor must be a read_context continuation token, not a parameter name")
     if stripped.isdigit():
         raise ValueError("cursor must be a read_context continuation token, not a numeric offset")
+    if len(stripped) > READ_CONTEXT_CURSOR_MAX_LENGTH:
+        raise ValueError("cursor exceeds the read_context continuation token limit")
     return stripped
 
 
@@ -40,7 +43,7 @@ class ReadContextRequest(BaseModel):
     pages: str | int | list[int] | None = None
     expansion: Literal["chunk", "section", "table"] = "chunk"
     token_budget: int = Field(default=2000, ge=1, le=8000)
-    cursor: str | None = Field(default=None, max_length=512)
+    cursor: str | None = Field(default=None, max_length=READ_CONTEXT_CURSOR_MAX_LENGTH)
 
     @field_validator("cursor", mode="before")
     @classmethod

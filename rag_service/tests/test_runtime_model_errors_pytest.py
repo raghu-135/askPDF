@@ -56,6 +56,19 @@ def test_classify_openai_api_timeout_error_from_failed_request():
     assert "timed out after 600" in payload["safe_message"].casefold()
 
 
+def test_classify_connect_timeout_uses_connect_timeout_component():
+    import httpx
+
+    from runtime_protocol.model_errors import classify_transport_exception
+
+    request = httpx.Request("POST", "http://example/v1/chat/completions")
+    request.extensions = {"timeout": httpx.Timeout(600.0, connect=15.0)}
+    exc = httpx.ConnectTimeout("connect timed out", request=request)
+    classified = classify_transport_exception(exc)
+    assert classified is not None
+    assert classified["timeout_seconds"] == 15
+
+
 def test_classify_transport_exception_follows_httpx_cause_from_openai_wrapper():
     import httpx
 

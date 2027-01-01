@@ -55,20 +55,32 @@ def redact_provider_error_text(message: str) -> str:
     return text
 
 
-def _timeout_seconds_from_httpx_config(value: Any) -> int | None:
+def _timeout_seconds_from_httpx_config(value: Any, *, component: str | None = None) -> int | None:
     if value is None:
         return None
+    if component and isinstance(value, Mapping):
+        return _timeout_seconds_from_httpx_config(value.get(component))
+    if component and not isinstance(value, (int, float, Mapping)):
+        component_value = getattr(value, component, None)
+        if component_value is not None:
+            try:
+                seconds = float(component_value)
+            except (TypeError, ValueError):
+                return None
+            return int(seconds) if math.isfinite(seconds) and seconds > 0 else None
     if isinstance(value, (int, float)):
         seconds = float(value)
         return int(seconds) if math.isfinite(seconds) and seconds > 0 else None
     read = getattr(value, "read", None)
-    if read is not None:
+    if read is not None and component in (None, "read"):
         try:
             seconds = float(read)
         except (TypeError, ValueError):
             return None
         return int(seconds) if math.isfinite(seconds) and seconds > 0 else None
     if isinstance(value, Mapping):
+        if component:
+            return _timeout_seconds_from_httpx_config(value.get(component))
         for key in ("read", "pool", "connect", "write"):
             nested = _timeout_seconds_from_httpx_config(value.get(key))
             if nested is not None:
@@ -85,6 +97,25 @@ def _exception_cause_chain(exc: BaseException) -> list[BaseException]:
         chain.append(current)
         current = current.__cause__
     return chain
+
+
+def _httpx_timeout_component(exc: BaseException) -> str | None:
+    try:
+        import httpx
+    except ImportError:
+        return None
+    for item in _exception_cause_chain(exc):
+        if isinstance(item, httpx.ConnectTimeout):
+            return "connect"
+        if isinstance(item, httpx.ReadTimeout):
+            return "read"
+        if isinstance(item, httpx.WriteTimeout):
+            return "write"
+        if isinstance(item, httpx.PoolTimeout):
+            return "pool"
+        if isinstance(item, httpx.TimeoutException):
+            return "read"
+    return None
 
 
 def _timeout_request_exception(exc: BaseException) -> BaseException | None:
@@ -110,14 +141,15 @@ def _timeout_seconds_from_failed_request(exc: BaseException) -> int | None:
     timeout_exc = _timeout_request_exception(exc)
     if timeout_exc is None:
         return None
+    component = _httpx_timeout_component(exc) or "read"
     request = getattr(timeout_exc, "request", None)
     if request is not None:
         extensions = getattr(request, "extensions", None)
         if isinstance(extensions, dict):
-            seconds = _timeout_seconds_from_httpx_config(extensions.get("timeout"))
+            seconds = _timeout_seconds_from_httpx_config(extensions.get("timeout"), component=component)
             if seconds is not None:
                 return seconds
-    return _timeout_seconds_from_httpx_config(getattr(timeout_exc, "timeout", None))
+    return _timeout_seconds_from_httpx_config(getattr(timeout_exc, "timeout", None), component=component)
 
 
 def classify_transport_exception(exc: BaseException) -> Mapping[str, Any] | None:

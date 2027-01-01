@@ -30,6 +30,7 @@ RUNTIME_PROTOCOL_UNIT_TEST_TARGETS = (
     REPO_DIR / "runtime_protocol" / "tests" / "test_research_gaps.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_deep_research_todo_pytest.py",
     REPO_DIR / "runtime_protocol" / "tests" / "test_errors_sanitized_pytest.py",
+    REPO_DIR / "runtime_protocol" / "tests" / "test_read_context_cursor_pytest.py",
 )
 
 UNIT_TEST_FILES = [
@@ -84,6 +85,7 @@ UNIT_TEST_FILES = [
     "test_deep_research_controls_pytest.py",
     "test_browser_researcher_milestone_4b_pytest.py",
     "test_read_context_pages_pytest.py",
+    "test_read_context_cursor_roundtrip_pytest.py",
     "test_result_review_canvas_gate_pytest.py",
     "test_delivery_gap_evidence_pytest.py",
     "test_todo_immutable_plan_fields_pytest.py",
