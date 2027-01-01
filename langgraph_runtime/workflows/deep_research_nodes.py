@@ -304,6 +304,7 @@ DEEP_NODE_SYNTHESIZER = "deep_task_synthesizer"
 _DEEP_SCHEDULER_SUCCESS_STATUSES = frozenset({"completed", "skipped", "completed_with_warnings"})
 _DEEP_SCHEDULER_NON_TERMINAL_STATUSES = frozenset({"pending", "ready", "running"})
 _DEEP_SCHEDULER_MAX_IDLE_PASSES = 3
+_DEEP_CONTROL_MAX_STALL_CYCLES = 2
 DEEP_NODE_CRITIC = "evidence_critic"
 DEEP_RESEARCH_POLICY = get_deep_research_policy()
 
@@ -583,21 +584,34 @@ async def _call_model(
         active_messages = sanitize_messages_for_provider(active_messages)
 
         async def _invoke_structured(current_invoke, current_messages):
+            from json import JSONDecodeError
+
+            from pydantic import ValidationError
+
+            from runtime_protocol.model_output_invalid import ModelOutputInvalid
+
             async with services.execution_span(enabled=meter_research):
-                return await run_cancellable(
-                    invoke_llm_for_node(
-                        current_invoke,
-                        current_messages,
-                        state=state,
-                        config=config,
-                        node=node,
-                        started=started,
-                        retry_observer=observer,
-                        retry_attempts=attempts,
-                        model_name=model_name,
-                    ),
-                    services.cancellation,
-                )
+                try:
+                    return await run_cancellable(
+                        invoke_llm_for_node(
+                            current_invoke,
+                            current_messages,
+                            state=state,
+                            config=config,
+                            node=node,
+                            started=started,
+                            retry_observer=observer,
+                            retry_attempts=attempts,
+                            model_name=model_name,
+                        ),
+                        services.cancellation,
+                    )
+                except (ValidationError, JSONDecodeError) as exc:
+                    if structured_schema is None:
+                        raise
+                    if isinstance(exc, ValidationError):
+                        reraise_structured_output_validation_error(exc)
+                    raise ModelOutputInvalid(str(exc)) from exc
 
         try:
             response = await _invoke_structured(invoke, active_messages)
@@ -1430,6 +1444,32 @@ def _raise_scheduler_no_progress(
     )
 
 
+def _task_control_progress_fingerprint(todos: Iterable[Mapping[str, Any]]) -> str:
+    rows = sorted(
+        (
+            str(todo.get("id") or ""),
+            str(todo.get("status") or ""),
+            int(todo.get("attempt") or 0),
+            int(todo.get("version") or 0),
+        )
+        for todo in todos
+        if isinstance(todo, Mapping) and str(todo.get("id") or "")
+    )
+    return canonical_hash(rows)
+
+
+def _reconcile_orphaned_running_todos(todos: list[dict[str, Any]]) -> bool:
+    changed = False
+    for todo in todos:
+        if str(todo.get("status") or "") != "running":
+            continue
+        todo["status"] = "failed"
+        if not str(todo.get("result_summary") or "").strip():
+            todo["result_summary"] = "dispatch_orphaned"
+        changed = True
+    return changed
+
+
 def _guard_scheduler_no_progress(
     state: Dict[str, Any],
     *,
@@ -1461,6 +1501,8 @@ def _clear_model_step_retry_flags(state: Mapping[str, Any]) -> dict[str, Any]:
 
 async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> Dict[str, Any]:
     services = services_from_config(config, state)
+    retry_applied_meta: dict[str, Any] | None = None
+    retry_clear_update: dict[str, Any] = {}
     if isinstance(state.get("task_step_failure_retry"), Mapping):
         retry_payload = state.get("task_step_failure_retry")
         step_kind = str((retry_payload or {}).get("step_kind") or STEP_KIND_TODO)
@@ -1471,32 +1513,16 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
                 retryable=False,
                 details={"step_id": (retry_payload or {}).get("step_id")},
             )
-        retry_meta = services.apply_step_failure_retry()
-        task_id = str(state.get("agent_task_id") or "")
-        affected_ids = {
-            str(value) for value in (retry_meta.get("affected_todo_ids") or [retry_meta.get("todo_id")]) if value
-        }
-        todos = await services.list_todos(task_id)
-        todo_payloads: list[dict[str, Any]] = []
-        for todo in todos:
-            payload = _todo_payload(todo)
-            if str(todo.id) in affected_ids:
-                payload["manual_step_failure_retry"] = True
-                if str(todo.id) == str(retry_meta.get("todo_id")):
-                    payload["terminal_reason"] = None
-                    payload["result_summary"] = None
-            todo_payloads.append(payload)
-        return {
+        retry_applied_meta = services.apply_step_failure_retry()
+        retry_clear_update = {
             "task_step_failure_retry": None,
             "task_step_failure": None,
             "task_controller_route": None,
             "task_controller_reason": None,
-            "task_todos": task_todos_replace(
-                int(state.get("task_plan_revision") or 0),
-                todo_payloads,
-            ),
-            "task_work_items": [],
-            "task_step_failure_retry_applied": retry_meta,
+            "task_step_failure_retry_applied": retry_applied_meta,
+            "task_scheduler_idle_passes": 0,
+            "task_control_stall_cycles": 0,
+            "task_control_progress_fingerprint": None,
         }
     limits = state.get("task_limits") if isinstance(state.get("task_limits"), dict) else {}
     boundary = await services.budget_boundary()
@@ -1612,7 +1638,7 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
             "status": "running",
             "timeout_ms": item.get("timeout_ms"),
         }, state=state, work_items=work_items))
-    return {
+    schedule_update = {
         "task_todos": [_todo_payload(todo) for todo in todos],
         "task_work_items": work_items,
         "task_subagent_history": subagent_history,
@@ -1620,6 +1646,7 @@ async def deep_task_scheduler(state: Dict[str, Any], config: RunnableConfig) -> 
         "task_budget_usage": dict(await services.budget_snapshot()),
         "task_scheduler_idle_passes": idle_passes,
     }
+    return {**retry_clear_update, **schedule_update}
 
 
 def deep_task_dispatch_sends(state: Dict[str, Any]) -> list[Send] | str:
@@ -2361,6 +2388,8 @@ def project_task_subagent_history_entry(
             "tools": list(_permitted_profile_tools(state, profile_id)),
         })
     status = _normalize_subagent_history_status(str(packet.get("status") or "failed"))
+    todo_row = work_item.get("todo") if isinstance(work_item.get("todo"), Mapping) else {}
+    manual_retry = bool(packet.get("manual_step_failure_retry") or todo_row.get("manual_step_failure_retry"))
     projection: dict[str, Any] = {
         "todo_id": str(packet.get("todo_id") or ""),
         "attempt": max(1, int(packet.get("attempt") or 1)),
@@ -2370,6 +2399,8 @@ def project_task_subagent_history_entry(
         "status": status,
         "timeout_ms": timeout_ms,
     }
+    if manual_retry:
+        projection["manual_step_failure_retry"] = True
     for optional_key in ("artifact_ids", "usage", "error", "tool_policy_hash"):
         if optional_key == "tool_policy_hash":
             if tool_policy_hash:
@@ -2449,6 +2480,10 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
             "failed": failed,
         })
     todos = await _record_result_packets(state, config)
+    if not work_items and not packets and isinstance(todos, list):
+        materialized = [dict(row) for row in todos if isinstance(row, Mapping)]
+        if materialized and _reconcile_orphaned_running_todos(materialized):
+            todos = materialized
     context_update = await assemble_artifact_context({**state, "task_todos": todos}, config)
     cancel_requested = bool(state.get("task_cancel_requested")) or await services.cancellation.requested()
     pause_requested = await services.pause_requested()
@@ -2513,6 +2548,23 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
     else:
         route = "fail"
         reason = "no_todos"
+    progress_fingerprint = _task_control_progress_fingerprint(todos if isinstance(todos, list) else [])
+    stall_cycles = int(state.get("task_control_stall_cycles") or 0)
+    if packets or work_items:
+        stall_cycles = 0
+    elif route == "dispatch_more" and not work_items and not packets:
+        prior = str(state.get("task_control_progress_fingerprint") or "")
+        stall_cycles = stall_cycles + 1 if prior and prior == progress_fingerprint else 1
+        if stall_cycles >= _DEEP_CONTROL_MAX_STALL_CYCLES:
+            raise AgentRuntimeError(
+                "deep_research_control_loop_stalled",
+                "The deep research scheduler and coordinator made no progress across repeated cycles.",
+                retryable=False,
+                details={
+                    "stall_cycles": stall_cycles,
+                    "non_terminal_todo_ids": non_terminal_todo_ids(todos),
+                },
+            )
     subagent_history = [
         project_task_subagent_history_entry(packet, state=state, work_items=work_items)
         for packet in packets
@@ -2531,6 +2583,8 @@ async def deep_coordinator(state: Dict[str, Any], config: RunnableConfig) -> Dic
         "task_budget_boundary": budget_boundary or {},
         "task_course_corrections": course_corrections,
         "task_identical_replan_skipped": False,
+        "task_control_progress_fingerprint": progress_fingerprint,
+        "task_control_stall_cycles": stall_cycles,
     }
     if step_failure_payload is not None:
         update["task_step_failure"] = step_failure_payload

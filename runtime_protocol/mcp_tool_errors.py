@@ -76,17 +76,6 @@ def json_safe_validation_errors(exc: ValidationError) -> list[dict[str, Any]]:
     return list(exc.errors(include_context=False))
 
 
-def tool_argument_error_from_validation(
-    exc: ValidationError,
-    *,
-    tool_name: str,
-    code: str = TOOL_ARGUMENTS_INVALID,
-) -> "RuntimeError":
-    from runtime_protocol.errors import RuntimeError
-
-    return tool_arguments_invalid_error(exc, tool_name=tool_name, code=code)
-
-
 def tool_arguments_invalid_error(
     exc: ValidationError,
     *,

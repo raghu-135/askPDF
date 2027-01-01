@@ -362,6 +362,77 @@ async def test_projection_applies_multiple_boundaries_and_exact_replay(
 
 
 @pytest.mark.asyncio
+async def test_projection_accepts_manual_user_subagent_attempt_beyond_max_attempts(
+    test_session_maker, sample_thread,
+):
+    task, run = await _task_and_run(test_session_maker, sample_thread)
+    step_failure_interrupt = {
+        "type": "task_step_failure",
+        "kind": "pause",
+        "status": "pending",
+        "response_operation": "run.resume",
+        "allowed_actions": ["retry", "cancel"],
+        "resume_version": 1,
+        "step_failure": {"step_kind": "todo", "todo_id": "todo-fail", "error_code": "model_output_retries_exhausted"},
+    }
+    setup = _delta(
+        run_id=run.id,
+        operation_id="todo-failed",
+        event_id=f"{run.id}:attempt:1:operation:todo-failed:result",
+        task_version=task.version,
+        plan_revision=0,
+        plan=_plan("todo-fail"),
+        todos=({"id": "todo-fail", "status": "failed", "attempt": 2, "progress": 0},),
+        budget_calls=1,
+        interrupt={"operation": "set", "value": step_failure_interrupt},
+    )
+    setup = replace(setup, result={"status": "awaiting_human"})
+    await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=setup)
+    task = await repository.get_task(task.id)
+    manual_retry = replace(
+        setup,
+        event_id=f"{run.id}:attempt:1:operation:manual-retry:result",
+        operation_id="manual-retry",
+        idempotency_key=f"delta:manual-retry:{run.id}",
+        observed_task_version=task.version,
+        observed_plan_revision=1,
+        plan_changes=(),
+        todo_changes=(
+            {
+                "id": "todo-fail",
+                "status": "pending",
+                "attempt": 3,
+                "manual_step_failure_retry": True,
+            },
+        ),
+        subagent_changes=(),
+    )
+    await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=manual_retry)
+    task = await repository.get_task(task.id)
+    dispatch = replace(
+        manual_retry,
+        event_id=f"{run.id}:attempt:1:operation:manual-retry-dispatch:result",
+        operation_id="manual-retry-dispatch",
+        idempotency_key=f"delta:manual-retry-dispatch:{run.id}",
+        observed_task_version=task.version,
+        todo_changes=(),
+        subagent_changes=(
+            {
+                "todo_id": "todo-fail",
+                "profile_id": "document_researcher",
+                "attempt": 3,
+                "status": "running",
+                "manual_step_failure_retry": True,
+            },
+        ),
+    )
+    await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=dispatch)
+    todos = {row.id: row for row in await repository.list_todos(task.id)}
+    assert todos["todo-fail"].attempt == 3
+    assert todos["todo-fail"].status == "running"
+
+
+@pytest.mark.asyncio
 async def test_projection_normalizes_completed_with_warnings_todo_status(
     test_session_maker, sample_thread,
 ):

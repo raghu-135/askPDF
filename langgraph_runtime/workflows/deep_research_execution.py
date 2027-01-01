@@ -75,6 +75,7 @@ class TodoRecord:
     execution_key: str | None = None
     requires_thread_capture: bool = False
     evidence_expectations: list[str] = field(default_factory=list)
+    manual_step_failure_retry: bool = False
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any], **overrides: Any) -> "TodoRecord":
@@ -98,6 +99,7 @@ class TodoRecord:
             execution_key=str(data["execution_key"]) if data.get("execution_key") else None,
             requires_thread_capture=todo_requires_thread_capture(data),
             evidence_expectations=list(data.get("evidence_expectations") or []),
+            manual_step_failure_retry=bool(data.get("manual_step_failure_retry")),
         )
 
 
@@ -429,7 +431,7 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             if str(todo.get("id")) != todo_id:
                 continue
             matched = True
-            if todo.get("status") not in self._FAILED_STATUSES:
+            if todo.get("status") not in self._FAILED_STATUSES | {"running"}:
                 raise AgentRuntimeError(
                     "step_failure_retry_invalid",
                     "Step failure retry targets a todo that is not in a failed state.",
@@ -439,6 +441,7 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
             dispatch_attempt = int(todo.get("attempt") or 1) + 1
             todo["status"] = "pending"
             todo["attempt"] = dispatch_attempt
+            todo["manual_step_failure_retry"] = True
             todo["progress"] = 0
             todo["terminal_reason"] = None
             todo["error"] = None

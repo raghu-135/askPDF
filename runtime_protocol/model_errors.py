@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from typing import Any, Mapping, Optional
@@ -193,6 +194,14 @@ def classify_model_exception(exc: BaseException) -> Mapping[str, Any]:
             metadata["http_status_code"] = status_code
         return metadata
     if isinstance(exc, ModelOutputInvalid):
+        return {"code": "model_output_invalid", "retryable": True}
+    try:
+        from pydantic import ValidationError as PydanticValidationError
+    except ImportError:
+        PydanticValidationError = None  # type: ignore[misc, assignment]
+    if PydanticValidationError is not None and isinstance(exc, PydanticValidationError):
+        return {"code": "model_output_invalid", "retryable": True}
+    if isinstance(exc, json.JSONDecodeError):
         return {"code": "model_output_invalid", "retryable": True}
     if is_context_length_error(str(exc)):
         return {"code": CONTEXT_LENGTH_EXCEEDED, "retryable": False}

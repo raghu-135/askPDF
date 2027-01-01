@@ -152,6 +152,10 @@ def normalize_pending_interrupt_payload(payload: Dict[str, Any], *, requested_at
     normalized = compact_interrupt_value(dict(payload))
     if not isinstance(normalized, dict):
         normalized = {}
+    if payload.get("type") == "task_step_failure":
+        step_failure = payload.get("step_failure")
+        if isinstance(step_failure, Mapping):
+            normalized["step_failure"] = json.loads(json.dumps(step_failure, ensure_ascii=True))
     if payload.get("type") == "tool_approval":
         # Authorization must display exact arguments, including whitespace and
         # nested values. The total byte limit below rejects oversized requests.

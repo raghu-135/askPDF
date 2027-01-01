@@ -132,6 +132,8 @@ def runtime_task_todo_state_dict(todo: Any) -> dict[str, Any]:
     execution_key = getattr(todo, "execution_key", None)
     if execution_key:
         payload["execution_key"] = str(execution_key)
+    if bool(getattr(todo, "manual_step_failure_retry", False)):
+        payload["manual_step_failure_retry"] = True
     return payload
 
 

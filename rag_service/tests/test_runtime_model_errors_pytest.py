@@ -23,6 +23,24 @@ def test_classify_model_error_message_ignores_status_digits_in_text():
     assert "http_status_code" not in classified
 
 
+def test_classify_model_exception_maps_validation_error_to_model_output_invalid():
+    from pydantic import BaseModel, ValidationError
+
+    from runtime_protocol.model_errors import classify_model_exception
+
+    class _Model(BaseModel):
+        name: str
+
+    try:
+        _Model.model_validate({})
+    except ValidationError as exc:
+        classified = classify_model_exception(exc)
+        assert classified["code"] == "model_output_invalid"
+        assert classified["retryable"] is True
+    else:
+        raise AssertionError("expected ValidationError")
+
+
 def test_classify_model_exception_uses_typed_http_status():
     from runtime_protocol.model_errors import classify_model_exception
 

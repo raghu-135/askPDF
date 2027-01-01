@@ -122,3 +122,19 @@ async def test_invoke_tool_for_node_maps_coerced_argument_errors(monkeypatch):
     )
     assert result["ok"] is False
     assert result["error"]["code"] == "tool_arguments_invalid"
+
+
+@pytest.mark.asyncio
+async def test_invoke_tool_for_node_maps_langchain_schema_validation_errors():
+    from langgraph_runtime.workflows import runtime_invocation
+
+    result = await runtime_invocation.invoke_tool_for_node(
+        "search_knowledge",
+        {},
+        state={},
+        config={"configurable": {"tool_call_id": "call-search", "mcp_execution_context_token": "grant"}},
+        node="deep_research_subagent",
+        started=0.0,
+    )
+    assert result["ok"] is False
+    assert result["error"]["code"] == "tool_arguments_invalid"
