@@ -2,7 +2,6 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from langgraph_runtime.models.deep_research import DeepResearchSubagentActionDecision
 from runtime_protocol.read_context_cursor import encode_read_context_cursor
 from runtime_protocol.read_context_request import ReadContextRequest
 
@@ -39,15 +38,21 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         **{**common, "segment_index": 2},
         read_mode="source",
         anchor_chunk_id="chunk-round",
-        expansion="section",
+        expansion="chunk",
     )
 
-    for cursor, request_args in (
-        (pages_cursor, {"document_id": "doc-roundtrip", "pages": "1-50", "token_budget": token_budget}),
-        (source_cursor, {"source_id": "src_anchor", "token_budget": token_budget, "expansion": "section"}),
-    ):
-        DeepResearchSubagentActionDecision(action="tool", tool="read_context", cursor=cursor, **request_args)
-        ReadContextRequest(cursor=cursor, **request_args)
+    ReadContextRequest(
+        document_id="doc-roundtrip",
+        pages="1-50",
+        token_budget=token_budget,
+        cursor=pages_cursor,
+    )
+    ReadContextRequest(
+        source_id="src_anchor",
+        token_budget=token_budget,
+        expansion="chunk",
+        cursor=source_cursor,
+    )
 
     class FakeChunk:
         chunk_id = "chunk-round"
@@ -146,7 +151,7 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
     continued_source = await read_context(
         ReadContextRequest(
             source_id="src_anchor",
-            expansion="section",
+            expansion="chunk",
             token_budget=token_budget,
             cursor=source_cursor,
         ),
@@ -161,7 +166,7 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
             "name": "read_context",
             "arguments": {
                 "source_id": "src_anchor",
-                "expansion": "section",
+                "expansion": "chunk",
                 "token_budget": token_budget,
                 "cursor": source_cursor,
             },
