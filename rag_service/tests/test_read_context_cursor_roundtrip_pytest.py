@@ -97,6 +97,12 @@ async def test_read_context_realistic_cursor_round_trip_mcp_subagent_and_continu
         async def get_manifest_by_id(self, _manifest_id):
             return FakeManifest()
 
+        async def get_sections(self, *_args, **_kwargs):
+            return []
+
+        async def get_descendant_section_ids(self, *_args, **_kwargs):
+            return []
+
     tokenizer = (
         SimpleNamespace(fingerprint=common["tokenizer_fingerprint"]),
         TokenCounter(
