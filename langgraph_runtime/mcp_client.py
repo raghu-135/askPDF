@@ -359,14 +359,8 @@ async def _checkpointed_call(name: str, arguments: dict[str, Any], parent_config
     })
 
 
-class _LangChainPermissiveToolArguments(BaseModel):
-    """LangChain pre-validation only; first-party schemas enforce in coerce_tool_arguments."""
-
-    model_config = ConfigDict(extra="allow")
-
-
 def create_mcp_langchain_tool(tool_name: str, request_model: type[Any] | None = None, *, checkpointed: bool = False) -> BaseTool:
-    del request_model
+    request_model = request_model or _argument_model(tool_name)
 
     async def invoke(*args: Any, config: RunnableConfig = None, **kwargs: Any) -> str:
         arguments = dict(kwargs)
@@ -382,7 +376,7 @@ def create_mcp_langchain_tool(tool_name: str, request_model: type[Any] | None = 
         coroutine=invoke,
         name=tool_name,
         description=str(metadata.get("description") or tool_name),
-        args_schema=_LangChainPermissiveToolArguments,
+        args_schema=request_model,
     )
 
 

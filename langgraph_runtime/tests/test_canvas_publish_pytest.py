@@ -34,9 +34,10 @@ def test_research_canvas_schema_exposes_operation():
 
 @pytest.mark.asyncio
 async def test_research_canvas_rejects_query_only_arguments():
-    tool = create_mcp_langchain_tool("research_canvas")
+    from langgraph_runtime.mcp_client import coerce_tool_arguments
+
     with pytest.raises(AgentRuntimeError) as exc:
-        await tool.ainvoke({"query": "make a canvas"})
+        coerce_tool_arguments("research_canvas", {"query": "make a canvas"})
     assert exc.value.code == "tool_arguments_invalid"
 
 

@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphBubbleUp
+from pydantic import ValidationError
 
 from langgraph_runtime.agent.tool_registry import get_tool_contract_id, validate_tool_call_allowed
 from langgraph_runtime.agent.tool_contract import normalize_tool_result
@@ -32,7 +33,7 @@ from langgraph_runtime.workflows.state import (
 )
 from runtime_protocol.trace import compact_preview
 from langgraph_runtime.models.retry import invoke_with_retry
-from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID
+from runtime_protocol.mcp_tool_errors import TOOL_ARGUMENTS_INVALID, tool_arguments_invalid_error
 from runtime_protocol.model_output_retry import is_tool_argument_validation_error, tool_argument_validation_code
 from runtime_protocol.model_errors import (
     CONTEXT_LENGTH_EXCEEDED,
@@ -321,6 +322,23 @@ async def invoke_tool_for_node(
         return normalized_result
     except (ChatRunCancellationRequested, GraphBubbleUp):
         raise
+    except ValidationError as exc:
+        exc = tool_arguments_invalid_error(exc, tool_name=tool_name)
+        failure = error_summary(exc, code=str(exc.code or TOOL_ARGUMENTS_INVALID))
+        await _emit_progress_event(config, "tool.failed", {
+            **progress,
+            "status": "failed",
+            "ok": False,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            "error": failure,
+        })
+        message = str(exc.safe_message or failure.get("message") or exc)
+        return ToolResult(
+            ok=False,
+            content=message,
+            error=ToolError(code=str(exc.code or TOOL_ARGUMENTS_INVALID), message=message, retryable=True),
+            trace=ToolTrace(tool_name=tool_name, tool_call_id=tool_call_id),
+        ).to_payload()
     except Exception as exc:
         failure = error_summary(exc, code=f"{tool_name}_failed")
         await _emit_progress_event(config, "tool.failed", {
