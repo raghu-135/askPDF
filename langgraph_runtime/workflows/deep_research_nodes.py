@@ -815,12 +815,18 @@ def _guidance_texts_from_state(state: Mapping[str, Any]) -> list[str]:
 def _parse_subagent_action(raw: Mapping[str, Any], permitted: tuple[str, ...]) -> DeepResearchSubagentActionDecision:
     from runtime_protocol.model_output_invalid import ModelOutputInvalid
 
+    from langgraph_runtime.models.deep_research import (
+        DeepResearchSubagentActionStructuredSchema,
+        subagent_structured_action_to_decision,
+    )
+
     if isinstance(raw.get("arguments"), Mapping):
         raise ModelOutputInvalid(
             'subagent action must not use a nested "arguments" object; use top-level tool fields'
         )
     try:
-        decision = DeepResearchSubagentActionDecision.model_validate(dict(raw))
+        structured = DeepResearchSubagentActionStructuredSchema.model_validate(dict(raw))
+        decision = subagent_structured_action_to_decision(structured)
     except ValidationError as exc:
         raise ModelOutputInvalid(str(exc)) from exc
     if decision.action == "tool" and str(decision.tool or "") not in permitted:
@@ -1478,7 +1484,7 @@ def _reconcile_orphaned_running_todos(
         if str(todo.get("status") or "") != "running":
             continue
         execution_key = str(todo.get("execution_key") or "")
-        if execution_key:
+        if execution_key and execution_key in active_keys:
             continue
         todo["status"] = "failed"
         if not str(todo.get("result_summary") or "").strip():
@@ -2420,7 +2426,6 @@ def project_task_subagent_history_entry(
     manual_retry = bool(
         packet.get("manual_step_failure_retry")
         or todo_row.get("manual_step_failure_retry")
-        or attempt > max_attempts
     )
     projection: dict[str, Any] = {
         "todo_id": str(packet.get("todo_id") or ""),

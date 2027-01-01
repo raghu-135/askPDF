@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Mapping, MutableMapping, Protocol, TypeVar
 
 from langgraph_runtime.runtime_support.cancellation import race_with_cancellation
-from langgraph_runtime.workflows.state import mark_task_todo_user_retry_reset
 from runtime_protocol.deep_research_todo import (
     BROWSER_RESEARCHER_PROFILE_ID,
     runtime_task_todo_state_dict,
@@ -471,22 +470,20 @@ class RuntimeExecutionServices(DeepResearchExecutionServices):
                     "evidence_expectations",
                 }
             }
-            reset_row = mark_task_todo_user_retry_reset(
-                {
-                    **preserved,
-                    "status": "pending",
-                    "attempt": dispatch_attempt,
-                    "manual_step_failure_retry": True,
-                    "progress": 0,
-                    "terminal_reason": None,
-                    "error": None,
-                    "result_summary": None,
-                    "current_subagent_run_id": None,
-                    "execution_key": None,
-                    "model_output_retry": None,
-                    "version": next_version,
-                }
-            )
+            reset_row = {
+                **preserved,
+                "status": "pending",
+                "attempt": dispatch_attempt,
+                "manual_step_failure_retry": True,
+                "progress": 0,
+                "terminal_reason": None,
+                "error": None,
+                "result_summary": None,
+                "current_subagent_run_id": None,
+                "execution_key": None,
+                "model_output_retry": None,
+                "version": next_version,
+            }
             todo.clear()
             todo.update(reset_row)
             break

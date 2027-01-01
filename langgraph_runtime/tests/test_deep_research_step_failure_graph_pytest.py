@@ -561,16 +561,3 @@ async def test_compiled_workflow_todo_failure_double_retry_third_attempt_succeed
     }
 
 
-def test_todo_step_failure_command_resume_sets_task_step_failure_retry_payload():
-    """POST /commands/retry resumes with the same todo retry payload as Command(resume=retry)."""
-    failure = dict(_todo_step_failure("todo-fail")["task_step_failure"])
-    resume_update = {
-        "task_step_failure": None,
-        "task_model_step_retry": None,
-        "task_retry_target_node": None,
-        "task_step_failure_retry": dict(failure),
-        "task_controller_route": None,
-        "task_controller_reason": None,
-    }
-    assert resume_update["task_step_failure_retry"]["todo_id"] == "todo-fail"
-    assert resume_update["task_step_failure_retry"]["step_kind"] == "todo"

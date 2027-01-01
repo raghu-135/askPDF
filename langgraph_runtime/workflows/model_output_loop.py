@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-from json import JSONDecodeError
 from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, TypeVar
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
-from pydantic import ValidationError
 
 from langgraph_runtime.workflows.runtime_invocation import invoke_llm_for_node, llm_retry_observer
 from runtime_protocol.trace import compact_preview
@@ -24,9 +22,6 @@ from runtime_protocol.model_output_retry import (
 )
 
 T = TypeVar("T")
-
-_MODEL_OUTPUT_PARSE_ERRORS = (ModelOutputInvalid, JSONDecodeError, ValidationError)
-
 
 def _raw_model_text(response: Any, parsed: Any = None) -> str:
     if parsed is not None:
@@ -101,18 +96,9 @@ async def invoke_with_model_output_validation(
     last_response: Any = None
     last_parsed: T | None = None
 
-    def _model_output_parse_error(exc: BaseException) -> ModelOutputInvalid | None:
-        if isinstance(exc, ModelOutputInvalid):
-            return exc
-        if isinstance(exc, (ValidationError, JSONDecodeError)):
-            return ModelOutputInvalid(str(exc))
-        return None
-
-    def _record_parse_failure(exc: BaseException, *, response: Any, attempt_index: int) -> bool:
+    def _record_parse_failure(exc: ModelOutputInvalid, *, response: Any, attempt_index: int) -> bool:
         nonlocal conversation
-        model_exc = _model_output_parse_error(exc)
-        if model_exc is None:
-            raise exc
+        model_exc = exc
         errors = [str(model_exc)]
         full_text = _raw_model_text(response)
         trace.record(
@@ -147,21 +133,15 @@ async def invoke_with_model_output_validation(
                 model_name=model_name,
                 failure_data=failure_data,
             )
-        except (ModelOutputInvalid, ValidationError) as exc:
-            model_exc = _model_output_parse_error(exc)
-            if model_exc is None:
-                raise exc
-            if not _record_parse_failure(model_exc, response=last_response or {}, attempt_index=attempt_index):
+        except ModelOutputInvalid as exc:
+            if not _record_parse_failure(exc, response=last_response or {}, attempt_index=attempt_index):
                 break
             continue
         last_response = response
         try:
             parsed = parse(response)
-        except _MODEL_OUTPUT_PARSE_ERRORS as exc:
-            model_exc = _model_output_parse_error(exc)
-            if model_exc is None:
-                raise exc
-            if not _record_parse_failure(model_exc, response=response, attempt_index=attempt_index):
+        except ModelOutputInvalid as exc:
+            if not _record_parse_failure(exc, response=response, attempt_index=attempt_index):
                 break
             continue
 

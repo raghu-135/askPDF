@@ -4,9 +4,9 @@ import hashlib
 import json
 import re
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, RootModel, Tag, field_validator, model_validator
 
 from runtime_protocol.read_context_cursor import READ_CONTEXT_CURSOR_MAX_LENGTH
 from runtime_protocol.read_context_request import ReadContextToolArguments
@@ -261,11 +261,26 @@ class DeepResearchSubagentFinishDecision(BaseModel):
     action: Literal["finish"]
 
 
-class DeepResearchSubagentReadContextContinuationDecision(BaseModel):
+class DeepResearchSubagentCursorContinuationDecision(BaseModel):
+    """Provider JSON-schema variant: continuation is cursor-only (no action/tool fields)."""
+
     model_config = ConfigDict(extra="forbid")
-    action: Literal["tool"]
-    tool: Literal["read_context"]
     cursor: str = Field(max_length=READ_CONTEXT_CURSOR_MAX_LENGTH)
+
+
+def _discriminate_subagent_structured_action(value: Any) -> str:
+    if not isinstance(value, dict):
+        return "action"
+    if value.get("action") == "finish":
+        return "finish"
+    keys = set(value.keys())
+    if "cursor" not in keys:
+        return "action"
+    if keys == {"cursor"}:
+        return "cursor_continuation"
+    if value.get("action") == "tool" and value.get("tool") == "read_context" and keys <= {"action", "tool", "cursor"}:
+        return "action"
+    return "cursor_continuation"
 
 
 class DeepResearchSubagentActionDecision(BaseModel):
@@ -346,11 +361,33 @@ class DeepResearchSubagentActionDecision(BaseModel):
         return payload
 
 
-DeepResearchSubagentActionStructuredSchema = Union[
-    DeepResearchSubagentFinishDecision,
-    DeepResearchSubagentReadContextContinuationDecision,
-    DeepResearchSubagentActionDecision,
+_SubagentStructuredActionVariant = Annotated[
+    Union[
+        Annotated[DeepResearchSubagentFinishDecision, Tag("finish")],
+        Annotated[DeepResearchSubagentCursorContinuationDecision, Tag("cursor_continuation")],
+        Annotated[DeepResearchSubagentActionDecision, Tag("action")],
+    ],
+    Discriminator(_discriminate_subagent_structured_action),
 ]
+
+
+class DeepResearchSubagentActionStructuredSchema(RootModel[_SubagentStructuredActionVariant]):
+    """Top-level schema passed to provider json_schema structured output."""
+
+
+def subagent_structured_action_to_decision(
+    parsed: DeepResearchSubagentActionStructuredSchema | _SubagentStructuredActionVariant,
+) -> DeepResearchSubagentActionDecision:
+    root = parsed.root if isinstance(parsed, DeepResearchSubagentActionStructuredSchema) else parsed
+    if isinstance(root, DeepResearchSubagentFinishDecision):
+        return DeepResearchSubagentActionDecision(action="finish")
+    if isinstance(root, DeepResearchSubagentCursorContinuationDecision):
+        return DeepResearchSubagentActionDecision(
+            action="tool",
+            tool="read_context",
+            cursor=root.cursor,
+        )
+    return root
 
 
 class DeepResearchSubagentResult(BaseModel):

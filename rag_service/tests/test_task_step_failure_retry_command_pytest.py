@@ -22,6 +22,27 @@ def _task_config() -> dict:
     }
 
 
+STEP_FAILURE_INTERRUPT = {
+    "status": "pending",
+    "type": "task_step_failure",
+    "kind": "pause",
+    "interrupt_id": "int-retry-test",
+    "resume_token": "tok",
+    "resume_version": 1,
+    "response_operation": "run.resume",
+    "allowed_actions": ["retry", "cancel"],
+    "step_failure": {
+        "step_kind": "todo",
+        "todo_id": "todo-fail",
+        "step_id": "todo-fail",
+        "error_code": "model_output_retries_exhausted",
+        "error_message": "Model output retries exhausted",
+        "attempts": [{"attempt": 1, "validation_errors": ["bad output"]}],
+        "model_output_retry": {"max_retries": 2, "attempts": [{"attempt": 1, "validation_errors": ["bad output"]}]},
+    },
+}
+
+
 async def _awaiting_step_failure_task(test_session_maker, sample_thread):
     from app.db.models_sqlmodel import AgentWorkflow
 
@@ -56,13 +77,7 @@ async def _awaiting_step_failure_task(test_session_maker, sample_thread):
         builder_id="langgraph_graph",
         resolved_spec_json={"schema_version": 1},
         run_metadata_json={"run_kind": "agent_task"},
-        pending_interrupt_json={
-            "status": "pending",
-            "type": "task_step_failure",
-            "interrupt_id": "int-retry-test",
-            "resume_token": "tok",
-            "resume_version": 1,
-        },
+        pending_interrupt_json=dict(STEP_FAILURE_INTERRUPT),
     )
     async with test_session_maker() as session:
         async with session.begin():
@@ -134,3 +149,238 @@ async def test_step_failure_retry_resume_failure_leaves_no_command_then_retries(
     )
     assert duplicate["duplicate"] is True
     assert duplicate["command_id"] == result["command_id"]
+
+
+@pytest.mark.asyncio
+async def test_step_failure_retry_command_projects_manual_attempt_two(
+    test_session_maker,
+    sample_thread,
+    monkeypatch,
+):
+    from dataclasses import replace
+
+    from app.services.agent_task_budgets import initial_budget_state
+    from app.services.agent_task_runtime_projection import apply_runtime_task_delta
+    from runtime_protocol.contracts import RuntimePlanChange, TaskOrchestrationDelta
+    from runtime_protocol.deep_research_todo import NON_TERMINAL_TODO_STATUSES
+
+    def _plan(*todo_ids: str) -> dict:
+        return {
+            "objective": "Research safely",
+            "success_criteria": ["Produce an evidence-backed answer"],
+            "assumptions": [],
+            "constraints": [],
+            "plan_repair_warnings": [],
+            "todos": [
+                {
+                    "id": todo_id,
+                    "title": f"Research {todo_id}",
+                    "description": f"Collect evidence for {todo_id}",
+                    "completion_criteria": f"Evidence for {todo_id} is recorded",
+                    "dependency_ids": [],
+                    "priority": 50,
+                    "required": True,
+                    "evidence_expectations": [],
+                    "requires_thread_capture": False,
+                    "profile_id": "document_researcher",
+                }
+                for todo_id in todo_ids
+            ],
+        }
+
+    def _delta(
+        *,
+        run_id: str,
+        operation_id: str,
+        event_id: str,
+        task_version: int,
+        plan_revision: int,
+        plan: dict | None,
+        todos: tuple[dict, ...],
+        budget_calls: int,
+        interrupt: dict,
+    ) -> TaskOrchestrationDelta:
+        budget = initial_budget_state({"max_model_calls": 10})
+        budget["tranche_usage"]["model_calls"] = budget_calls
+        budget["lifetime_usage"]["model_calls"] = budget_calls
+        return TaskOrchestrationDelta(
+            event_id=event_id,
+            attempt_id=f"{run_id}:attempt:1",
+            operation_id=operation_id,
+            idempotency_key=f"delta:{operation_id}:{event_id}",
+            observed_task_version=task_version,
+            observed_plan_revision=plan_revision,
+            plan_changes=(
+                (
+                    RuntimePlanChange(
+                        runtime_revision=plan_revision + 1,
+                        parent_runtime_revision=plan_revision,
+                        acknowledged_product_revision=plan_revision,
+                        reason="runtime_projection",
+                        planner_visit=plan_revision + 1,
+                        plan=plan,
+                    ),
+                )
+                if plan is not None
+                else ()
+            ),
+            todo_changes=todos,
+            subagent_changes=tuple(
+                {
+                    "todo_id": value["id"],
+                    "profile_id": "document_researcher",
+                    "attempt": 1,
+                    "status": "completed",
+                }
+                for value in todos
+                if value.get("status") == "completed"
+            ),
+            budget_usage=budget,
+            pending_interrupt=interrupt,
+            result={
+                "status": (
+                    "awaiting_human"
+                    if interrupt.get("operation") == "set"
+                    else (
+                        "running"
+                        if any(
+                            str(value.get("status") or "") in NON_TERMINAL_TODO_STATUSES
+                            for value in todos
+                        )
+                        else "completed"
+                    )
+                ),
+            },
+        )
+
+    task, run = await _awaiting_step_failure_task(test_session_maker, sample_thread)
+    failed_pause = _delta(
+        run_id=run.id,
+        operation_id="todo-failed",
+        event_id=f"{run.id}:attempt:1:operation:todo-failed:result",
+        task_version=task.version,
+        plan_revision=0,
+        plan=_plan("todo-fail"),
+        todos=(
+            {
+                "id": "todo-fail",
+                "status": "failed",
+                "attempt": 1,
+                "progress": 0,
+                "max_attempts": 2,
+                "error": {"code": "model_output_retries_exhausted"},
+            },
+        ),
+        budget_calls=1,
+        interrupt={"operation": "set", "value": dict(STEP_FAILURE_INTERRUPT)},
+    )
+    failed_pause = replace(failed_pause, result={"status": "awaiting_human"})
+    await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=failed_pause)
+    task = await repository.get_task(task.id)
+    resume_calls: list[dict] = []
+
+    async def fake_resume(
+        self,
+        run_id,
+        *,
+        interrupt_id,
+        action,
+        resume_token=None,
+        resume_version=None,
+        expected_thread_id=None,
+        **kwargs,
+    ):
+        resume_calls.append(
+            {
+                "run_id": run_id,
+                "interrupt_id": interrupt_id,
+                "action": action,
+                "resume_token": resume_token,
+                "resume_version": resume_version,
+                "expected_thread_id": expected_thread_id,
+            }
+        )
+        assert action == "retry"
+        current = await repository.get_task(task.id)
+        assert current is not None
+        retry_reset = replace(
+            failed_pause,
+            event_id=f"{run.id}:attempt:1:operation:retry-reset:result",
+            operation_id="retry-reset",
+            idempotency_key=f"delta:retry-reset:{run.id}",
+            observed_task_version=current.version,
+            observed_plan_revision=1,
+            plan_changes=(),
+            todo_changes=(
+                {
+                    "id": "todo-fail",
+                    "status": "pending",
+                    "attempt": 2,
+                    "manual_step_failure_retry": True,
+                    "error": None,
+                    "progress": 0,
+                },
+            ),
+            subagent_changes=(),
+            pending_interrupt={"operation": "clear"},
+            result={"status": "running"},
+        )
+        await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=retry_reset)
+        dispatch = replace(
+            retry_reset,
+            event_id=f"{run.id}:attempt:1:operation:retry-dispatch:result",
+            operation_id="retry-dispatch",
+            idempotency_key=f"delta:retry-dispatch:{run.id}",
+            observed_task_version=(await repository.get_task(task.id)).version,
+            todo_changes=(),
+            subagent_changes=(
+                {
+                    "todo_id": "todo-fail",
+                    "profile_id": "document_researcher",
+                    "attempt": 2,
+                    "status": "running",
+                    "manual_step_failure_retry": True,
+                },
+            ),
+            pending_interrupt={"operation": "clear"},
+        )
+        await apply_runtime_task_delta(task_id=task.id, agent_run_id=run.id, delta=dispatch)
+
+    monkeypatch.setattr(
+        agent_tasks,
+        "AgentRunService",
+        lambda: type("Svc", (), {"resume_agent_run": fake_resume})(),
+    )
+    monkeypatch.setattr(agent_tasks, "_require_task_capability", AsyncMock())
+
+    async def owned_task(_task_id, thread_id, **kwargs):
+        loaded = await repository.get_task(_task_id)
+        assert loaded is not None
+        assert loaded.thread_id == thread_id
+        return loaded
+
+    monkeypatch.setattr(agent_tasks, "_owned_task", owned_task)
+
+    result = await agent_tasks.command_agent_task(
+        task.id,
+        "retry",
+        agent_tasks.AgentTaskCommandRequest(expected_version=task.version),
+        thread_id=task.thread_id,
+        idempotency_key="retry-project-attempt-2",
+    )
+    assert result["duplicate"] is False
+    assert len(resume_calls) == 1
+    todos = {row.id: row for row in await repository.list_todos(task.id)}
+    assert todos["todo-fail"].attempt == 2
+    assert todos["todo-fail"].status == "running"
+
+    task = await repository.get_task(task.id)
+    duplicate = await agent_tasks.command_agent_task(
+        task.id,
+        "retry",
+        agent_tasks.AgentTaskCommandRequest(expected_version=task.version),
+        thread_id=task.thread_id,
+        idempotency_key="retry-project-attempt-2",
+    )
+    assert duplicate["duplicate"] is True
+    assert len(resume_calls) == 1

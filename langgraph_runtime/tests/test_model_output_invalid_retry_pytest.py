@@ -76,7 +76,10 @@ async def test_bad_critic_json_retries_before_pause(monkeypatch):
 
     def parse(response):
         text = str(response.get("content") or "")
-        parsed = json.loads(text)
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ModelOutputInvalid(str(exc)) from exc
         if not isinstance(parsed, dict):
             raise ModelOutputInvalid("critic output must be a JSON object")
         return parsed

@@ -15,8 +15,6 @@ from langgraph_runtime.workflows.deep_research_nodes import (
 )
 from langgraph_runtime.workflows import deep_research_nodes
 from langgraph_runtime.workflows.state import (
-    TASK_TODO_USER_RETRY_RESET_KEY,
-    mark_task_todo_user_retry_reset,
     merge_task_todos,
     task_todos_replace,
 )
@@ -101,7 +99,7 @@ def test_merge_task_todos_prefers_running_over_pending():
     assert merged[0]["status"] == "running"
 
 
-def test_merge_task_todos_user_retry_reset_supersedes_terminal_status():
+def test_task_todos_replace_user_retry_resets_failed_todo():
     merged = merge_task_todos(
         [
             {
@@ -112,8 +110,9 @@ def test_merge_task_todos_user_retry_reset_supersedes_terminal_status():
                 "plan_revision": 1,
             }
         ],
-        [
-            mark_task_todo_user_retry_reset(
+        task_todos_replace(
+            1,
+            [
                 {
                     "id": "todo-1",
                     "status": "pending",
@@ -122,13 +121,12 @@ def test_merge_task_todos_user_retry_reset_supersedes_terminal_status():
                     "error": None,
                     "plan_revision": 1,
                 }
-            )
-        ],
+            ],
+        ),
     )
     assert merged[0]["status"] == "pending"
     assert merged[0]["attempt"] == 3
     assert merged[0].get("error") is None
-    assert TASK_TODO_USER_RETRY_RESET_KEY not in merged[0]
 
 
 def test_merge_task_todos_replace_resets_failed_todo_on_new_plan_revision():
